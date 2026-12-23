@@ -49,6 +49,7 @@ from typing import NamedTuple
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.forms import BoundField
 from django.http import Http404, HttpResponse
@@ -113,8 +114,15 @@ from presupuesto import ficha_del_lote, vigente
 from presupuesto.models import Insumo, PartidaDeControl
 from presupuesto.por_partida import por_partida_y_lote
 
+# Las requisiciones enviadas y lo pedido a la bolsa por página, como «Pedidos de la obra».
+REQUISICIONES_POR_PAGINA = 100
+ARTICULOS_POR_PAGINA = 100
+
 
 def lista(request, obra_pk):
+    """Las requisiciones de la obra: el borrador de quien entra, las propuestas y las enviadas, de
+    la más nueva a la más vieja, en páginas de `REQUISICIONES_POR_PAGINA` (una página que no
+    existe lleva a la última)."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = REQUISICIONES.exigir(request.user, obra)
     enviadas = (
@@ -124,12 +132,13 @@ def lista(request, obra_pk):
     )
     if not ve_todas_las_requisiciones(request.user, obra):
         enviadas = enviadas.filter(pedida_por=request.user)
+    pagina = Paginator(enviadas, REQUISICIONES_POR_PAGINA).get_page(request.GET.get("pagina"))
     contexto = {
         "obra": obra,
         "edita": edita,
         "borrador": requisiciones.borrador_de(request.user, obra) if edita else None,
         "propuestas": list(propuestas.de_la_obra(obra)) if edita else [],
-        "enviadas": enviadas[:200],
+        "pagina": pagina,
     }
     return render(request, "compras/requisiciones.html", contexto)
 
@@ -573,7 +582,8 @@ def bolsa_de_la_obra(request, obra_pk, form=None):
     """Lo pedido a la bolsa de la obra y a la de indirectos, el formulario para pedir y, a quien
     puede, los montos de la bolsa de la obra. Quien ve todas las requisiciones ve todos los
     artículos; quien ve los montos de la bolsa de la obra, además de los suyos, los de esa bolsa;
-    los demás, los suyos."""
+    los demás, los suyos. Van del más nuevo al más viejo, en páginas de `ARTICULOS_POR_PAGINA`
+    (una página que no existe lleva a la última)."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     pide = BOLSA.exigir(request.user, obra)
     ve_montos = puede(request.user, Accion.VER_BOLSA, obra)
@@ -585,9 +595,10 @@ def bolsa_de_la_obra(request, obra_pk, form=None):
         if ve_montos:
             los_que_ve |= Q(bolsa=BolsaDelArticulo.OBRA)
         articulos = articulos.filter(los_que_ve)
+    paginas = Paginator(articulos.order_by("-numero"), ARTICULOS_POR_PAGINA)
     contexto = {
         "obra": obra,
-        "articulos": articulos.order_by("-numero")[:200],
+        "pagina": paginas.get_page(request.GET.get("pagina")),
         "form": (form or FormularioDeArticulo()) if pide else None,
         "rechaza": puede(request.user, Accion.RECHAZAR_REQUISICIONES, obra),
         "por_pedir": EstadoDeRenglon.POR_PEDIR,

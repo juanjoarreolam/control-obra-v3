@@ -55,9 +55,9 @@
 
   <section class="seccion" aria-labelledby="enviadas">
     <div class="seccion__cab">
-      <h2 id="enviadas">Enviadas{% if enviadas %} <span class="seccion__cuenta">{{ enviadas|length }}</span>{% endif %}</h2>
+      <h2 id="enviadas">Enviadas{% if pagina %} <span class="seccion__cuenta" data-cuenta-de-enviadas>{{ pagina.paginator.count }}</span>{% endif %}</h2>
     </div>
-    {% if enviadas %}
+    {% if pagina %}
       <div class="tabla tabla--ligada tabla--lista">
         <table>
           <thead>
@@ -69,8 +69,8 @@
             </tr>
           </thead>
           <tbody>
-            {% for requisicion in enviadas %}
-              <tr>
+            {% for requisicion in pagina %}
+              <tr data-enviada="{{ requisicion.folio }}">
                 <td class="celda--folio"><a class="folio" href="{% url 'compras:requisicion' requisicion.pk %}">{{ requisicion.folio }}</a></td>
                 <td class="celda--titulo">{{ requisicion.pedida_por }}{% if requisicion.origen %} <span class="tenue">· origen: {{ requisicion.origen }}</span>{% endif %}</td>
                 <td class="celda--estado"><span class="etiqueta etiqueta--{{ requisicion.estado }}">{{ requisicion.get_estado_display }}</span></td>
@@ -83,5 +83,6 @@
     {% else %}
       <p class="vacio">Aún no hay requisiciones enviadas.</p>
     {% endif %}
+    {% include "_paginas.html" %}
   </section>
 {% endblock %}
