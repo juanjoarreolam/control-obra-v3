@@ -626,7 +626,9 @@ def esta_en(version: Version, renglon) -> bool:
 def explosion_en(version: Version, renglon) -> list[InsumoExplotado]:
     """Insumos hoja de un concepto o de todo lo que cuelga de un agrupador, por clave.
 
-    Vacía si el renglón no está en la versión (`esta_en`) o si no trae insumos.
+    Vacía si el renglón no está en la versión (`esta_en`) o si no trae insumos. Las cantidades y los
+    importes son los de la versión; el insumo, con su unidad, su descripción y su tipo, el de hoy
+    (lo dice `notas.insumos_de_hoy` en una que no es la vigente).
     """
     fila = RenglonDeVersion.objects.filter(version=version, renglon=_id(renglon)).first()
     if fila is None:

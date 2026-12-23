@@ -12,6 +12,7 @@
 
 {% block cuerpo %}
   {% if explosion.con_insumos %}
+    {% if insumos_de_hoy %}<p class="mensaje mensaje--info explosion__insumos-de-hoy" data-insumos-de-hoy>{{ insumos_de_hoy }}</p>{% endif %}
     {% include "presupuesto/_sin_salarios_de_la_explosion.html" %}
     {% include "presupuesto/_total_de_la_explosion.html" with titulo="Total del renglón" %}
     {% if explosion.secciones %}{% include "presupuesto/_secciones_de_la_explosion.html" with ancla="" %}{% endif %}

@@ -63,9 +63,9 @@
 
       <section class="seccion" aria-labelledby="lo-pedido">
         <div class="seccion__cab">
-          <h2 id="lo-pedido">Lo pedido{% if articulos %} <span class="seccion__cuenta">{{ articulos|length }}</span>{% endif %}</h2>
+          <h2 id="lo-pedido">Lo pedido{% if pagina %} <span class="seccion__cuenta" data-cuenta-de-articulos>{{ pagina.paginator.count }}</span>{% endif %}</h2>
         </div>
-        {% if articulos %}
+        {% if pagina %}
           <div class="tabla tabla--solicitud">
             <table>
               <thead>
@@ -79,7 +79,7 @@
                 </tr>
               </thead>
               <tbody>
-                {% for articulo in articulos %}
+                {% for articulo in pagina %}
                   <tr data-articulo="{{ articulo.folio }}">
                     <td class="solicitud__clave"><span class="folio" data-folio>{{ articulo.folio }}</span></td>
                     <td class="solicitud__que">
@@ -145,6 +145,8 @@
         {% else %}
           <p class="vacio">Aún no se ha pedido nada a la bolsa.</p>
         {% endif %}
+        {# La pantalla también se pinta al enviar el formulario con un error, en su dirección. #}
+        {% url 'compras:bolsa' obra.pk as la_lista %}{% include "_paginas.html" %}
       </section>
 
       {% if bolsa and bolsa.herramientas %}

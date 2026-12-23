@@ -22,6 +22,7 @@ from compras.tests.marcar_varias import encinal
 from compras.views_facturas import LO_MARCADO_CAMBIO
 from cuentas.tests.montos import MENOS
 from tests.navegador import LAPTOP, abrir
+from tests.recargar_al_elegir import elegir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -127,6 +128,31 @@ def test_sin_javascript_liga_la_que_se_marco_y_no_la_que_se_desmarco(navegador):
         "Ligaste 1 factura al PE-412: falta por facturar $11,600.00"
     )
     assert _ligadas() == {bv1311.pk}
+
+
+def test_cambiar_el_filtro_de_proveedor_suelta_las_marcadas(navegador):
+    """Con PE-413 elegido y BV-1321 marcada, filtrar por su proveedor abre el primero de la lista,
+    PE-412: ahí BV-1321 también es candidata, y llega sin marcar y sin barra que la ligue."""
+    c = encinal()
+    bv1310, bv1321 = c.f("BV-1310", "BV-1321")
+    pagina = abrir(navegador, c.tomas, _ruta(c.pe413), LAPTOP)
+    boton = pagina.locator("[data-ligar-marcadas]")
+    _casilla(pagina, bv1321).check()
+    expect(boton).to_have_text("Ligar 1 factura")
+
+    elegir(pagina, "#proveedor", valor=str(c.pe413.proveedor_id))
+
+    expect(pagina.locator("[data-pedido-elegido] [data-dato=folio]")).to_have_text("PE-412")
+    pagina.wait_for_timeout(500)  # lo recordado se pone, si se pone, al mostrarse la página
+    expect(_casilla(pagina, bv1321)).to_have_count(1)
+    expect(_casilla(pagina, bv1321)).not_to_be_checked()
+    expect(_botones_de_ligar(pagina)).to_have_count(0)
+    # Control: en esa misma página, marcar otra sí da su barra, y solo con ella.
+    _casilla(pagina, bv1310).check()
+    expect(boton).to_have_text("Ligar 1 factura")
+    boton.click()
+    expect(_mensaje(pagina)).to_have_text(re.compile("Ligaste 1 factura al PE-412:"))
+    assert _ligadas() == {bv1310.pk}
 
 
 # El botón nunca liga un conjunto distinto del que decía. PE-413 con BV-1320 y BV-1322 marcadas
