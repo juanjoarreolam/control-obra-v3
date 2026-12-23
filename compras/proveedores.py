@@ -2,13 +2,15 @@
 
     dar_de_alta(quien, nombre, correo="", rfc="") -> Proveedor
     cambiar(quien, proveedor, nombre, correo="", rfc="", confirmado=False,
-            puede_cambiar_el_rfc=False) -> int | None
+            puede_cambiar_el_rfc=False, mostrado=None) -> int | None
                                                # en el historial de cambios, con lo que decía
                                                # antes; si cambia o quita el
                                                # RFC de un validado, cuántos comprobantes salieron
                                                # de la app (`PideConfirmar` sin `confirmado`);
                                                # sin `puede_cambiar_el_rfc`, el de un validado no
-                                               # se cambia (`SOLO_EL_ADMINISTRADOR`)
+                                               # se cambia (`SOLO_EL_ADMINISTRADOR`); con lo
+                                               # `mostrado` en la ficha, solo lo que se cambió
+                                               # en ella (`cuentas.lo_mostrado`)
     todos() -> QuerySet[Proveedor]             # por nombre
     buscar(nombre) -> Proveedor | None         # sin distinguir mayúsculas ni espacios de más
     obtener_o_dar_de_alta(quien, nombre)       # para las compras previas (#43)
@@ -99,6 +101,7 @@ from compras.models import (
 )
 from cuentas import historial
 from cuentas.historial import Dato
+from cuentas.lo_mostrado import lo_que_queda
 
 
 class ProveedorRechazado(Exception):
@@ -144,6 +147,7 @@ def cambiar(
     rfc: str = "",
     confirmado: bool = False,
     puede_cambiar_el_rfc: bool = False,
+    mostrado: dict | None = None,
 ) -> int | None:
     """Guarda el nombre, el correo y el RFC de `proveedor`, con su renglón en el historial: qué
     cambió y qué decía antes, leído del proveedor ya tomado; sin cambios no deja renglón. Si
@@ -156,16 +160,23 @@ def cambiar(
     `puede_cambiar_el_rfc` (el administrador; lo dice la vista): sin él,
     `ProveedorRechazado(SOLO_EL_ADMINISTRADOR)` antes que todo lo demás, también de las ligadas y
     de las que tienen pagos, sin cambiar nada; el nombre y el correo sí se guardan si el RFC no
-    cambia.
+    cambia. Con lo `mostrado` en la ficha, guarda solo lo que cambió quien la envía:
+    `lo_mostrado.Cambiaron`, antes que lo demás y sin cambiar nada, si otro cambió lo mismo mientras
+    tanto.
 
     Toma el proveedor (ADR 0010) y lo lee como está; si el RFC cambia, toma luego sus facturas y
     con ellas tomadas cuenta las ligadas: una que se liga a la vez ya se lee ligada, y una subida
     que espera al proveedor ya no encuentra su RFC anterior. Si se valida a la vez, espera a que
     termine y ya lo lee validado."""
-    nombre = _validar(nombre, salvo=proveedor)
-    rfc = _validar_rfc(rfc, salvo=proveedor)
     tomado = _bloquear(proveedor)
     antes = _datos(tomado)
+    queda = lo_que_queda(
+        mostrado,
+        {"nombre": _limpio(nombre), "correo": (correo or "").strip(), "rfc": rfc_.limpio(rfc)},
+        {campo: dato.valor for campo, dato in antes.items()},
+    )
+    nombre = _validar(queda["nombre"], salvo=proveedor)
+    rfc = _validar_rfc(queda["rfc"], salvo=proveedor)
     anterior = tomado.rfc
     if tomado.validado and rfc != anterior and not puede_cambiar_el_rfc:
         raise ProveedorRechazado(SOLO_EL_ADMINISTRADOR, campo="rfc")
@@ -177,7 +188,7 @@ def cambiar(
                 raise PideConfirmar(comprobantes(tomado).count())
             salieron = _sacar_de_la_app(tomado)
     proveedor.nombre = nombre
-    proveedor.correo = (correo or "").strip()
+    proveedor.correo = queda["correo"]
     proveedor.rfc = rfc
     campos = ["nombre", "correo", "rfc"]
     if salieron is not None:

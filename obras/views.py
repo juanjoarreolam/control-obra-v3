@@ -11,6 +11,7 @@ from django.views.decorators.http import require_POST
 from cuentas import enlaces
 from cuentas import usuarios as cambios_de_usuarios
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import exigir, filtrar, puede
 from obras import avisos, indirectos, parametros
 from obras.asignaciones import asignar_rol, por_obra, quitar_rol
@@ -81,9 +82,13 @@ def editar(request, pk):
     form = FormularioDeObra(request.POST or None, instance=elegida)
     if request.method == "POST" and form.is_valid():
         try:
-            parametros.cambiar(request.user, elegida, **form.cleaned_data)
+            parametros.cambiar(
+                request.user, elegida, mostrado=form.lo_mostrado(), **form.cleaned_data
+            )
         except ValidationError as error:  # la obra empezó a usar su fecha de corte mientras tanto
             form.add_error(None, error)
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         else:
             messages.success(request, f"Obra {elegida} guardada.")
             return redirect("obras:lista")

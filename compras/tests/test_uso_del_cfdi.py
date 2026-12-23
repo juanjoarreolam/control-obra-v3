@@ -69,7 +69,7 @@ def test_la_empresa_guarda_su_uso_habitual_y_cada_cambio_queda_en_el_historial(a
 
     robledo.refresh_from_db()
     assert robledo.uso_del_cfdi == ""
-    assert "sin uso habitual del CFDI" in _descripciones()[-1]
+    assert "uso habitual del CFDI I01 Construcciones → vacío" in _descripciones()[-1]
 
 
 def test_un_uso_fuera_del_catalogo_no_se_guarda(admin):

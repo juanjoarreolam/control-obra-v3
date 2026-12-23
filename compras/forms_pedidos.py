@@ -34,6 +34,7 @@ from compras.models import (
 )
 from compras.por_insumo import lugar_en_el_arbol
 from cuentas import doble_envio, enviados
+from cuentas.lo_mostrado import ConLoMostrado
 from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
 from presupuesto.por_partida import RETIRADA
@@ -60,7 +61,10 @@ def ofrecer_empresas_con_su_uso(form: forms.Form) -> None:
     )
 
 
-class FormularioDeEmpresa(forms.Form):
+class FormularioDeEmpresa(ConLoMostrado, forms.Form):
+    """El alta y los datos de una empresa; al corregirlos manda lo que mostraba cada campo, para
+    guardar solo lo que se cambió (`cuentas.lo_mostrado`)."""
+
     nombre = forms.CharField(max_length=200, label="Razón social")
     clave = forms.CharField(
         max_length=10, help_text="Corta: encabeza los folios de sus pedidos (CA-12)."
@@ -80,8 +84,10 @@ class FormularioDeEmpresa(forms.Form):
     )
 
 
-class FormularioDeFirma(forms.Form):
-    """El cargo y el nombre de quien firma, y la ficha de la imagen si se sube otra."""
+class FormularioDeFirma(ConLoMostrado, forms.Form):
+    """El cargo y el nombre de quien firma, y la ficha de la imagen si se sube otra. Manda lo que
+    mostraba la pantalla (`cuentas.lo_mostrado`), también en `imagen` la clave de la imagen que se
+    veía: los tres son de la misma persona. Sin firma, los tres van vacíos."""
 
     cargo = forms.CharField(
         max_length=120,
@@ -95,6 +101,7 @@ class FormularioDeFirma(forms.Form):
         help_text="Sin nombre, la firma lleva solo el cargo.",
     )
     firma = forms.CharField(widget=forms.HiddenInput, required=False)
+    imagen = forms.CharField(widget=forms.HiddenInput, required=False)
 
 
 class FormularioDeLogo(forms.Form):

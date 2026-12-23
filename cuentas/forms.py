@@ -7,6 +7,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from cuentas import acceso
 from cuentas.acciones import agrupar_permisos, los_que_no_ofrece_el_editor, permisos_del_editor
+from cuentas.lo_mostrado import ConLoMostrado
 from cuentas.models import Contratista, Rol, Usuario
 
 
@@ -92,7 +93,7 @@ class FormularioDeAlta(forms.ModelForm):
         return contrasena
 
 
-class FormularioDeUsuario(forms.ModelForm):
+class FormularioDeUsuario(ConLoMostrado, forms.ModelForm):
     class Meta:
         model = Usuario
         fields = ["first_name", "last_name", "email", "telefono", "is_active", "es_administrador"]
@@ -113,7 +114,7 @@ class FormularioDeRestablecimiento(forms.Form):
         return contrasena
 
 
-class FormularioDeRol(forms.Form):
+class FormularioDeRol(ConLoMostrado, forms.Form):
     nombre = forms.CharField(max_length=80)
     permisos = forms.MultipleChoiceField(
         widget=forms.CheckboxSelectMultiple,
@@ -137,6 +138,11 @@ class FormularioDeRol(forms.Form):
         # escribir `.permisos` en una plantilla fuera de cuentas: `form.permisos` cuenta como
         # leer el rol.
         return self["permisos"]
+
+    @property
+    def lo_marcado_al_abrir(self):
+        """Las casillas se pintan una por una (`grupos`): lo que mostraban va aparte."""
+        return self.oculto("permisos")
 
     @property
     def grupos(self):

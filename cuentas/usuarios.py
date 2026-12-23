@@ -17,6 +17,7 @@ from django.db.models import Q
 from django.dispatch import Signal
 
 from cuentas import historial
+from cuentas.lo_mostrado import lo_que_queda
 
 # Se envía dentro de la transacción de `restablecer_contrasena`, con `quien` y `usuario`: `obras` la
 # conecta al arrancar para avisar a dirección (`cuentas` no conoce las obras). Con `send` y no
@@ -69,14 +70,19 @@ def dar_de_alta(quien, *, username: str, contrasena: str, **campos):
 
 
 @transaction.atomic
-def cambiar(quien, usuario, **nuevos) -> dict:
-    """Cambia los campos editables de `usuario` y devuelve {campo: [antes, después]}."""
+def cambiar(quien, usuario, *, mostrado: dict | None = None, **nuevos) -> dict:
+    """Cambia los campos editables de `usuario` y devuelve {campo: [antes, después]}. Con lo
+    `mostrado` en la pantalla, solo los que cambió quien la envía (`cuentas.lo_mostrado`):
+    `Cambiaron`, sin cambiar nada, si otro cambió el mismo mientras tanto."""
     actual = _bloquear_con_los_administradores(usuario)
     exigir_que_puede_cambiar(quien, actual)
+    antes = {campo: getattr(actual, campo) for campo in CAMPOS_EDITABLES}
+    nuevos = {campo: valor for campo, valor in nuevos.items() if campo in antes}
+    nuevos = lo_que_queda(mostrado, nuevos, antes)
     diferencias = {
-        campo: [_legible(getattr(actual, campo)), _legible(valor)]
+        campo: [_legible(antes[campo]), _legible(valor)]
         for campo, valor in nuevos.items()
-        if campo in CAMPOS_EDITABLES and getattr(actual, campo) != valor
+        if antes[campo] != valor
     }
     if not diferencias:
         return {}

@@ -16,7 +16,7 @@
   <div class="titulo">
     <h1>{% if obra %}{{ obra.nombre }}{% else %}Nueva obra{% endif %}</h1>
   </div>
-  <section class="seccion formulario--angosto" aria-label="Datos de la obra">
+  <section class="seccion formulario--angosto" aria-label="Datos de la obra" data-datos-de-la-obra>
     {% include "_formulario.html" with boton="Guardar" %}
   </section>
 {% endblock %}

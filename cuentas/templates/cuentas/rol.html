@@ -24,6 +24,7 @@
       <fieldset class="permisos" id="permisos-del-rol">
         <legend>{{ form.campo_de_permisos.label }}</legend>
         {{ form.campo_de_permisos.errors }}
+        {{ form.lo_marcado_al_abrir }}
         {% for grupo, casillas in form.grupos %}
           <div class="permisos__grupo" data-grupo-de-permisos="{{ grupo.clave }}">
             <h2 class="permisos__encabezado" data-encabezado-de-grupo>{{ grupo.nombre }}</h2>

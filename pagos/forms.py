@@ -7,7 +7,8 @@ from django import forms
 from compras.models import RenglonDeTransferencia
 from cuentas import doble_envio
 from cuentas.campos import CampoDeFecha
-from cuentas.pesos import CENTAVO
+from cuentas.lo_mostrado import ConLoMostrado
+from cuentas.pesos import CENTAVO, pesos
 from obras.models import Obra
 from pagos import registrar_pago
 from pagos.models import GastoIndirecto
@@ -182,6 +183,13 @@ class FormularioDeGasto(forms.Form):
     def __init__(self, *args, obras, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["obra"].queryset = obras
+
+
+class FormularioDeCorreccionDeGasto(ConLoMostrado, FormularioDeGasto):
+    """Corregir un gasto indirecto: el mismo, con lo que mostraba cada campo al abrirlo
+    (`cuentas.lo_mostrado`), para guardar solo lo que se cambió."""
+
+    SE_LEE = {"monto": pesos}
 
 
 class FormularioDeCapturaDeGasto(doble_envio.ConToken, FormularioDeGasto):

@@ -19,7 +19,9 @@ import archivos
 import archivos.pantallas
 from compras import firmas_de_autorizacion
 from compras.forms_pedidos import FormularioDeFirma
+from compras.models import FirmaDeAutorizacion
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import exigir
 from obras.models import Obra
 
@@ -34,7 +36,7 @@ def firma_de_autorizacion_de_la_obra(request, obra_pk):
     elegida = _elegida(request, obra_pk)
     if request.method != "POST":
         return _pantalla(request, elegida)
-    form = FormularioDeFirma(request.POST)
+    form = _formulario(firmas_de_autorizacion.de(elegida), request.POST)
     if form.is_valid():
         datos = form.cleaned_data
         try:
@@ -44,13 +46,27 @@ def firma_de_autorizacion_de_la_obra(request, obra_pk):
                 cargo=datos["cargo"],
                 nombre=datos["nombre"],
                 ficha=datos["firma"],
+                mostrado=form.lo_mostrado(),
             )
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron, _cambio_la_firma(elegida, cambiaron.ahora))
         except firmas_de_autorizacion.FirmaRechazada as error:
             form.add_error(None, str(error))
         else:
             messages.success(request, f"Firma de autorización de {elegida} guardada.")
             return redirect("compras:firma_de_autorizacion", elegida.pk)
     return _pantalla(request, elegida, form)
+
+
+def _cambio_la_firma(obra: Obra, ahora: dict) -> str:
+    """Otra persona cambió la firma mientras esta pantalla estaba abierta: de quién es ahora."""
+    de_quien = "ahora la obra no tiene firma"
+    if ahora["imagen"]:
+        de_quien = f"ahora es de {', '.join(filter(None, (ahora['nombre'], ahora['cargo'])))}"
+    return (
+        f"La firma de «{obra}» cambió mientras tenías abierta la pantalla: {de_quien}. Vuelve a "
+        "revisarla."
+    )
 
 
 @require_POST
@@ -75,18 +91,24 @@ def _elegida(request, obra_pk) -> Obra:
     return get_object_or_404(Obra, pk=obra_pk)
 
 
+def _formulario(vigente: FirmaDeAutorizacion | None, datos=None) -> FormularioDeFirma:
+    inicial = {"cargo": "", "nombre": "", "imagen": ""}
+    if vigente:
+        inicial = {
+            "cargo": vigente.cargo_de_la_firma,
+            "nombre": vigente.nombre_de_la_firma,
+            "imagen": vigente.firma,
+        }
+    return FormularioDeFirma(datos, initial=inicial)
+
+
 def _pantalla(request, elegida: Obra, form: FormularioDeFirma | None = None):
     """La pantalla con su formulario; el que llega es el que se envió, con sus errores."""
     vigente = firmas_de_autorizacion.de(elegida)
-    if form is None:
-        inicial = {}
-        if vigente:
-            inicial = {"cargo": vigente.cargo_de_la_firma, "nombre": vigente.nombre_de_la_firma}
-        form = FormularioDeFirma(initial=inicial)
     contexto = {
         "obra": elegida,
         "firma": vigente,
-        "form": form,
+        "form": _formulario(vigente) if form is None else form,
         "ver": archivos.pantallas.url_para_ver(vigente.firma) if vigente else "",
     }
     return render(request, "compras/firma_de_autorizacion.html", contexto)
