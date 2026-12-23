@@ -199,7 +199,7 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
             ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
         # La que dice sustituir a una ligada y no se ligó sola, con la razón.
-        contexto["no_se_liga_sola"] = facturas.por_que_no_se_liga_sola(elegida)
+        contexto["no_se_liga_sola"] = facturas.por_que_no_se_liga_sola(quien, elegida)
     if elegida is not None and elegida.pagos_que_la_nombran and not elegida.pedido_id:
         contexto["donde_cuentan_sus_pagos"] = _donde_cuentan_sus_pagos(quien, elegida)
     if elegida is not None and elegida.pedido_id:
@@ -352,6 +352,7 @@ def _lado_derecho(
         "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
         "ahora": timezone.now(),
     } | _facturas_por_ligar(
+        quien,
         pedido,
         proveedor,
         en_pantalla,
@@ -404,6 +405,7 @@ class _PorLigar:
 
 
 def _facturas_por_ligar(
+    quien,
     pedido: Pedido,
     proveedor: Proveedor | None,
     en_pantalla: "_SeleccionEnPantalla",
@@ -426,6 +428,7 @@ def _facturas_por_ligar(
     candidatas, seleccion = en_pantalla.candidatas, en_pantalla.seleccion
     resaltada = _resaltada_entre(candidatas, resaltada)
     barra = _barra(
+        quien,
         pedido,
         en_pantalla,
         del_cuadre,
@@ -489,13 +492,14 @@ def _alternar(
 class _Barra:
     """La barra de la pestaña (tickets #155 y #157), con al menos una marcada que se liga: cuántas
     son y, a quien ve costos en la obra del pedido, cómo dejarían el pedido (`marcado`,
-    `lo_marcado.LoMarcado`; None a los demás). A quien liga (`liga`), Ligar, con las marcadas
-    con que se pintó (`del_boton`), y Revisar estatus. Desplegada (`desplegada`, plegada o
-    desplegada como estaba: viaja en el formulario de las casillas, `estado`, y en la dirección,
-    `?barra=`, para que las acciones vuelvan con ella así, `_barra_desplegada`), los pares de la
-    comparación de las marcadas que se ligan, juntas (`tabla_de_la_comparacion.Pares`; a quien
-    liga, con sus «Tomar … como SKU», ticket #159), y el pie del pedido, solo a quien ve costos
-    (`pie`)."""
+    `lo_marcado.LoMarcado`; None a los demás) y lo que se dice de cada ligada que dejaría de
+    contar (`dejan_de_contar`, con su factura: `facturas.dejan_de_contar`). A quien liga
+    (`liga`), Ligar, con las marcadas con que se pintó (`del_boton`), y Revisar estatus.
+    Desplegada (`desplegada`, plegada o desplegada como estaba: viaja en el formulario de las
+    casillas, `estado`, y en la dirección, `?barra=`, para que las acciones vuelvan con ella así,
+    `_barra_desplegada`), los pares de la comparación de las marcadas que se ligan, juntas
+    (`tabla_de_la_comparacion.Pares`; a quien liga, con sus «Tomar … como SKU», ticket #159), y el
+    pie del pedido, solo a quien ve costos (`pie`)."""
 
     cuantas: int
     marcado: lo_marcado.LoMarcado | None
@@ -503,6 +507,7 @@ class _Barra:
     del_boton: str
     pares: tabla_de_la_comparacion.Pares
     pie: "_Pie | None"
+    dejan_de_contar: list[tuple[Comprobante, str]]
     desplegada: bool = False
 
     @property
@@ -527,6 +532,7 @@ def _va_desplegada(barra: _Barra | None) -> bool:
 
 
 def _barra(
+    quien,
     pedido: Pedido,
     en_pantalla: "_SeleccionEnPantalla",
     del_cuadre: cuadre.Cuadre | None,
@@ -540,10 +546,12 @@ def _barra(
     las marcadas que se ligan, juntas (None si ninguna marcada se liga: la barra no sale). Con el
     cuadre (`del_cuadre`, solo de quien ve costos en la obra del pedido: None a los demás), cómo
     dejarían el pedido (`lo_marcado.de`, con lo recibido del cuadre y si el pedido tuvo
-    recepciones), los montos de los pares y el pie. La marcada que ya no se liga no cuenta
-    (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Con `al_tomar` (a quien
-    liga), los pares llevan sus «Tomar … como SKU» (`_pares_con_tomar`). Las consultas de
-    `lo_marcado.de`, sean cuantas sean las marcadas."""
+    recepciones), lo que dejaría de contar, también en otro pedido, que se le nombra a `quien` solo
+    si lo lee (`facturas.dejan_de_contar`), los montos de los pares y el pie. La marcada que ya no
+    se liga no cuenta (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Con
+    `al_tomar` (a quien liga), los pares llevan sus «Tomar … como SKU» (`_pares_con_tomar`). Las
+    consultas de `lo_marcado.de` y de `facturas.dejan_de_contar`, sean cuantas sean las
+    marcadas."""
     if comparacion is None:
         return None
     se_ligan = en_pantalla.se_ligan
@@ -551,16 +559,20 @@ def _barra(
     pares = tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos)
     if al_tomar is not None:
         pares = _pares_con_tomar(pares, comparacion, al_tomar)
-    return _Barra(
-        cuantas=len(se_ligan),
-        marcado=lo_marcado.de(
+    marcado = (
+        lo_marcado.de(
             pedido,
             se_ligan,
             recibido=del_cuadre.recibido,
             tuvo_recepciones=comparacion.tuvo_recepciones,
         )
         if del_cuadre is not None
-        else None,
+        else None
+    )
+    return _Barra(
+        cuantas=len(se_ligan),
+        marcado=marcado,
+        dejan_de_contar=facturas.dejan_de_contar(quien, marcado.dejan_de_contar) if marcado else [],
         liga=liga,
         del_boton=en_pantalla.del_boton,
         desplegada=desplegada,
@@ -961,7 +973,8 @@ def _la_pestana_rechazada(request, pedido: Pedido, al_ligar: _AlLigar):
 
 def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
     """«Ligaste 3 facturas al PE-412: falta por facturar $2,320.00», «…: igual» o «…: rebasa por
-    $X», con el peso del cuadre hacia los dos lados (`cuadre.como_queda`), la regla del botón."""
+    $X», con el peso del cuadre hacia los dos lados (`cuadre.como_queda`), la regla del botón. Le
+    sigue lo que dejó de contar en otros pedidos (`facturas.Ligadas.en_otros_pedidos`), si algo."""
     cuantas = len(ligadas.facturas)
     falta = ligadas.falta_por_facturar
     match cuadre.como_queda(falta):
@@ -972,7 +985,8 @@ def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
         case _:
             queda = f"rebasa por {pesos(-falta)}"
     de_facturas = "1 factura" if cuantas == 1 else f"{cuantas} facturas"
-    return f"Ligaste {de_facturas} al {pedido.folio}: {queda}"
+    ligaste = f"Ligaste {de_facturas} al {pedido.folio}: {queda}"
+    return ". ".join([ligaste, *ligadas.en_otros_pedidos])
 
 
 def marcadas_al_ligar(request, pk):
@@ -997,6 +1011,7 @@ def marcadas_al_ligar(request, pk):
     liga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
     se_ligan = en_pantalla.se_ligan
     barra = _barra(
+        quien,
         pedido,
         en_pantalla,
         cuadre.de(pedido) if ve_costos else None,

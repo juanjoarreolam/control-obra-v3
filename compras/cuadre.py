@@ -419,7 +419,8 @@ class ComoQuedaria:
     # pagar de un conjunto supuesto (`por_pagar.de_supuestos`).
     que_cuentan: list[Comprobante]
     # Las ligadas de hoy que cuentan y dejarían de contar porque otra las sustituiría: una de las
-    # de más que dice sustituirlas (`la_sustituye`), en el orden de las ligadas.
+    # de más que dice sustituirlas (`la_sustituye`). Primero las del pedido, en el orden de las
+    # ligadas, y luego las ligadas a otro (`de_otro_pedido`), por fecha de emisión.
     dejan_de_contar: list["FacturaQueDejaDeContar"] = field(default_factory=list)
     # De las de menos, los pk de las que, ya por ligar, no contarían: canceladas o no encontradas en
     # el SAT, o sustituidas por otra, también si esa sigue por ligar y hoy, ligadas, sí cuentan. Los
@@ -435,10 +436,12 @@ class ComoQuedaria:
 @dataclass(frozen=True)
 class FacturaQueDejaDeContar:
     """Una ligada que dejaría de contar con un conjunto supuesto de ligadas, y la que la
-    sustituiría."""
+    sustituiría. `de_otro_pedido`: no está ligada al del supuesto, sino al suyo, y ahí deja de
+    contar; cuál es y lo que se queda en él lo dice `facturas.dejan_de_contar`, según quién lea."""
 
     factura: Comprobante
     sustituta: Comprobante
+    de_otro_pedido: bool = False
 
     def __str__(self) -> str:
         """«A-1 deja de contar: la sustituye S-1»."""
@@ -466,12 +469,13 @@ def como_quedarian(supuestos: Iterable[Supuesto]) -> dict[Supuesto, ComoQuedaria
 
     Qué está sustituida también lo decide el conjunto supuesto (`la_sustituye`): una de más que
     dice sustituir a una ligada la sustituye, y una de menos ya no sustituye a nadie. La ligada que
-    así dejaría de contar va en `ComoQuedaria.dejan_de_contar`, con la que la sustituiría.
+    así dejaría de contar va en `ComoQuedaria.dejan_de_contar`, con la que la sustituiría; también
+    la ligada a otro pedido, que no mueve las cifras de este.
 
-    Ocho consultas, sean cuantos sean los supuestos, los pedidos y las facturas: los renglones y
-    el proveedor de los pedidos (si no los traen), las facturas, las cuatro de
-    `_egresos_que_acreditan` (y las de sus eslabones de más) y las que sustituyen a alguna
-    (`sustitutas_de`)."""
+    Nueve consultas, sean cuantos sean los supuestos, los pedidos y las facturas: los renglones y
+    el proveedor de los pedidos (si no los traen), las facturas, las ligadas que las de más dicen
+    sustituir, las cuatro de `_egresos_que_acreditan` (y las de sus eslabones de más) y las que
+    sustituyen a alguna (`sustitutas_de`)."""
     supuestos = list(supuestos)
     pedidos = list({s.pedido.pk: s.pedido for s in supuestos}.values())
     prefetch_related_objects(pedidos, "renglones", "proveedor")
@@ -484,6 +488,15 @@ def como_quedarian(supuestos: Iterable[Supuesto]) -> dict[Supuesto, ComoQuedaria
         .annotate(sustituida=sustituida())
         .order_by("fecha_emision", "pk")
     )
+    # Las ligadas, a cualquier pedido, que las de más dicen sustituir.
+    que_sustituirian = list(
+        Comprobante.objects.filter(
+            uuid__in=_sustituciones().filter(comprobante__in=de_mas).values("uuid"),
+            situacion=SituacionDeLaFactura.LIGADA,
+        )
+        .annotate(sustituida=sustituida())
+        .order_by("fecha_emision", "pk")
+    )
     por_pk = {f.pk: f for f in leidas}
     ligadas: dict[int, list[Comprobante]] = defaultdict(list)
     for factura in leidas:
@@ -491,12 +504,13 @@ def como_quedarian(supuestos: Iterable[Supuesto]) -> dict[Supuesto, ComoQuedaria
             ligadas[factura.pedido_id].append(factura)
     egresos = _egresos_que_acreditan([f.uuid for f in leidas])
     acreditadas = [f for e in egresos for f in e.acreditadas if f is not None]
-    sustitutas = sustitutas_de([*leidas, *acreditadas])
+    sustitutas = sustitutas_de([*leidas, *que_sustituirian, *acreditadas])
     return {
         s: _como_quedaria(
             s,
             ligadas[s.pedido.pk],
             [por_pk[f.pk] for f in s.mas if f.pk in por_pk],
+            [f for f in que_sustituirian if f.pedido_id != s.pedido.pk],
             egresos,
             sustitutas,
         )
@@ -508,12 +522,14 @@ def _como_quedaria(
     supuesto: Supuesto,
     ligadas: list[Comprobante],
     de_mas: list[Comprobante],
+    de_otros: list[Comprobante],
     egresos: list[Comprobante],
     sustitutas: dict[str, list[Comprobante]],
 ) -> ComoQuedaria:
     """`como_quedarian` de un supuesto, en memoria: con las `ligadas` de hoy de su pedido, sus
-    facturas `de_mas` como se leyeron, los `egresos` que acreditan a alguna (con `acreditadas`,
-    de `_con_el_pedido_del_que_restan`) y las `sustitutas` de todas (`sustitutas_de`)."""
+    facturas `de_mas` como se leyeron, las ligadas `de_otros` pedidos que alguna factura de más
+    dice sustituir, los `egresos` que acreditan a alguna (con `acreditadas`, de
+    `_con_el_pedido_del_que_restan`) y las `sustitutas` de todas (`sustitutas_de`)."""
     pedido = supuesto.pedido
     sin = {f.pk for f in supuesto.menos}
     con = {f.pk for f in de_mas}
@@ -571,6 +587,7 @@ def _como_quedaria(
             faltan.sort(key=lambda f: (f.fecha_emision, f.pk))
             incompletos.append(EgresoQueCambia(egreso, le_faltan=tuple(faltan)))
     que_cuentan = [f for f in facturas if f.moneda == PESOS and not no_contaria(f)] + restan
+    que_cuentan_en_otros = [f for f in de_otros if f.pk not in con and _cuenta(f)]
     return ComoQuedaria(
         pedido=pedido.total,
         facturado=_facturado(que_cuentan),
@@ -578,6 +595,11 @@ def _como_quedaria(
             FacturaQueDejaDeContar(f, s)
             for f in facturas
             if hoy(f) and _cuenta(f) and (s := sustituta(f)) is not None
+        ]
+        + [
+            FacturaQueDejaDeContar(f, s, de_otro_pedido=True)
+            for f in que_cuentan_en_otros
+            if (s := sustituta(f)) is not None
         ],
         empiezan_a_restar=[EgresoQueCambia(e) for e in restan if e.pk not in restan_hoy],
         dejan_de_restar=[

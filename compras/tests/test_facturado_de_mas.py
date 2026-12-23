@@ -275,7 +275,7 @@ def test_la_sustituta_que_dejaria_facturado_de_mas_esperando_queda_por_ligar(a, 
     s = _sustituta_de(a, a1, "57000.00")
 
     assert (s.situacion, s.pedido) == (SituacionDeLaFactura.POR_LIGAR, None)
-    assert facturas.por_que_no_se_liga_sola(s) == CON_ELLA_ESPERARIA
+    assert facturas.por_que_no_se_liga_sola(pablo, s) == CON_ELLA_ESPERARIA
     assert cuadre.de(pedido).facturado == D("57000.00")  # A1 sigue contando
     lectura = por_pagar.de(pedido)
     assert [(d.factura, d.espera) for d in lectura.esperan] == [(a1, D("45400.00"))]
@@ -295,7 +295,7 @@ def test_con_lo_de_mas_ya_autorizado_tampoco_se_liga_sola_porque_no_hereda_la_au
     s = _sustituta_de(a, a1, "57000.00")
 
     assert (s.situacion, s.pedido) == (SituacionDeLaFactura.POR_LIGAR, None)
-    assert facturas.por_que_no_se_liga_sola(s) == CON_ELLA_ESPERARIA
+    assert facturas.por_que_no_se_liga_sola(pablo, s) == CON_ELLA_ESPERARIA
     assert espera(pedido) == (D("57000.00"), D("0"))  # A1 cuenta, autorizada
 
 

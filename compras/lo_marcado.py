@@ -26,7 +26,8 @@ Los egresos que empezarían a restar se dicen con `con_los_egresos`. La barra de
 facturar» pinta además cuánto suman, así, las marcadas en pesos (`suma`) y, de lo que ya leyó
 `cuadre.como_quedaria`, el egreso que acredita a una marcada y a otra sin marcar: empezaría a
 restar si se liga también la otra (`LoMarcado.si_se_ligan_tambien`), y la ligada que una marcada
-sustituye: deja de contar (`LoMarcado.dejan_de_contar`), y la suma ya no la cuenta.
+sustituye: deja de contar (`LoMarcado.dejan_de_contar`), y la suma ya no la cuenta. También la
+ligada a otro pedido, que no estaba en esta suma y deja de contar en el suyo.
 """
 
 from collections import Counter
@@ -55,8 +56,8 @@ class LoMarcado:
     # Los que acreditan a alguna marcada y no restarían porque también acreditan otras que podrían
     # ligarse al pedido (`cuadre.ComoQuedaria.incompletos`, con `le_faltan`).
     incompletos: tuple[cuadre.EgresoQueCambia, ...] = ()
-    # Las ligadas que dejarían de contar porque una marcada las sustituye
-    # (`cuadre.ComoQuedaria.dejan_de_contar`): «A-1 deja de contar: la sustituye S-1».
+    # Las ligadas, a este pedido o a otro, que dejarían de contar porque una marcada las sustituye
+    # (`cuadre.ComoQuedaria.dejan_de_contar`); lo que se dice de ellas, `facturas.dejan_de_contar`.
     dejan_de_contar: tuple[cuadre.FacturaQueDejaDeContar, ...] = ()
 
     @property
