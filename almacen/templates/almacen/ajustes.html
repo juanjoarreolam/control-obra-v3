@@ -91,9 +91,9 @@
   </section>
 
   {% if resueltos %}
-    <section class="seccion" aria-labelledby="recientes">
+    <section class="seccion" aria-labelledby="recientes" data-ajustes-recientes>
       <div class="seccion__cab">
-        <h2 id="recientes">Ajustes recientes <span class="seccion__cuenta">{{ resueltos|length }}</span></h2>
+        <h2 id="recientes">Ajustes recientes <span class="seccion__cuenta">{% if hay_mas_resueltos %}los últimos {% endif %}{{ resueltos|length }}</span></h2>
       </div>
       <div class="tabla tabla--insumos">
         <table>
@@ -115,9 +115,9 @@
   {% endif %}
 
   {% if conteos %}
-    <section class="seccion" aria-labelledby="conteos-anteriores">
+    <section class="seccion" aria-labelledby="conteos-anteriores" data-conteos-anteriores>
       <div class="seccion__cab">
-        <h2 id="conteos-anteriores">Conteos anteriores</h2>
+        <h2 id="conteos-anteriores">Conteos anteriores{% if hay_mas_conteos %} <span class="seccion__cuenta">los últimos {{ conteos|length }}</span>{% endif %}</h2>
       </div>
       <div class="tabla tabla--ligada tabla--lista tabla--conteos">
         <table>
@@ -129,7 +129,7 @@
           </thead>
           <tbody>
             {% for c in conteos %}
-              <tr>
+              <tr data-conteo="{{ c.pk }}">
                 <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}">{{ c|capfirst }}</a></td>
                 <td class="celda--estado"><span class="etiqueta etiqueta--{{ c.estado }}">{{ c.get_estado_display }}</span></td>
               </tr>
