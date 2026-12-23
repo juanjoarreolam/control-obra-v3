@@ -121,6 +121,7 @@ def solicitar_ajuste(request, insumo_pk):
     AJUSTES.exigir(request.user, obra, envia=True)
     _exigir_que_pase_por_el_almacen(insumo)
     de_compra = unidades.de(insumo)
+    en_un_conteo = ""
     if request.method == "POST":
         form = FormularioDeAjuste(request.POST, insumo=insumo, unidades=de_compra)
         if form.is_valid():
@@ -141,6 +142,7 @@ def solicitar_ajuste(request, insumo_pk):
                 messages.success(request, f"Se solicitó el {ajuste}. Falta que lo autoricen.")
                 return redirect(_en_la_bandeja(ajuste))
     else:
+        en_un_conteo = ajustes.por_el_conteo(insumo)
         ultima = unidades.por_omision([insumo], TipoDeDocumento.AJUSTE).get(insumo.pk)
         form = FormularioDeAjuste(
             insumo=insumo,
@@ -152,6 +154,8 @@ def solicitar_ajuste(request, insumo_pk):
         "insumo": insumo,
         "existencia": cifra(libro.existencia(insumo)),
         "form": form,
+        # Al abrirla, antes de llenarla: si está en un conteo, no se va a poder solicitar.
+        "en_un_conteo": en_un_conteo,
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
     }
     return render(request, "almacen/solicitar_ajuste.html", contexto)

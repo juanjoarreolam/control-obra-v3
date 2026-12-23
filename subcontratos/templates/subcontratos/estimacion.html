@@ -48,15 +48,7 @@
           {% csrf_token %}
           <button type="submit" class="boton">Autorizar estimación</button>
         </form>
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'subcontratos:rechazar_estimacion' estimacion.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (vuelve a borrador y se recalcula al abrirlo)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar estimación</button>
-          </form>
-        </details>
+        {% url 'subcontratos:rechazar_estimacion' estimacion.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar estimación" pista="Motivo (vuelve a borrador y se recalcula al abrirlo)" %}
       </div>
     </section>
   {% elif es_su_autor %}

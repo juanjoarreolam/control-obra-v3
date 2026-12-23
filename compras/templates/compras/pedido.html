@@ -29,7 +29,7 @@
         <h2 id="cerrar-pedido-titulo">Cerrar con faltante</h2>
         <p class="tenue" data-pie-de-cerrar-con-faltante>Lo que no ha llegado deja de contar en el importe del pedido y vuelve a quedar por pedir, salvo lo que sea excedente del pedido: ese no vuelve.</p>
         <label for="cerrar">Motivo (opcional)</label>
-        <input type="text" name="motivo" id="cerrar">
+        <input type="text" name="motivo" id="cerrar" autofocus>
         <div class="acciones">
           <button type="submit" class="boton boton--peligro">Cerrar pedido</button>
           <button type="button" class="boton boton--secundario" popovertarget="cerrar-pedido" popovertargetaction="hide">Volver</button>
@@ -68,15 +68,7 @@
           {% csrf_token %}
           <button type="submit" class="boton">Autorizar y emitir</button>
         </form>
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'compras:rechazar_pedido' pedido.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (lo verá quien lo armó)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar pedido</button>
-          </form>
-        </details>
+        {% url 'compras:rechazar_pedido' pedido.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar pedido" pista="Motivo (lo verá quien lo armó)" %}
       </div>
       {% endif %}
     </section>

@@ -1112,11 +1112,9 @@ a.marca:hover { color: var(--text); }
 /* Una acción con motivo se queda en 32rem; la que es una captura entera (`accion--captura`:
    corregir una cotización, con su tabla de precios) toma el ancho de la columna. */
 @media (min-width: 64rem) { .zona .accion[open]:not(.accion--captura) { max-width: 32rem; } }
-.espera .acciones:has(.accion[open]) { flex-basis: 100%; }
-.espera .acciones .accion[open] { flex-basis: 100%; background: var(--surface); }
 p.espera { justify-content: flex-start; color: var(--warning-text); font-size: var(--t-chico); font-weight: 500; }
 
-/* Una acción con motivo que se abre sobre la pantalla (popover): cerrar con faltante. */
+/* Una acción con motivo que se abre sobre la pantalla (popover): cerrar con faltante, rechazar lo que espera autorización. */
 .emergente {
   width: min(28rem, calc(100vw - 2rem));
   padding: 1.25rem;
@@ -1196,7 +1194,6 @@ p.espera { justify-content: flex-start; color: var(--warning-text); font-size: v
    como dentro de una sección. */
 .espera__texto :is(.propiedades, .historial) { margin-top: 0.625rem; }
 .espera .acciones { flex: 0 1 auto; }
-.espera .accion[open] { flex-basis: 100%; background: var(--surface); }
 
 /* ───────────── Folio, cifra, medida y firmas ───────────── */
 
@@ -2657,12 +2654,10 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 .ajuste__falta { font-weight: 550; color: var(--warning-text); }
 .ajuste__falta::before { content: ""; display: inline-block; width: 0.4375rem; height: 0.4375rem; margin-right: 0.375rem; vertical-align: 0.0625rem; background: var(--warning-dot); border-radius: 999px; }
 .ajuste__firma--recien { animation: firma-recien 900ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both; }
-.tabla--insumos .celda--accion .acciones { flex-wrap: nowrap; align-items: flex-start; }
-.tabla--insumos .celda--accion .accion[open] { min-width: 16rem; }
+.tabla--insumos .celda--accion .acciones { flex-wrap: nowrap; }
 @media (max-width: 39.99rem) {
   .tabla--insumos .celda--accion .acciones { flex-wrap: wrap; }
   .tabla--insumos .celda--accion .acciones > .boton { flex: 1 1 auto; }
-  .tabla--insumos .celda--accion .accion[open] { flex-basis: 100%; min-width: 0; }
   .ajustes__contar form { flex: 1 1 100%; }
   .ajustes__contar .boton { width: 100%; }
 }
@@ -3798,11 +3793,9 @@ details.cobro-ligadas > summary { width: fit-content; }
 .cambio__que .historial { margin-top: 0.125rem; }
 .cambio__motivo { font-size: var(--t-chico); overflow-wrap: anywhere; }
 .cambio__vida .vida__paso { padding-bottom: 0.5rem; }
-.cambio__acciones .accion[open] { flex-basis: 100%; }
 @media (min-width: 64rem) {
   .cambio { grid-template-columns: minmax(0, 1fr) 15rem; }
   .cambio__acciones { grid-column: 1 / -1; }
-  .cambio__acciones .accion[open] { max-width: 32rem; }
 }
 
 /* ───────────── Subcontratos: elegir la posición y sus lotes ───────────── */

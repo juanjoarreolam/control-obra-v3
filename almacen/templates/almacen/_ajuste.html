@@ -19,7 +19,7 @@
     {% if a.resuelto_por %}
       <span class="tenue">{% if a.estado == "rechazado" %}Rechazó{% elif a.estado == "aplicado" %}Aplicó{% else %}Autorizó{% endif %}</span> <span class="ajuste__firma{% if a.resuelto_en|es_reciente %} ajuste__firma--recien{% endif %}">{{ a.resuelto_por }}</span><br><span class="tenue">{{ a.resuelto_en|date:"j M Y, H:i" }}</span>
     {% elif a.estado == "por_autorizar" %}
-      <span class="tenue">Autoriza</span> <span class="ajuste__falta">Pendiente</span>
+      <span class="tenue">Autoriza</span> <span class="ajuste__falta">Pendiente</span>{% if a.solicitado_por == user and not f.autoriza %}<br><span class="tenue">dirección u otra persona con ese permiso</span>{% endif %}
     {% endif %}
   </td>
   {% if f.autoriza %}
@@ -27,15 +27,7 @@
       <form method="post" action="{% url 'almacen:autorizar_ajuste' a.pk %}" id="autorizar-{{ a.pk }}">{% csrf_token %}</form>
       <div class="acciones">
         <button type="submit" form="autorizar-{{ a.pk }}" class="boton">Autorizar</button>
-        <details class="accion">
-          <summary class="boton boton--secundario">Rechazar</summary>
-          <form method="post" action="{% url 'almacen:rechazar_ajuste' a.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar-{{ a.pk }}">Motivo (lo verá quien lo solicitó)</label>
-            <input type="text" name="motivo" id="rechazar-{{ a.pk }}" required>
-            <button type="submit" class="boton boton--peligro">Rechazar ajuste</button>
-          </form>
-        </details>
+        {% url 'almacen:rechazar_ajuste' a.pk as rechazar %}{% with pk=a.pk|stringformat:"s" %}{% include "_rechazar.html" with id="rechazar-"|add:pk accion=rechazar que="Rechazar ajuste" pista="Motivo (lo verá quien lo solicitó)" cual=a.insumo.descripcion %}{% endwith %}
       </div>
     </td>
   {% elif con_accion %}
