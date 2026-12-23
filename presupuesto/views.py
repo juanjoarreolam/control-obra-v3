@@ -27,6 +27,7 @@ from presupuesto import excel_de_la_explosion as en_excel
 from presupuesto import explosion as explosiones
 from presupuesto import (
     lotificacion,
+    notas,
     partidas,
     publicacion,
     tipo_de_presupuesto,
@@ -700,6 +701,7 @@ def explosion_excel(request, pk, renglon_pk):
         ),
         fecha=timezone.localdate(),
         numero=version.numero,
+        insumos_de_hoy=contexto["insumos_de_hoy"],
     )
     libro = en_excel.libro(contexto["explosion"], encabezado)
     return descarga(libro, f"explosion-{slugify(elegido.nombre)}-{slugify(str(estable))[:60]}.xlsx")
@@ -754,10 +756,12 @@ def _explosion_del_renglon(request, pk, renglon_pk) -> dict:
     quien = explosiones.QuienConsulta.en(request.user, elegido.obra)
     alcance = explosiones.DeUnRenglon(elegido, version, estable)
     opciones = explosiones.Opciones.de_la_consulta(request.GET)
+    es_vigente = version.pk == elegido.vigente_id
     return {
         "presupuesto": elegido,
         "version": version,
-        "es_vigente": version.pk == elegido.vigente_id,
+        "es_vigente": es_vigente,
+        "insumos_de_hoy": "" if es_vigente else notas.insumos_de_hoy(version.numero),
         "renglon": estable,
         "costos": quien.costos,
         "explosion": explosiones.explotar(alcance, opciones, quien),

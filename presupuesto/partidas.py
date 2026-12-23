@@ -40,16 +40,17 @@
                                           de varios conceptos, y si se pueden elegir; con
                                           `para_editar`, por qué no se quita o no se cambia
                                           cada partida (`Impedimentos`)
-    al_publicar(quien, presupuesto, arbol, lotes, de_la_que_se_va) -> ReplicaAlPublicar: desliga
-                                          los conceptos que salen de su agrupador, decide quién
-                                          sucede a la rama modelo, el lote de cada partida en la
-                                          versión nueva y la rama modelo en los lotes nuevos
+    al_publicar(quien, presupuesto, arbol, lotes, de_la_que_se_va, que_vuelven)
+                                          -> ReplicaAlPublicar: desliga los conceptos que salen
+                                          de su agrupador, decide quién sucede a la rama modelo,
+                                          el lote de cada partida en la versión nueva y la rama
+                                          modelo en los lotes nuevos y en los que vuelven
     sucesion(presupuesto, arbol)          -> Sucesion | None: si el archivo retira la rama
                                           modelo, qué lote la sucede
     posiciones_de_la_rama(presupuesto)    -> {clave}: las que hoy se editan en la rama modelo
     fuera_de_la_rama_modelo(presupuesto, arbol) -> las que el archivo saca de la rama modelo
-    pendientes_al_publicar(presupuesto, arbol, cambio) -> PendientesAlPublicar: las que
-                                          quedarán pendientes al publicarlo (con la sucesión
+    pendientes_al_publicar(presupuesto, arbol, cambio, que_vuelven) -> PendientesAlPublicar:
+                                          las que quedarán pendientes al publicarlo (con la sucesión
                                           `cambio`), con la regla de «Por revisar», cada una con su
                                           lote de hoy, el de después y su causa, y si la posición
                                           de una partida tendrá otra vigente
@@ -138,7 +139,9 @@ los mismos ID el lote que la rama modelo dejó, la rama se queda en el sucesor y
 de su posición, quedan como réplicas (`RamaModelo.clave_como_replica`): sin pendientes, al publicar
 toman la etiqueta y el nombre corto de la que manda y después reciben lo que se edite ahí. Una
 posición sin partida en el sucesor es el límite: su clave manda, ningún dato la distingue de una
-que se movió y sigue pendiente.
+que se movió y sigue pendiente. Cualquier lote que vuelve recibe al publicar las partidas de la rama
+modelo que no tiene, las que se eligieron mientras no estaba (`_replicas_en_lotes`); las que ya
+tenía siguen siendo las suyas.
 
 **Conceptos** (ADR 0018). Una partida puede ser un agrupador o un concepto: el de un muro con
 cimbra, malla y concreto puede partirse en tres. Las reglas son las mismas; la etiqueta que se
@@ -180,9 +183,9 @@ que quedan sin lote, entre las que quedan fuera de los lotes) y dice cuáles que
 también las que el archivo no mueve pero deja en su lote con otra de su posición y, aparte, las
 que pasa a un lote que ya tiene otra de su posición, con sus dos lotes (`pendientes_al_publicar`,
 la regla de «Por revisar» sobre el árbol del archivo). Ve también las réplicas que la publicación
-creará en los lotes nuevos, calculadas como ella las crea (`_replicas_en_lotes`): si el archivo
-le pasa a un lote nuevo una partida de otro lote, anuncia también la réplica que nacerá ahí en su
-posición.
+creará en los lotes nuevos y en los que vuelven, calculadas como ella las crea
+(`_replicas_en_lotes`): si el archivo le pasa a un lote nuevo una partida de otro lote, anuncia
+también la réplica que nacerá ahí en su posición.
 Control de obra decide si deja así la pendiente o la quita.
 
 **Etiqueta de ubicación** (ADR 0011). El nivel del edificio o el área de urbanización de la
@@ -1666,21 +1669,28 @@ def _lotes_retirados_en(contexto: _Contexto) -> set[int]:
 
 @dataclass
 class ReplicaAlPublicar(Eleccion):
-    """Lo que dejó `al_publicar`: las réplicas en los lotes nuevos, lo que no se replicó y, si la
-    versión retiró la rama modelo, su sucesión."""
+    """Lo que dejó `al_publicar`: las réplicas en los lotes nuevos y en los que vuelven, lo que no
+    se replicó y, si la versión retiró la rama modelo, su sucesión."""
 
     sucesion: Sucesion | None = None
 
 
 def al_publicar(
-    quien, presupuesto: Presupuesto, arbol: Arbol, lotes: list[Lote], de_la_que_se_va: set[int]
+    quien,
+    presupuesto: Presupuesto,
+    arbol: Arbol,
+    lotes: list[Lote],
+    de_la_que_se_va: set[int],
+    que_vuelven: list[Lote],
 ) -> ReplicaAlPublicar:
     """Lo que la publicación hace con las partidas, sobre el árbol de la versión nueva (ya
     vigente): desliga de las de varios conceptos los que salieron de su agrupador, decide qué
     lote sucede a la rama modelo si la versión la retira (`_sucesion`), pone a cada partida el
     lote del que cuelga, pone al día las claves que quedan como réplicas (el lote que vuelve) y
-    replica la rama modelo en los lotes nuevos (`lotes`). Un solo contexto para lo último, ya sin
-    los desligados.
+    replica la rama modelo en los lotes nuevos (`lotes`) y, en los que la versión trae de vuelta
+    (`que_vuelven`, `lotificacion.que_vuelven`), lo que se eligió mientras no estaban. Un solo
+    contexto para lo último, ya sin los desligados. Los que vuelven no son nuevos: pueden suceder
+    a la rama.
 
     Lo llama `publicar`, en la misma transacción y con el presupuesto bloqueado (su rama modelo
     como está en la base), con las posiciones que se editaban en ella antes de crear los lotes
@@ -1695,7 +1705,7 @@ def al_publicar(
         presupuesto.rama_modelo = cambio.pasa_a
         presupuesto.save(update_fields=["rama_modelo"])
     _poner_al_dia_las_claves_como_replicas(contexto)
-    replica = _replicar_en_lotes(contexto, quien, lotes)
+    replica = _replicar_en_lotes(contexto, quien, lotes, que_vuelven)
     replica.sucesion = cambio
     return replica
 
@@ -1746,16 +1756,18 @@ def _desligar(presupuesto: Presupuesto, arbol: Arbol) -> None:
         ConceptoDeLaPartida.objects.filter(renglon__in=[n.renglon_id for n in fuera]).delete()
 
 
-def _replicar_en_lotes(contexto: _Contexto, quien, lotes: list[Lote]) -> ReplicaAlPublicar:
-    """Replica en `lotes` las partidas de la rama modelo (las que mandan en ella), como si se
-    hubieran elegido con ellos: un agrupador nuevo en el nivel de lotificación recibe las
-    partidas de la rama modelo. Las calcula `_replicas_en_lotes`, con la rama modelo como está en
-    la base (la que dejó la sucesión) y cada partida con el lote que ya se le puso, y aquí se
-    guardan.
+def _replicar_en_lotes(
+    contexto: _Contexto, quien, lotes: list[Lote], que_vuelven: list[Lote]
+) -> ReplicaAlPublicar:
+    """Replica en `lotes` y en `que_vuelven` las partidas de la rama modelo (las que mandan en
+    ella), como si se hubieran elegido con ellos: un agrupador nuevo en el nivel de lotificación
+    recibe las partidas de la rama modelo, y uno que vuelve, las que no tiene. Las calcula
+    `_replicas_en_lotes`, con la rama modelo como está en la base (la que dejó la sucesión) y cada
+    partida con el lote que ya se le puso, y aquí se guardan.
     """
     vigentes = contexto.vigentes()
     la_rama = vigente.rama_modelo(contexto.presupuesto, vigentes)
-    replicas = _replicas_en_lotes(contexto, la_rama, vigentes, lotes, quien)
+    replicas = _replicas_en_lotes(contexto, la_rama, vigentes, lotes, que_vuelven, quien)
     return ReplicaAlPublicar(
         sin_casar=replicas.sin_casar,
         ya_ocupados=replicas.ya_ocupados,
@@ -1776,13 +1788,16 @@ def _replicas_en_lotes(
     la_rama: vigente.RamaModelo,
     vigentes: Mapping[PartidaDeControl, list[Nodo]],
     lotes: list[Lote],
+    que_vuelven: list[Lote],
     quien=None,
 ) -> _ReplicasEnLotes:
-    """Las réplicas que la publicación crea en los lotes nuevos (`lotes`), sin guardar: las de
-    las partidas que mandan en la rama modelo de `la_rama` (la de después de la sucesión), en
-    cada lote de `lotes` que es lote en el árbol de `contexto`, por su posición (`_replicar`).
-    Las que ya no están dentro de la rama modelo (cambiaron de lote) no se replican. Cada partida
-    lleva el lote que tendrá (el de `la_rama`) y ocupa sus renglones de `vigentes`.
+    """Las réplicas que la publicación crea en los lotes nuevos (`lotes`) y en los que la versión
+    trae de vuelta (`que_vuelven`), sin guardar: las de las partidas que mandan en la rama modelo
+    de `la_rama` (la de después de la sucesión), en cada uno que es lote en el árbol de
+    `contexto`, por su posición (`_replicar`). Un lote que vuelve conserva sus partidas: recibe
+    solo las de las posiciones en que no tiene ninguna. Las que ya no están dentro de la rama
+    modelo (cambiaron de lote) no se replican. Cada partida lleva el lote que tendrá (el de
+    `la_rama`) y ocupa sus renglones de `vigentes`.
 
     Un solo cálculo: la publicación las guarda (`_replicar_en_lotes`) y la revisión antes de
     publicar se las pasa a la regla (`pendientes_al_publicar`), que así ve el lote nuevo que
@@ -1793,13 +1808,19 @@ def _replicas_en_lotes(
     modelo = la_rama.lote
     if modelo is None:
         return replicas
-    lotes = [lote for lote in lotes if lote != modelo and lote.renglon_id in contexto.lotes]
+    lotes, que_vuelven = (
+        [lote for lote in unos if lote != modelo and lote.renglon_id in contexto.lotes]
+        for unos in (lotes, que_vuelven)
+    )
+    ya_tienen = {(vigente.clave_de_posicion(p), p.lote_id) for p in vigentes}
     de_la_rama = la_rama.de_la_rama
     fuera = _fuera_de_la_rama(contexto.arbol, contexto.presupuesto, modelo, de_la_rama)
     for partida in de_la_rama:
         if partida not in fuera:
+            clave = vigente.clave_de_posicion(partida)
+            sin_ella = [lote for lote in que_vuelven if (clave, lote.pk) not in ya_tienen]
             replicas.por_guardar += _replicar(
-                contexto, partida, vigentes[partida], lotes, quien, replicas
+                contexto, partida, vigentes[partida], [*lotes, *sin_ella], quien, replicas
             )
     return replicas
 
@@ -2262,7 +2283,7 @@ class PendientesAlPublicar:
 
 
 def pendientes_al_publicar(
-    presupuesto: Presupuesto, arbol: Arbol, cambio: Sucesion | None
+    presupuesto: Presupuesto, arbol: Arbol, cambio: Sucesion | None, que_vuelven: list[Lote]
 ) -> PendientesAlPublicar:
     """Las partidas que quedarán pendientes para control de obra al publicar el árbol del archivo
     (`versiones.arbol_del_archivo`), en su orden, para avisarlo antes de publicar, y, de las que
@@ -2275,7 +2296,8 @@ def pendientes_al_publicar(
     se guarda ninguna.
 
     Entre las partidas de después van las réplicas que la publicación creará en los lotes nuevos
-    (`_replicas_que_naceran`), calculadas con lo mismo con que ella las crea
+    y en los que el archivo trae de vuelta (`que_vuelven`, los de `lotificacion.que_vuelven`;
+    `_replicas_que_naceran`), calculadas con lo mismo con que ella las crea
     (`_replicas_en_lotes`) y con la rama modelo tras la sucesión: así la regla ve el lote nuevo
     que quedará con dos partidas de una posición, la que el archivo le pasa y la réplica que nacerá
     en el renglón de esa posición. Cada una lleva su lote nuevo también como lote de hoy: no cambia
@@ -2297,7 +2319,7 @@ def pendientes_al_publicar(
             presupuesto, lote, partidas=partidas, arbol=arbol, retirados=retirados
         )
 
-    for replica in _replicas_que_naceran(contexto, la_rama_con(list(de_hoy)), suyos):
+    for replica in _replicas_que_naceran(contexto, la_rama_con(list(de_hoy)), suyos, que_vuelven):
         de_hoy[replica] = replica.lote
     # En el orden del árbol, como las leerá «Por revisar»: las réplicas, en el lugar de su renglón.
     al_publicar = dict(sorted(de_hoy.items(), key=lambda par: par[0].orden))
@@ -2351,15 +2373,18 @@ def _replicas_que_naceran(
     contexto: _Contexto,
     la_rama: vigente.RamaModelo,
     vigentes: Mapping[PartidaDeControl, list[Nodo]],
+    que_vuelven: list[Lote],
 ) -> list[PartidaDeControl]:
     """Las réplicas que la publicación creará en los lotes nuevos del árbol del archivo
-    (`_Contexto.por_crear`), calculadas como ella las crea (`_replicas_en_lotes`), para que la
-    regla las vea con las demás partidas. Cada una, sin guardar: con un pk negativo, que no choca
-    con el de ninguna partida (como los lotes por crear), su lote nuevo, su lugar en el árbol y,
+    (`_Contexto.por_crear`) y en los que trae de vuelta (`que_vuelven`), calculadas como ella las
+    crea (`_replicas_en_lotes`), para que la regla las vea con las demás partidas. Cada una, sin
+    guardar: con un pk negativo, que no choca con el de ninguna partida (como los lotes por crear),
+    su lote, su lugar en el árbol y,
     para nombrarla, el renglón del archivo en que nacerá (el agrupador, la de varios conceptos):
     uno que el archivo trae nuevo no está en la base."""
     arbol = contexto.arbol
-    replicas = _replicas_en_lotes(contexto, la_rama, vigentes, contexto.por_crear).por_guardar
+    en_lotes = _replicas_en_lotes(contexto, la_rama, vigentes, contexto.por_crear, que_vuelven)
+    replicas = en_lotes.por_guardar
     for numero, (replica, nodos) in enumerate(replicas, start=1):
         replica.pk = -numero
         if replica.es_de_varios_conceptos:

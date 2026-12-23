@@ -10,7 +10,7 @@ import pytest
 from django.urls import reverse
 
 from avance import saldo_inicial
-from avance.models import CapturaDeAvance
+from avance.models import CapturaDeAvance, PasoDelSaldoInicial
 from avance.tests.rejilla import en_porcentaje, se_captura
 from avance.tests.utiles import edificio_1_con_diez, el_maistro
 from compras.tests.utiles import arboleda
@@ -294,7 +294,7 @@ def test_copiar_deja_como_estaba_la_que_el_lote_anterior_no_tiene_guardada(
 
 
 def test_la_obra_muestra_que_lotes_faltan(client, g, abierto, control):
-    saldo_inicial.guardar(g.presupuesto, g.muros(2).lote, {g.muros(2): 0})
+    saldo_inicial.guardar(g.presupuesto, g.muros(2).lote, {g.cimentacion(2): 0, g.muros(2): 0})
     client.force_login(control)
 
     html = client.get(reverse("avance:saldo", args=[g.obra.pk])).content.decode()
@@ -307,6 +307,61 @@ def test_la_obra_muestra_que_lotes_faltan(client, g, abierto, control):
         renglon = elemento(html, f"[data-lote={g.muros(edificio).lote_id}]")
         assert f'href="{_url_del_lote(g, edificio)}">Entrega de Edificio {edificio}<' in renglon
         assert f">{estado}</span>" in renglon
+
+
+def _con_la_cimentacion_guardada():
+    """Los tres lotes con su única partida, «Cimentación», guardada: 100 %, 50 % y 0 %. Devuelve
+    control de obra, el presupuesto y los lotes; «Muros» (renglón 21 de Opus) queda por elegir."""
+    obra = crear_obra()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    presupuesto = publicar_sintetico(obra, nivel_de_lotificacion=2).presupuesto
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 23)])
+    saldo_inicial.abrir(control, obra)
+    lotes = list(vigente.lotes(presupuesto))
+    for lote, paso in zip(lotes, (100, 50, 0), strict=True):
+        (cimentacion,) = saldo_inicial.filas(presupuesto, lote)
+        saldo_inicial.guardar(presupuesto, lote, {cimentacion.partida: paso})
+    return control, presupuesto, lotes
+
+
+def _estados(client, presupuesto, lotes) -> tuple[bool, list[str]]:
+    """¿Dice la pantalla del saldo que todas se guardaron?, y el estado de cada lote."""
+    html = client.get(reverse("avance:saldo", args=[presupuesto.obra_id])).content.decode()
+    renglones = [elemento(html, f"[data-lote={lote.pk}]") for lote in lotes]
+    return "Todas se guardaron al menos una vez." in elemento(html, "#contenido"), [
+        texto(elemento(renglon, "[data-estado-del-saldo]")) for renglon in renglones
+    ]
+
+
+def test_un_lote_guardado_vuelve_a_faltar_si_se_le_agrega_una_partida(client):
+    control, presupuesto, lotes = _con_la_cimentacion_guardada()
+    client.force_login(control)
+    antes = _estados(client, presupuesto, lotes)
+
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 21)])  # en los tres
+    # Control: el Edificio 2 se vuelve a guardar completo, con sus «Muros» en 0 %.
+    _, muros = saldo_inicial.filas(presupuesto, lotes[1])
+    saldo_inicial.guardar(presupuesto, lotes[1], {muros.partida: 0})
+    despues = _estados(client, presupuesto, lotes)
+    html = client.get(reverse("avance:saldo", args=[presupuesto.obra_id])).content.decode()
+
+    assert antes == (True, ["guardado"] * 3)
+    assert despues == (False, ["falta", "guardado", "falta"])
+    assert "Faltan 2 de 3 lotes por guardar: al cerrar, lo que no se guardó queda en 0." in texto(
+        elemento(html, "#contenido")
+    )
+
+
+def test_con_el_saldo_cerrado_falta_lo_que_no_se_guardo_y_no_lo_que_se_elige_despues(client):
+    control, presupuesto, lotes = _con_la_cimentacion_guardada()
+    PasoDelSaldoInicial.objects.filter(lote=lotes[2]).delete()  # el Edificio 3, sin guardar
+    saldo_inicial.cerrar(control, presupuesto.obra)
+    client.force_login(control)
+
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 21)])
+
+    assert _estados(client, presupuesto, lotes) == (False, ["guardado", "guardado", "falta"])
 
 
 def test_guardar_y_seguir_lleva_al_siguiente_lote(client, g, abierto, control):

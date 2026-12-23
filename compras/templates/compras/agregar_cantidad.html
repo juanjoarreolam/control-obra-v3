@@ -15,9 +15,9 @@
   </div>
 
   {% comment %}Mejora progresiva. Sin JavaScript se ven todos los bloques apilados con un solo botón de agregar; lo que va sin cantidad no se agrega. static/js/capturas.js, en cada bloque (data-captura): sin él, lo por requisitar va en la unidad de Opus con sus equivalencias como lista; con él, la cifra, la barra y el máx siguen a la unidad elegida, con lo que el servidor ya convirtió. static/js/varios-insumos.js, con varios bloques: uno a la vez con Anterior / Siguiente, puntos de avance, quitar un insumo y la revisión final.{% endcomment %}
-  <form method="post" class="formulario formulario--angosto" data-pasador>
+  <form method="post" action="?{{ accion }}" class="formulario formulario--angosto" data-pasador>
     {% csrf_token %}
-    {{ form.non_field_errors }}
+    {% if form.non_field_errors %}<div data-errores-de-la-captura>{{ form.non_field_errors }}</div>{% endif %}
     <nav class="pasador" data-pasador-nav aria-label="Insumos de la captura" hidden>
       <p class="pasador__cuenta" data-pasador-cuenta aria-live="polite"></p>
       <ol class="pasador__puntos" data-pasador-puntos></ol>

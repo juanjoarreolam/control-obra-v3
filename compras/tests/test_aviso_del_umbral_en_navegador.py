@@ -60,6 +60,39 @@ def test_el_aviso_sigue_al_total_y_pide_el_motivo_sobre_el_umbral(navegador):
     assert motivo.evaluate("campo => campo.required")
 
 
+def test_al_volver_con_atras_el_total_y_el_aviso_dicen_lo_escrito(navegador):
+    """Al volver con «Atrás», el navegador pide otra vez la página y le devuelve lo escrito después
+    de que corrieron los scripts y sin avisar: el total, la lista y el aviso se rehacen."""
+    g = arboleda()
+    g.obra.umbral_de_autorizacion = D("50000.00")
+    g.obra.save()
+    constructora_robledo()
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    requisitar(g, (g.muros(1), "MAT-CEM", "5"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("20000"))])
+    (renglon,) = RenglonDeRequisicion.objects.all()
+    ruta = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    aviso = pagina.locator("[data-rebasa-el-umbral]")
+    motivo = pagina.locator("[name=motivo_de_autorizacion]")
+    total = pagina.locator("[data-total-del-pedido] [data-total]")
+    campo = pagina.locator(f"input[name={cantidad_en_el_pedido_nuevo(renglon)}]")
+    pagina.locator("[data-insumos] [data-insumo]").filter(has_text="Cemento gris").click()
+    campo.fill("2")
+    expect(total).to_have_text("$46,400.00")
+
+    pagina.goto(reverse("compras:requisiciones", args=[g.obra.pk]))
+    expect(total).to_have_count(0)
+    pagina.go_back()
+
+    # Control: lo escrito sí volvió; sin él, $116,000.00 con su aviso sería lo correcto.
+    expect(campo).to_have_value("2")
+    expect(total).to_have_text("$46,400.00")
+    expect(pagina.locator("[data-insumos] [data-cantidad-del-insumo]")).to_have_text("2")
+    expect(aviso).to_be_hidden()
+    assert not motivo.evaluate("campo => campo.required")
+
+
 def test_con_iva_de_0_el_total_baja_y_el_aviso_sigue_con_el_16(navegador):
     """El umbral cuenta el IVA a 16 % (ADR 0036). 15 bultos a $3,315.65 son $57,692.31 con IVA de
     16 %: al ponerles IVA de 0 % el total baja a $49,734.75, bajo el umbral, pero para el umbral

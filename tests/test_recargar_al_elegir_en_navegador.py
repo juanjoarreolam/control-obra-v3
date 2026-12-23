@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.templatetags.static import static
+from playwright.sync_api import expect
 
 from obras.tests.utiles import crear_usuario
 from tests.recargar_al_elegir import (
@@ -391,6 +392,28 @@ def test_dos_formularios_con_el_mismo_nombre_se_distinguen(navegador):
 
     assert _valor(pagina, "#q1") == ""
     assert _valor(pagina, "#q2") == "del segundo"
+
+
+def test_lo_de_un_formulario_que_no_se_recuerda_se_suelta(navegador):
+    """El formulario marcado con data-no-recordar llega como lo pinta la página nueva."""
+
+    def cuerpo(consulta):
+        return _el_selector(consulta) + (
+            '<form method="post" data-no-recordar><label><input type="checkbox" name="c" '
+            'value="7"> Se suelta</label></form>'
+            '<form method="post"><label><input type="checkbox" name="d" value="7"> Vuelve</label>'
+            "</form>"
+        )
+
+    pagina = _abrir_segun(navegador, cuerpo)
+    pagina.get_by_label("Se suelta").check()
+    pagina.get_by_label("Vuelve").check()
+
+    elegir(pagina, "#a", etiqueta="Dos")
+
+    # Control, y la espera: lo del otro formulario sí vuelve.
+    expect(pagina.get_by_label("Vuelve")).to_be_checked()
+    assert not pagina.get_by_label("Se suelta").is_checked()
 
 
 def _con_nombre_solo_en_uno(consulta) -> str:
