@@ -11,7 +11,7 @@ from cobro import borradores, emision
 from cobro.tests.imagenes import paginas
 from cobro.tests.utiles import capturar, emitir, ligado
 from presupuesto import viviendas
-from tests.elementos import elemento
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -72,3 +72,36 @@ def test_la_que_las_capturo_sigue_con_las_suyas(
 
     assert _en_el_pdf(archivos_en_memoria, emitida) == 12
     assert _en_la_vista_previa(client, emitida) == 12
+
+
+def _propuesta_y_aviso(client, borrador) -> tuple[int, list[str]]:
+    """Cuántas viviendas dice el borrador que propone, y si avisa que las guardadas son otras."""
+    html = client.get(reverse("cobro:borrador", args=[borrador.pk])).text
+    propuestas = texto(elemento(html, "[data-viviendas-propuestas]"))
+    (cuantas,) = re.findall(r"Viviendas propuestas: (\d+)", propuestas)
+    return int(cuantas), [texto(a) for a in elementos(html, "[data-viviendas-distintas]")]
+
+
+def test_el_borrador_avisa_si_las_guardadas_no_son_las_que_propone(
+    client, control, del_valle, lotes, borrador
+):
+    """El que nace de cancelar trae las 4 de la emitida; al excluir el Edificio 2 propone 2."""
+    client.force_login(control)
+    assert _propuesta_y_aviso(client, borrador) == (4, [])  # sin capturar: siguen la propuesta
+    nuevo = emision.cancelar(control, emitir(borrador), "El Edificio 2 no iba")
+    assert _propuesta_y_aviso(client, nuevo) == (4, [])
+
+    concepto = del_valle.conceptos.get()
+    borradores.elegir_unidades(nuevo, concepto, excluidas=[(lotes[1], "PB", "")])
+
+    aviso = (
+        "Este borrador tiene guardadas 4 viviendas, no las 2 de la propuesta. Si no es a "
+        "propósito, corrige el número o déjalo vacío para usar la propuesta."
+    )
+    assert _propuesta_y_aviso(client, nuevo) == (2, [aviso])
+    # Vacío, vuelve a la propuesta y ya no avisa.
+    datos = {"inicio": nuevo.inicio.isoformat(), "fin": nuevo.fin.isoformat(), "viviendas": ""}
+    client.post(reverse("cobro:borrador", args=[nuevo.pk]), datos)
+    nuevo.refresh_from_db()
+    assert nuevo.viviendas is None
+    assert _propuesta_y_aviso(client, nuevo) == (2, [])

@@ -50,6 +50,7 @@ from compras.forms import FormularioDeCotizacion, FormularioDeProveedor, clave_d
 from compras.models import ArticuloDeLaBolsa, Cotizacion, Proveedor
 from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.models import Insumo
@@ -92,7 +93,9 @@ def proveedor(request, pk):
     la app, y lleva lo capturado para enviarlo otra vez con `confirmar`. Las reglas de siempre del
     nombre, del RFC y de las facturas ligadas o con pagos rechazan antes de pedirla. Si lo validan
     entre abrir la ficha y enviarla, la ficha ya llega con el RFC fijo, y si lo validan mientras se
-    guarda, `proveedores.cambiar` lo lee validado: se rechaza igual."""
+    guarda, `proveedores.cambiar` lo lee validado: se rechaza igual. Guarda solo lo que cambió
+    quien la envía; si otra persona cambió el mismo dato mientras tanto, no guarda nada y dice lo
+    que dice ahora."""
     elegido = get_object_or_404(Proveedor, pk=pk)
     exigir_proveedores(request.user, envia=True)
     valida = SUBEN_FACTURAS.en_alguna(request.user)
@@ -112,7 +115,10 @@ def proveedor(request, pk):
                 rfc=form.cleaned_data["rfc"],
                 confirmado=bool(request.POST.get("confirmar")),
                 puede_cambiar_el_rfc=valida,
+                mostrado=form.lo_mostrado(),
             )
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         except proveedores.PideConfirmar as falta:
             confirmacion = _antes_de_cambiar_el_rfc(elegido, falta.saldrian)
         except proveedores.ProveedorRechazado as error:
@@ -239,14 +245,18 @@ def _antes_de_quitar(proveedor: Proveedor, cuantos: int) -> str:
 # Cotizaciones.
 
 
+_ULTIMAS = 50
+
+
 def lista_de_cotizaciones(request, obra_pk):
-    """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las cotizaciones."""
+    """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las últimas cotizaciones,
+    con cuántas hay en total."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     pide_cotizacion = PEDIDOS.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    de_la_obra = Cotizacion.objects.filter(obra=obra)
     capturadas = (
-        Cotizacion.objects.filter(obra=obra)
-        .select_related("proveedor", "capturada_por")
+        de_la_obra.select_related("proveedor", "capturada_por")
         .annotate(precios=Count("renglones"))
         # Con GROUP BY, Django no aplica `Meta.ordering`: sin esto serían 50 cualesquiera.
         .order_by("-fecha", "-pk")
@@ -256,7 +266,8 @@ def lista_de_cotizaciones(request, obra_pk):
         "pide_cotizacion": pide_cotizacion,
         "captura": COTIZACIONES.edita(request.user, obra),
         "pendientes": [_vista(r, ve_costos) for r in comparativo.por_cotizar(obra)],
-        "capturadas": capturadas[:50],
+        "capturadas": capturadas[:_ULTIMAS],
+        "cuantas_capturadas": de_la_obra.count(),
     }
     return render(request, "compras/cotizaciones.html", contexto)
 

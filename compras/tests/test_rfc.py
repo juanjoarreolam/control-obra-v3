@@ -233,8 +233,11 @@ def test_la_empresa_se_cambia_con_un_rfc_propio_y_queda_en_el_historial(admin, r
         .values_list("quien", "descripcion")
     ) == [
         (admin.pk, "Dio de alta la empresa «Inmobiliaria Zafiro» (CIMA)."),
-        (admin.pk, "Cambió la empresa «Inmobiliaria Zafiro» (CIMA)."),
-        (admin.pk, "Cambió la empresa «Inmobiliaria Zafiro» (CIMA)."),
+        # Guardarla igual no deja renglón.
+        (
+            admin.pk,
+            "Cambió la empresa «Inmobiliaria Zafiro» (CIMA): RFC IZA180101AB1 → IZA180101AB2.",
+        ),
     ]
 
 

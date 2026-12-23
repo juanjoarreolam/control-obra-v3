@@ -3,7 +3,7 @@ pedidos, sea cual sea la empresa a cuyo nombre se emiten, con el cargo de quien 
 (obligatorio) y su nombre (opcional: puede ir solo el cargo). Hay a lo más una por obra.
 
     prefijo(obra) -> str                     # para `archivos.subida(..., formato=FIRMAS)`
-    guardar(quien, obra, *, cargo, nombre="", ficha="")
+    guardar(quien, obra, *, cargo, nombre="", ficha="", mostrado=None)
     quitar(quien, obra)
     de(obra) -> FirmaDeAutorizacion | None   # la que tiene; None si no tiene
     de_las_obras() -> [(Obra, FirmaDeAutorizacion | None)]   # todas, por nombre
@@ -15,6 +15,10 @@ su prefijo: la de una obra no sirve para otra ni para un logo) y, al guardarla, 
 abre: rechaza lo que no sea un PNG o un JPEG legible y guarda una copia reducida a la caja de la
 firma (`compras.imagenes`), que es la que imprime el PDF. Guardarla sin imagen nueva conserva la
 que tenía; una firma nueva la necesita.
+
+La imagen, el nombre y el cargo son de la misma persona: si cualquiera de los tres cambió después de
+lo `mostrado` en la pantalla, quien cambia alguno no guarda ninguno (`cuentas.lo_mostrado`,
+`Cambiaron`).
 
 Cada pedido la toma al emitirse (`pedidos`) y la conserva: cambiarla o quitarla no toca los ya
 emitidos. Su fila la bloquea solo este module (`bloquear`, ADR 0010): la emisión la toma después
@@ -30,6 +34,7 @@ import archivos
 from compras import imagenes
 from compras.models import CAMPOS_DE_LA_FIRMA, FirmaDeAutorizacion
 from cuentas import historial
+from cuentas.lo_mostrado import lo_que_queda
 from obras.models import Obra
 
 
@@ -43,8 +48,17 @@ def prefijo(obra: Obra) -> str:
 
 
 @transaction.atomic
-def guardar(quien, obra: Obra, *, cargo: str, nombre: str = "", ficha: str = "") -> None:
-    """Pone o cambia la firma de la obra. Sin `ficha` conserva la imagen que tenía."""
+def guardar(
+    quien,
+    obra: Obra,
+    *,
+    cargo: str,
+    nombre: str = "",
+    ficha: str = "",
+    mostrado: dict | None = None,
+) -> None:
+    """Pone o cambia la firma de la obra. Sin `ficha` conserva la imagen que tenía. `mostrado`: el
+    `cargo`, el `nombre` y la `imagen` (su clave) que mostraba la pantalla."""
     cargo, nombre = " ".join((cargo or "").split()), " ".join((nombre or "").split())
     if not cargo:
         raise FirmaRechazada("Escribe el cargo de quien firma.")
@@ -60,14 +74,26 @@ def guardar(quien, obra: Obra, *, cargo: str, nombre: str = "", ficha: str = "")
             [FirmaDeAutorizacion(obra=obra)], ignore_conflicts=True
         )
         actual = bloquear(obra)
-    if not imagen and not actual.firma:
+    ahora = {
+        "cargo": actual.cargo_de_la_firma,
+        "nombre": actual.nombre_de_la_firma,
+        "imagen": actual.firma,
+    }
+    # La clave que mostraba la pantalla solo se compara: la que se guarda es la que hay o la nueva.
+    mostrado = {**ahora, **(mostrado or {})}
+    enviado = {"cargo": cargo, "nombre": nombre, "imagen": imagen or mostrado["imagen"]}
+    queda = lo_que_queda(mostrado, enviado, ahora, juntos=True)
+    if not queda["imagen"]:
         raise FirmaRechazada("Sube la imagen de la firma.")
+    if queda == ahora:
+        return
     if not actual.firma:
         que = "Puso la firma de autorización"
     else:
         que = "Cambió la firma de autorización" + (" con otra imagen" if imagen else "")
-    actual.firma = imagen or actual.firma
-    actual.cargo_de_la_firma, actual.nombre_de_la_firma = cargo, nombre
+    actual.firma = queda["imagen"]
+    actual.cargo_de_la_firma = cargo = queda["cargo"]
+    actual.nombre_de_la_firma = nombre = queda["nombre"]
     actual.save(update_fields=CAMPOS_DE_LA_FIRMA)
     quien_firma = f"{cargo}, {nombre}" if nombre else cargo
     historial.registrar(quien, f"{que} de la obra «{obra}»: {quien_firma}.")

@@ -144,7 +144,8 @@ datos de la instancia recuperada a la original.
    Pide primero la **External Database URL** de `control-obra-db-recuperada`, guarda lo que tiene
    y sigue con la de `control-obra-db`; si pegas dos veces la misma, se detiene. Las dos bases se
    llaman igual: antes de borrar dice de qué servidor a cuál van los datos y, en lugar del nombre de
-   la base, pide escribir el servidor de `control-obra-db`.
+   la base, pide escribir el servidor de `control-obra-db`. En el paso 5, lo posterior al respaldo es
+   lo posterior a la hora que elegiste.
 
 3. Al terminar, borra `control-obra-db-recuperada` (en su **Settings**): cuesta lo mismo que la
    original mientras exista.
@@ -213,10 +214,35 @@ en los argumentos de ningún programa.
    Si es posterior a la hora del respaldo, la base quedó como estaba; si no, trátala como
    restaurada y sin migrar: vuelve a correr el script, sin borrar la primera copia
    `antes-de-restaurar-….dump`, que es la del estado anterior.
-5. **Reanuda.** Quita tu IP de **Networking** y reanuda los tres servicios (**Resume**).
-6. Entra a <https://obra.example.com> y revisa los datos. Luego **Trigger Run** en
+5. **Rehaz lo que se le quitó a alguien después del respaldo.** También las cuentas vuelven como
+   estaban al sacarlo: quien se dio de baja después entra otra vez con sus roles, y vuelven a servir
+   una contraseña que ya se había restablecido y un token del script que ya se había revocado o
+   regenerado. Ciérralos en la base antes de reanudar:
+   1. Saca la lista del historial de cambios que quedó en la copia previa (cuentan los renglones
+      posteriores al respaldo; cada hora trae su zona, y `+00` es UTC). Si Render perdió la base, la
+      copia no lo trae: haz la lista con quien da de alta a los usuarios.
+
+      ```bash
+      docker run --rm -i "$(sed -n 's/^FROM //p' respaldos/Dockerfile)" pg_restore --data-only --table=cuentas_cambio --file=- < ~/control-obra-restauracion/antes-de-restaurar-….dump | grep -E 'Cambió a |Restableció la contraseña|Quitó a | rol |token del script'
+      ```
+
+   2. Desactiva a quien se dio de baja, a quien se le quitó un rol o dejó de ser administrador y a
+      quien se le restableció la contraseña (nunca a todos los administradores: alguien tiene que
+      entrar a terminar), y borra el token si se revocó o se regeneró. Como arriba, la URL va sin la
+      contraseña:
+
+      ```bash
+      docker run --rm -it "$(sed -n 's/^FROM //p' respaldos/Dockerfile)" psql -c "update cuentas_usuario set is_active = false where username in ('USUARIO1', 'USUARIO2')" "postgresql://USUARIO@SERVIDOR/BASE?sslmode=require"
+      docker run --rm -it "$(sed -n 's/^FROM //p' respaldos/Dockerfile)" psql -c "delete from compras_tokendelscript" "postgresql://USUARIO@SERVIDOR/BASE?sslmode=require"
+      ```
+
+   3. En cuanto la app abra (paso 6), termina en ella, empezando por los permisos que se le quitaron
+      a un rol: quita los roles, restablece las contraseñas, reactiva a quien sigue trabajando y
+      genera el token nuevo.
+6. **Reanuda.** Quita tu IP de **Networking** y reanuda los tres servicios (**Resume**).
+7. Entra a <https://obra.example.com> y revisa los datos. Luego **Trigger Run** en
    `control-obra-respaldo` para tener un respaldo del estado restaurado.
-7. **Cambia la contraseña de la base**, que estuvo en este equipo. Render no la cambia: da de alta
+8. **Cambia la contraseña de la base**, que estuvo en este equipo. Render no la cambia: da de alta
    otro usuario, con otra contraseña, y retira el de antes
    ([su guía](https://render.com/docs/postgresql-credentials)).
    1. `control-obra-db` → **Info** → **Credential Rotation** → **+ New default credential** →
@@ -247,7 +273,7 @@ en los argumentos de ningún programa.
         las tablas, que son del original. Con `False` no borres el de antes: las migraciones de la
         siguiente versión fallarían, aunque hoy todo abra.
    4. Solo entonces, borra el usuario de antes en **Credential Rotation** (el bote de basura).
-8. Borra lo que quedó en el equipo, que tiene datos reales: la carpeta `~/control-obra-restauracion/`
+9. Borra lo que quedó en el equipo, que tiene datos reales: la carpeta `~/control-obra-restauracion/`
    y el respaldo que bajaste. Vacía también el portapapeles (**Configuración** → **Sistema** →
    **Portapapeles** → **Borrar datos del portapapeles**).
 

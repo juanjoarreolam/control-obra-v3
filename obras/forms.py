@@ -5,8 +5,10 @@ from django.contrib.auth import get_user_model
 
 from cuentas.acciones import Accion
 from cuentas.campos import CampoDeFecha
+from cuentas.lo_mostrado import ConLoMostrado
 from cuentas.models import Rol
 from cuentas.permisos import quienes_tienen
+from cuentas.pesos import pesos
 from obras import ficha
 from obras.models import Obra
 
@@ -16,11 +18,14 @@ AVISO_DEL_RESIDENTE_DE_BAJA = (
 )
 
 
-class FormularioDeObra(forms.ModelForm):
-    """Los parámetros de control de la obra; al editarla los guarda `obras.parametros`.
+class FormularioDeObra(ConLoMostrado, forms.ModelForm):
+    """Los parámetros de control de la obra; al editarla los guarda `obras.parametros`, solo los
+    que cambió quien la edita (`cuentas.lo_mostrado`).
 
     La fecha de corte no se cambia si la obra ya la usa (`obras.ficha`); al guardarla lo vuelve a
     preguntar `obras.parametros`, con la obra ya tomada."""
+
+    SE_LEE = {"umbral_de_autorizacion": pesos}
 
     class Meta:
         model = Obra

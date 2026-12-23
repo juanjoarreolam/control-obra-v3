@@ -4,12 +4,13 @@ pedido sin factura (`compras.pagos.registrar_transferencia`). Es todo o nada: un
 rechazado no deja ninguno, ni la transferencia.
 
 Valida, en este orden: lo que todo pago lleva; el permiso de registrar pagos en la obra de cada
-pedido que toca; que cada documento sea de esa empresa y ese proveedor, una vez cada uno; que cada
-factura esté ligada y cuente, y cada pedido admita pagos; el tope de cada renglón (el saldo de su
-factura en la lectura de lo por pagar, menos lo que de ella espera autorización, o lo que le queda
-por facturar a su pedido) y el de cada pedido (su saldo menos lo que espera, entre todos los
-renglones que le tocan); y que los renglones sumen el monto. Los rechazos nombran el documento y,
-solo a quien ve costos, su saldo.
+pedido que toca (y que una factura por ligar sea de esa empresa y ese proveedor, sin decir nada de
+la que no lo es); el monto de cada renglón; que cada documento sea de esa empresa y ese proveedor,
+una vez cada uno; que cada factura esté ligada y cuente, y cada pedido admita pagos; el tope de
+cada renglón (el saldo de su factura en la lectura de lo por pagar, menos lo que de ella espera
+autorización, o lo que le queda por facturar a su pedido) y el de cada pedido (su saldo menos lo
+que espera, entre todos los renglones que le tocan); y que los renglones sumen el monto. Los
+rechazos nombran el documento y, solo a quien ve costos, su saldo.
 
 Los datos comunes y lo que dan están en `tests.pagos_por_factura`. El reloj se queda el 12 Dic
 2026 a mediodía: «hoy» es ese día.
@@ -391,6 +392,42 @@ def test_un_documento_de_otra_empresa_o_de_otro_proveedor_se_rechaza(c, folio, c
     monto = str(D("4000.00") + D(cuanto))
 
     assert _rechazo(c, c.rosa, monto, ("F-102", "4000.00"), (folio, cuanto)) == porque
+
+
+NO_SE_PAGA_AQUI = "Un documento que marcaste no se paga aquí: vuelve a abrir la pantalla."
+
+
+@pytest.mark.parametrize(
+    "cuanto", ["1.00", "0.00", None], ids=["con-monto", "en-cero", "sin-monto"]
+)
+@pytest.mark.parametrize(
+    ("folio", "del_pedido"),
+    [("F-401", "PE-13"), ("F-301", "IR-5")],
+    ids=["de-otro-proveedor", "de-otra-empresa"],
+)
+def test_una_por_ligar_de_otros_se_rechaza_sin_decir_nada_de_ella(c, folio, del_pedido, cuanto):
+    """Una factura sin pedido no tiene obra que preguntar, y quien envía puede no verla."""
+    facturas.desligar(c.tomas, c[folio], c[del_pedido])
+    renglones = [(c[folio], None if cuanto is None else D(cuanto))]
+
+    with pytest.raises(pagos.RenglonRechazado) as rechazo:
+        pagos.registrar_transferencia(
+            c.lupe,
+            c.encinal,
+            c.bajio,
+            fecha=HOY,
+            referencia="SPEI-881",
+            monto=D("1.00"),
+            renglones=renglones,
+        )
+
+    assert str(rechazo.value) == NO_SE_PAGA_AQUI
+    assert _cuantos() == (0, 0)
+    # Control: de una que sí es de Encinal a Materiales del Bajío, el rechazo la nombra.
+    c.otra_factura("105", "500.00", dia=6)
+    assert _rechazo(c, c.lupe, "500.00", ("F-105", "500.00")) == (
+        "La factura F-105 no está ligada a un pedido: solo se pagan las ligadas."
+    )
 
 
 def test_f102_en_dos_renglones_de_2000_se_rechaza_y_en_uno_de_4000_se_registra(c):

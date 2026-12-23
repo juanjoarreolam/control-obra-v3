@@ -90,6 +90,7 @@ from compras.models import (
 )
 from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha as escrita
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.pesos import pesos
 from obras.models import Obra
 from pagos import acceso, excel, filtro
@@ -101,8 +102,8 @@ from pagos import registrar_pago as de_registrar
 from pagos import reporte as del_reporte
 from pagos.forms import (
     FormularioDeCapturaDeGasto,
+    FormularioDeCorreccionDeGasto,
     FormularioDeFecha,
-    FormularioDeGasto,
     FormularioDePago,
 )
 from pagos.models import GastoIndirecto
@@ -253,7 +254,7 @@ def gasto_indirecto(request, pk: int):
     corrige = acceso.GASTOS_INDIRECTOS.exigir(request.user, gasto.obra, envia=envia)
     form = None
     if corrige:
-        form = FormularioDeGasto(
+        form = FormularioDeCorreccionDeGasto(
             request.POST if envia else None,
             obras=_donde_registra(request.user),
             initial={
@@ -317,8 +318,8 @@ def _capturar(request, form, respuesta) -> GastoIndirecto | None:
 
 def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
     """Corrige `gasto` con lo que envía el formulario: el corregido, o None si el formulario o el
-    dominio lo rechazan (y entonces el formulario dice por qué). 403 si lo pasa a una obra donde no
-    registra pagos, antes de leer lo demás."""
+    dominio lo rechazan, o si otra persona cambió lo mismo mientras tanto (y entonces el formulario
+    dice por qué). 403 si lo pasa a una obra donde no registra pagos, antes de leer lo demás."""
     _obra_enviada_con_permiso(request)
     if not form.is_valid():
         return None
@@ -331,9 +332,13 @@ def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
             datos["fecha"],
             datos["monto"],
             obra=datos["obra"],
+            mostrado=form.lo_mostrado(),
         )
     except de_los_gastos.GastoRechazado as rechazo:
         _rechazado(form, rechazo)
+        return None
+    except Cambiaron as cambiaron:
+        form.rechazar(cambiaron)
         return None
     if corregido.obra != gasto.obra:
         messages.success(

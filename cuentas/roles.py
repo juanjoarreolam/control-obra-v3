@@ -14,6 +14,7 @@ from django.dispatch import Signal
 from cuentas import historial, usuarios
 from cuentas import permisos as permisos_de_la_app
 from cuentas.acciones import AUTORIZACIONES, Accion, agrupar_permisos, resumir_permisos
+from cuentas.lo_mostrado import lo_que_queda
 from cuentas.models import Rol
 
 SOLO_SUPERUSUARIOS_QUITAN = (
@@ -53,12 +54,23 @@ def crear_rol(quien, *, nombre: str, permisos: list[str]) -> Rol:
 
 
 @transaction.atomic
-def cambiar_rol(quien, rol: Rol, *, nombre: str, permisos: list[str]) -> None:
+def cambiar_rol(
+    quien, rol: Rol, *, nombre: str, permisos: list[str], mostrado: dict | None = None
+) -> Rol:
+    """Cambia el rol y lo devuelve como quedó. Con lo `mostrado` en la pantalla, solo lo que
+    cambió quien la envía (`cuentas.lo_mostrado`): los permisos que marcó o desmarcó, y el nombre si
+    lo tocó; `Cambiaron`, sin cambiar nada, si otro cambió el nombre mientras tanto."""
     actual = Rol.objects.select_for_update(of=("self",)).get(pk=rol.pk)
+    queda = lo_que_queda(
+        mostrado,
+        {"nombre": nombre, "permisos": permisos},
+        {"nombre": actual.nombre, "permisos": actual.permisos},
+    )
+    nombre, permisos = queda["nombre"], queda["permisos"]
     agrego = sorted(set(permisos) - set(actual.permisos))
     quito = sorted(set(actual.permisos) - set(permisos))
     if nombre == actual.nombre and not agrego and not quito:
-        return
+        return actual
     if quito and not all(
         usuarios.puede_cambiar(quien, titular)
         for titular in permisos_de_la_app.titulares_del_rol(actual)
@@ -85,6 +97,7 @@ def cambiar_rol(quien, rol: Rol, *, nombre: str, permisos: list[str]) -> None:
         autorizaciones_agregadas.send(
             sender=cambiar_rol, quien=quien, rol=actual, agregadas=autorizaciones
         )
+    return actual
 
 
 def _etiquetas(permisos) -> str:

@@ -22,6 +22,7 @@ from compras import empresas
 from compras.forms_pedidos import FormularioDeEmpresa, FormularioDeLogo
 from compras.models import Empresa
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import exigir
 
 # Los que el formulario de la empresa captura y `empresas.dar_de_alta` y `cambiar` reciben.
@@ -48,7 +49,11 @@ def empresa(request, pk):
     if request.method == "POST" and form.is_valid():
         datos = _datos_de_empresa(form)
         try:
-            empresas.cambiar(request.user, elegida, datos.pop("nombre"), **datos)
+            empresas.cambiar(
+                request.user, elegida, datos.pop("nombre"), mostrado=form.lo_mostrado(), **datos
+            )
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         except empresas.EmpresaRechazada as error:
             form.add_error(error.campo, str(error))
         else:
