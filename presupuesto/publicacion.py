@@ -505,7 +505,10 @@ def _avisos_de_las_partidas(revision: Revision, arbol: versiones.Arbol) -> None:
     partidas. Nada de eso impide publicar."""
     presupuesto = revision.presupuesto
     revision.sucesion = partidas.sucesion(presupuesto, arbol)
-    al_publicar = partidas.pendientes_al_publicar(presupuesto, arbol, revision.sucesion)
+    que_vuelven = lotificacion.que_vuelven(presupuesto, arbol)
+    al_publicar = partidas.pendientes_al_publicar(
+        presupuesto, arbol, revision.sucesion, que_vuelven
+    )
     revision.pendientes = al_publicar.lista
     revision.lote_de_la_rama = al_publicar.lote_de_la_rama
     # La sección de las que salen de la rama modelo nombra solo las que el archivo pasa a otro
@@ -617,7 +620,9 @@ def publicar(
     lotes_nuevos = lotificacion.lotificar(arbol, presupuesto.nivel_de_lotificacion)
     presupuesto.vigente = version
     presupuesto.save(update_fields=["vigente"])
-    replica = partidas.al_publicar(quien, presupuesto, arbol, lotes_nuevos, de_la_que_se_va)
+    replica = partidas.al_publicar(
+        quien, presupuesto, arbol, lotes_nuevos, de_la_que_se_va, que_vuelven
+    )
     con_excepcion = viviendas.al_publicar(presupuesto, lotes_nuevos, que_vuelven)
     transaction.on_commit(_actualizar_las_estadisticas)
     # Después de las estadísticas: sus cuentas leen todas las partidas de la versión nueva.
