@@ -45,6 +45,7 @@ from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.models import Insumo, que_se_compran
 
+# Cuántos ajustes resueltos y cuántos conteos anteriores muestra la bandeja; si hay más, lo dice.
 _RECIENTES = 30
 # Cuántos insumos ofrece la búsqueda de «¿Qué insumo se ajusta?» y de «Agregar al conteo».
 _TOPE_DE_LA_BUSQUEDA = 30
@@ -66,7 +67,9 @@ class _Ajuste:
 
 
 def ajustes_de_la_obra(request, obra_pk):
-    """Bandeja: el conteo abierto, los ajustes por autorizar y lo resuelto hace poco."""
+    """Bandeja: el conteo abierto, los ajustes por autorizar y lo resuelto hace poco, de lo último
+    que se resolvió hacia atrás: el aviso de un ajuste resuelto lleva a su renglón, y ahí está
+    aunque se haya solicitado hace mucho."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     solicita = AJUSTES.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
@@ -74,7 +77,14 @@ def ajustes_de_la_obra(request, obra_pk):
         "insumo", "solicitado_por", "resuelto_por"
     )
     pendientes = list(sueltos.filter(estado=EstadoDeAjuste.POR_AUTORIZAR))
-    resueltos = list(sueltos.exclude(estado=EstadoDeAjuste.POR_AUTORIZAR)[:_RECIENTES])
+    resueltos, hay_mas_resueltos = _los_recientes(
+        sueltos.exclude(estado=EstadoDeAjuste.POR_AUTORIZAR).order_by("-resuelto_en", "-pk")
+    )
+    anteriores, hay_mas_conteos = _los_recientes(
+        Conteo.objects.filter(obra=obra)
+        .exclude(estado__in=[EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR])
+        .select_related("enviado_por")
+    )
     importes = ajustes.importes(pendientes + resueltos) if ve_costos else {}
     contexto = {
         "obra": obra,
@@ -82,9 +92,9 @@ def ajustes_de_la_obra(request, obra_pk):
         "abierto": conteos.abierto(obra),
         "pendientes": [_fila(request.user, a, importes) for a in pendientes],
         "resueltos": [_fila(request.user, a, importes, para_autorizar=False) for a in resueltos],
-        "conteos": Conteo.objects.filter(obra=obra)
-        .exclude(estado__in=[EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR])
-        .select_related("enviado_por")[:_RECIENTES],
+        "hay_mas_resueltos": hay_mas_resueltos,
+        "conteos": anteriores,
+        "hay_mas_conteos": hay_mas_conteos,
     }
     return render(request, "almacen/ajustes.html", contexto)
 
@@ -417,6 +427,12 @@ def _fila(usuario, ajuste: Ajuste, importes: dict, *, para_autorizar=True) -> _A
             usuario, Accion.AUTORIZAR_AJUSTES, ajuste.insumo.obra_id, autor=ajuste.solicitado_por
         )
     return fila
+
+
+def _los_recientes(consulta) -> tuple[list, bool]:
+    """Los primeros `_RECIENTES` de `consulta`, y si tiene más."""
+    hallados = list(consulta[: _RECIENTES + 1])
+    return hallados[:_RECIENTES], len(hallados) > _RECIENTES
 
 
 def _para_elegir(obra, buscado: str, *, sin_estos=None) -> tuple[list[Insumo], bool]:

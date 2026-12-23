@@ -17,6 +17,9 @@ que valen la pena.
     renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]  # sus pagos: sin factura, los que
                                                  # nombran a sus facturas ligadas y los de una
                                                  # que ya no cuenta, sin liga, si él fue el último
+    renglones_sin_pedido(pedidos) -> QuerySet[RenglonDeTransferencia]  # los que nombran una
+                                                 # factura que estuvo ligada a uno de ellos y hoy
+                                                 # no son de ningún pedido
     de_su_pedido_en_la_base(campo) -> Case       # un campo del pedido de cada renglón, para
                                                  # anotarlo o filtrar
     renglones_en_la_base() -> [QuerySet[RenglonDeTransferencia]]  # los de cada pedido de una
@@ -786,6 +789,17 @@ def renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]:
     for camino, vale in _a_su_pedido():
         suyos |= Q(**{f"{camino}__in": pedidos}) & vale
     return RenglonDeTransferencia.objects.filter(suyos)
+
+
+def renglones_sin_pedido(pedidos) -> QuerySet[RenglonDeTransferencia]:
+    """Los pagos que nombran una factura cuyo último pedido fue uno de `pedidos` (o sus pk) y que
+    hoy no son de ninguno (`_a_su_pedido`): quedó por ligar, o marcada «no es de pedido», y sigue
+    contando. No son de `renglones_de`: no cuentan en ninguna obra mientras no se ligue."""
+    return (
+        RenglonDeTransferencia.objects.filter(factura__ultimo_pedido__in=pedidos)
+        .alias(su_pedido=de_su_pedido_en_la_base("pk"))
+        .filter(su_pedido__isnull=True)
+    )
 
 
 def de_su_pedido_en_la_base(campo: str) -> Case:

@@ -6,6 +6,8 @@ de los reportes (`reportes.excel`); vive aquí, en la capa más baja que las dos
     descarga(libro, "nombre.xlsx") -> HttpResponse
     al_decimo(porcentaje) -> Decimal   # el redondeo de un `PorCiento`, para quien lo escribe en
                                        # texto (`reportes.notas`): la misma cifra que su Excel
+    sin_lo_que_no_admite(texto) -> str # un texto para una celda, sin los caracteres que un libro
+                                       # de Excel no admite (también `compras.libro_de_previas`)
 
 Cada celda dice qué es por su tipo:
 
@@ -14,7 +16,9 @@ Cada celda dice qué es por su tipo:
 - Un `Factor` (el FSR): completo y sin formato.
 - Un `PorCiento`: a un decimal (la mitad hacia arriba); vacío si no hay.
 - Una fecha, como fecha.
-- Un texto, siempre como texto, aunque empiece con «=»: openpyxl lo tomaría por una fórmula.
+- Un texto, siempre como texto, aunque empiece con «=»: openpyxl lo tomaría por una fórmula. Sin
+  los caracteres que un libro de Excel no admite (los de control, que no se ven), que al escribirlo
+  lo harían fallar completo.
 - Lo demás, como viene.
 
 Sin «-0.00»: lo que redondea a cero es cero. El redondeo a centavos de la hoja es el único de
@@ -22,11 +26,13 @@ esta capa (`cobro.contratos.centavos` queda arriba, donde `presupuesto` no alcan
 
 import datetime
 import io
+import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.http import HttpResponse
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 IMPORTE = "#,##0.00"
@@ -36,6 +42,8 @@ FECHA = "dd/mm/yyyy"
 TEXTO = "s"  # el tipo de una celda de texto en openpyxl
 _CENTAVO = Decimal("0.01")
 _DECIMO = Decimal("0.1")
+# Los de control que rechaza openpyxl y, además, U+FFFE y U+FFFF, que tampoco caben en un XML.
+_NO_SE_ADMITEN = re.compile(f"{ILLEGAL_CHARACTERS_RE.pattern}|[{chr(0xFFFE)}{chr(0xFFFF)}]")
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,12 @@ def al_decimo(porcentaje: Decimal) -> Decimal:
     return porcentaje.quantize(_DECIMO, ROUND_HALF_UP) + 0
 
 
+def sin_lo_que_no_admite(texto: str) -> str:
+    """`texto` sin los caracteres que un libro de Excel no admite; el tabulador y el salto de línea
+    se quedan."""
+    return _NO_SE_ADMITEN.sub("", texto)
+
+
 def _formato(celda) -> str | None:
     if isinstance(celda, PorCiento):
         return None if celda.valor is None else POR_CIENTO
@@ -112,6 +126,8 @@ def _formato(celda) -> str | None:
 
 
 def _valor(celda):
+    if isinstance(celda, str):
+        return sin_lo_que_no_admite(celda)
     if isinstance(celda, PorCiento):
         celda = None if celda.valor is None else al_decimo(celda.valor)
     elif isinstance(celda, Cantidad | Factor):

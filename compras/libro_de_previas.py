@@ -18,7 +18,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from archivos import xlsx, zips
-from presupuesto.hoja_de_excel import TEXTO
+from presupuesto.hoja_de_excel import TEXTO, sin_lo_que_no_admite
 
 HOJA = "Compras previas"
 FILAS_DE_CAPTURA = 2000
@@ -396,5 +396,5 @@ def _tabla(hoja, columnas: list[tuple[str, int]], filas: list[tuple]) -> None:
     for numero, fila in enumerate(filas, start=2):
         for columna, valor in enumerate(fila, start=1):
             if valor:
-                hoja.cell(numero, columna, valor).data_type = TEXTO
+                hoja.cell(numero, columna, sin_lo_que_no_admite(valor)).data_type = TEXTO
     hoja.freeze_panes = "A2"

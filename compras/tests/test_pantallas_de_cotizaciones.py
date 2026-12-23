@@ -253,6 +253,25 @@ def test_dias_de_credito_sin_credito_no_se_capturan_en_pantalla(client, g, cemen
     assert not Cotizacion.objects.exists()
 
 
+def test_una_cotizacion_con_el_ano_mal_escrito_vuelve_con_lo_capturado(client, g, cemento):
+    _requisitar(g, cemento, "3")
+    cemex = proveedores.dar_de_alta(g.compras, "Cemex")
+    client.force_login(g.compras)
+    en_un_ano = timezone.localdate() + datetime.timedelta(days=365)
+
+    respuesta = client.post(
+        reverse("compras:nueva_cotizacion", args=[g.obra.pk]),
+        {**_datos(cemex.pk, {cemento: "100"}), "fecha": en_un_ano.isoformat()},
+    )
+
+    assert respuesta.status_code == 200
+    (errores,) = re.findall(r'<ul class="errorlist.*?</ul>', respuesta.text, re.S)
+    assert "La fecha de la cotización no puede ser futura." in errores
+    (campo,) = re.findall(rf'<input[^>]*name="precio-i{cemento.pk}"[^>]*>', respuesta.text)
+    assert 'value="100"' in campo
+    assert not Cotizacion.objects.exists()
+
+
 def test_una_cotizacion_sin_precios_no_se_captura(client, g, cemento):
     _requisitar(g, cemento, "3")
     cemex = proveedores.dar_de_alta(g.compras, "Cemex")

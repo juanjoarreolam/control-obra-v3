@@ -18,7 +18,11 @@
                                          # (la app `pagos`, que la registra al arrancar)
     de(pedido) -> [RenglonDeTransferencia]   # sus pagos, sin factura o de una factura
                                          # (`cuadre.renglones_de`), con su transferencia
-    pagado(pedido) -> Decimal            # la suma de esos mismos
+    sin_pedido(pedidos) -> [RenglonDeTransferencia]   # los que nombran una factura que se les
+                                         # desligó y sigue sin pedido
+                                         # (`cuadre.renglones_sin_pedido`): no cuentan en ninguna
+                                         # obra, y las pantallas de pagos los avisan
+    pagado(pedido) -> Decimal            # la suma de los de `de`
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
     en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]   # los que cuentan en un
                                          # pedido, con la obra y la empresa de ese pedido
@@ -638,6 +642,19 @@ def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
     return list(
         cuadre.renglones_de([pedido.pk])
         .select_related("transferencia__registrado_por", "factura")
+        .order_by("transferencia__fecha", "transferencia", "pk")
+    )
+
+
+def sin_pedido(pedidos: Iterable[Pedido]) -> list[RenglonDeTransferencia]:
+    """Los pagos que nombran una factura que se desligó de uno de `pedidos` y sigue sin pedido
+    (`cuadre.renglones_sin_pedido`), por la fecha de su transferencia, cada uno con ella y con su
+    factura. No cuentan en ninguna obra mientras su factura no se ligue: lo que pagaron vuelve a
+    salir por pagar en el pedido, y quien registra pagos tiene que saber que ya se pagó. En una
+    consulta, sean cuantos sean los pedidos."""
+    return list(
+        cuadre.renglones_sin_pedido([p.pk for p in pedidos])
+        .select_related("transferencia", "factura")
         .order_by("transferencia__fecha", "transferencia", "pk")
     )
 

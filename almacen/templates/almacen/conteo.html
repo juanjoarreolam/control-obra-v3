@@ -144,7 +144,8 @@
               <tbody>
                 {% for f in renglones %}
                   {% with r=f.renglon a=f.ajuste %}
-                    <tr id="insumo-{{ r.insumo_id }}"{% if not a and r.contado is not None %} class="renglon--apagado"{% endif %}>
+                    {% comment %}Los ajustes se arman al enviar el conteo: mientras se captura, que un renglón no tenga el suyo no dice que cuadre.{% endcomment %}
+                    <tr id="insumo-{{ r.insumo_id }}"{% if not a and r.contado is not None and conteo.estado != "capturando" %} class="renglon--apagado"{% endif %}>
                       <td class="celda--insumo">
                         <strong>{{ r.insumo.descripcion }}</strong>
                         <span class="tenue">{{ r.insumo.clave }}</span>
@@ -155,7 +156,7 @@
                       {% else %}
                         <td class="conteo__falta" colspan="2">Falta contarlo</td>
                       {% endif %}
-                      <td class="numero celda--cifra">{% if a %}<span class="cantidad">{% if conteo.inicial %}{% if a.en_mas %}Sobrante{% else %}Consumo previo{% endif %}{% elif a.en_mas %}En más{% else %}En menos{% endif %} {{ a.cantidad_en_opus|cifra }} {{ r.insumo.unidad }}</span>{% elif r.contado is not None %}<span class="tenue">Sin diferencia</span>{% endif %}</td>
+                      <td class="numero celda--cifra">{% if a %}<span class="cantidad">{% if conteo.inicial %}{% if a.en_mas %}Sobrante{% else %}Consumo previo{% endif %}{% elif a.en_mas %}En más{% else %}En menos{% endif %} {{ a.cantidad_en_opus|cifra }} {{ r.insumo.unidad }}</span>{% elif r.contado is not None and conteo.estado != "capturando" %}<span class="tenue">Sin diferencia</span>{% endif %}</td>
                       {% if importe is not None %}<td class="numero" data-etiqueta="Importe">{% if f.importe is not None %}${{ f.importe|floatformat:"2g" }} <span class="tenue">sin IVA</span>{% endif %}</td>{% endif %}
                     </tr>
                   {% endwith %}

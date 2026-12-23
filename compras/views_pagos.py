@@ -65,7 +65,9 @@ def pagos_del_pedido(request, pk):
     y los renglones que nombran a sus facturas (`pagos.de`), cada uno con su factura, su fecha, su
     referencia y, a quien ve costos, su monto. Ya no registra: un envío da 405. A quien registra
     pagos en la obra, el enlace a «Registrar pago» con los documentos del pedido que se pueden
-    pagar ya marcados (`pagos.para_registrar`), vea costos o no."""
+    pagar ya marcados (`pagos.para_registrar`), vea costos o no. Avisa de los pagos que nombran una
+    factura que se le desligó y sigue sin pedido (`pagos.sin_pedido`): ya no son suyos, y lo que
+    pagaron vuelve a salir por pagar."""
     elegido = get_object_or_404(
         Pedido.objects.select_related("obra", "proveedor", "empresa"), pk=pk
     )
@@ -81,6 +83,10 @@ def pagos_del_pedido(request, pk):
         "obra": obra,
         "para_registrar": para_registrar,
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
+        "pagos_sin_pedido": [
+            {"pago": p, "monto": p.monto if ve_costos else None}
+            for p in pagos.sin_pedido([elegido])
+        ],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": cuenta,
         # Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el aviso, sin

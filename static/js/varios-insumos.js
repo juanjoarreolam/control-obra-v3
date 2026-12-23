@@ -14,6 +14,10 @@
 //                             los que rebasan sin motivo; tocar uno vuelve a su bloque
 //   [data-agregar]            el botón de enviar: solo en la revisión
 //
+// Si al enviar la cantidad de un insumo no vale (0, negativa, algo que no es un número), su bloque
+// está oculto y el navegador no puede señalar el campo: se abre ese insumo, el primero que no vale,
+// y el navegador dice ahí por qué.
+//
 // Quitar un insumo lo saca del formulario y de la URL (la de la página y la del envío), así que
 // si el servidor regresa la pantalla con un error ya no aparece. Si la regresa con bloques
 // marcados con data-error (rebasan sin motivo), abre el primero.
@@ -275,6 +279,27 @@
     });
     formulario.addEventListener("input", dibujarPuntos);
     formulario.addEventListener("change", dibujarPuntos);
+
+    // El navegador avisa en orden los campos que no valen y después señala el primero: a ese se le
+    // abre su bloque, como en static/js/pedido-por-insumo.js.
+    var atendido = false;
+    formulario.addEventListener(
+      "invalid",
+      function (evento) {
+        if (atendido) {
+          return;
+        }
+        atendido = true;
+        window.setTimeout(function () {
+          atendido = false;
+        }, 0);
+        var bloque = evento.target.closest("[data-bloque]");
+        if (bloque && bloque.hidden) {
+          ir(bloques.indexOf(bloque));
+        }
+      },
+      true
+    );
 
     nav.hidden = false;
     formulario.classList.add("uno-por-uno");
