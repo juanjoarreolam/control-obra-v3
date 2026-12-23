@@ -16,7 +16,7 @@ from html import unescape
 import pytest
 from django.urls import reverse
 
-from compras import pagos
+from compras import facturas, pagos
 from compras.models import RenglonDeTransferencia, Transferencia
 from cuentas.tests.montos import muestra_monto
 from pagos import registrar_pago
@@ -78,6 +78,48 @@ def _enlace(html: str) -> str | None:
     if not hallados:
         return None
     return unescape(re.search(r'href="([^"]*)"', hallados[0])[1])
+
+
+def _avisados(html: str) -> list[str]:
+    """Los pagos del aviso de los que nombran una factura que se le desligó, como se leen."""
+    return [texto(li) for li in elementos(html, "[data-pago-sin-pedido]")]
+
+
+# ───── Avisa de lo pagado de una factura que se le desligó ─────
+
+
+def test_el_pago_de_la_factura_que_se_le_desligo_se_avisa_hasta_que_se_liga(client, con_spei_881):
+    c = con_spei_881
+    f101, pe10, pe11 = c["F-101"], c["PE-10"], c["PE-11"]
+    assert _avisados(_abrir(client, c.rosa, pe10)) == []
+
+    facturas.desligar(c.tomas, f101, pe10)
+
+    html = _abrir(client, c.rosa, pe10)
+    assert [p[2] for p in _pagos(html)] == ["F-102"]
+    assert "No cuentan en ninguna obra mientras su factura no esté ligada a un pedido" in texto(
+        elemento(html, "[data-pagos-sin-pedido]")
+    )
+    # De SPEI-881, solo lo de F-101; y la de otro pedido no lo dice.
+    assert _avisados(html) == ["SPEI-881 por $6,000.00 paga F-101, que está por ligar."]
+    assert _avisados(_abrir(client, c.rosa, pe11)) == []
+    # Ligada a otro pedido, cuenta ahí y ya no hay qué avisar.
+    f101.refresh_from_db()
+    facturas.ligar(c.tomas, f101, pe11)
+    assert _avisados(_abrir(client, c.rosa, pe10)) == []
+    assert "F-101" in [p[2] for p in _pagos(_abrir(client, c.rosa, pe11))]
+
+
+def test_a_beto_que_no_ve_costos_se_le_avisa_sin_el_monto(client, con_spei_881):
+    c = con_spei_881
+    facturas.desligar(c.tomas, c["F-101"], c["PE-10"])
+
+    de_beto = _abrir(client, c.beto, c["PE-10"])
+
+    assert _avisados(de_beto) == ["SPEI-881 paga F-101, que está por ligar."]
+    assert not muestra_monto(de_beto, "6000.00")
+    de_rosa = elemento(_abrir(client, c.rosa, c["PE-10"]), "[data-pagos-sin-pedido]")
+    assert muestra_monto(de_rosa, "6000.00")  # control
 
 
 # ───── Lista lo pagado del pedido, con la factura de cada pago ─────

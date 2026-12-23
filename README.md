@@ -615,9 +615,12 @@ cada uno (los de antes de la spec, sin factura y con el folio que se les captur�
 registra pagos en la obra le da el enlace a «Registrar pago» con los documentos del pedido que se
 pueden pagar ya marcados (`compras.pagos.para_registrar`, con la fuente que `pagos` registra en
 `compras.pagos.REGISTRAR_PAGO_EN`). Cada renglón de **Pagos** lleva a «Registrar pago» con su
-documento marcado. Se paga en parcialidades y antes de recibir. Un pago cumple dos topes: el de cada
-renglón (el saldo de su factura menos lo que de ella espera autorización, o lo que le queda por
-facturar a su pedido) y el de cada pedido (su saldo menos lo que espera). Sin validación de CFDI.
+documento marcado. Las dos pantallas avisan de los pagos que nombran una factura que se desligó de
+uno de sus pedidos y sigue sin ninguno (`compras.pagos.sin_pedido`): no cuentan en ninguna obra, y
+lo que pagaron vuelve a salir por pagar; el monto, solo a quien ve costos. Se paga en parcialidades
+y antes de recibir. Un pago cumple dos topes: el de cada renglón (el saldo de su factura menos lo
+que de ella espera autorización, o lo que le queda por facturar a su pedido) y el de cada pedido (su
+saldo menos lo que espera). Sin validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
