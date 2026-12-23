@@ -189,6 +189,34 @@ def test_en_el_celular_la_lista_abre_el_detalle_y_insumos_regresa(navegador, cas
     expect(cemento).to_be_hidden()
 
 
+def test_elegir_un_insumo_con_el_teclado_lleva_a_sus_campos(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    # Control: al abrir la página nadie se lleva el foco.
+    assert pagina.evaluate("document.activeElement === document.body")
+    _en_la_lista(pagina, "Arena").focus()
+
+    pagina.keyboard.press("Enter")
+
+    arena = _seccion(pagina, "Arena")
+    expect(arena.get_by_role("heading", name="Arena")).to_be_focused()
+    # El primer Tab ya es de sus campos, sin pasar por el cemento, que sigue en la lista.
+    pagina.keyboard.press("Tab")
+    expect(arena.locator("select[name^=iva]")).to_be_focused()
+
+
+def test_en_el_celular_insumos_regresa_al_renglon_del_que_se_venia(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, CELULAR)
+    _en_la_lista(pagina, "Cemento gris").click()
+    cemento = _seccion(pagina, "Cemento gris")
+    expect(cemento.get_by_role("heading", name="Cemento gris")).to_be_focused()
+
+    cemento.get_by_role("link", name="Insumos").click()
+
+    expect(_en_la_lista(pagina, "Cemento gris")).to_be_focused()
+
+
 def test_en_el_celular_el_total_del_insumo_cabe_con_su_maximo(navegador, caso):
     """El renglón del total (ticket #670) va sin partirse: su campo no crece como el de un lote, y
     el «Máx» queda dentro del detalle sin ensanchar la página."""

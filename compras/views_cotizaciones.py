@@ -252,7 +252,7 @@ def lista_de_cotizaciones(request, obra_pk):
     """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las últimas cotizaciones,
     con cuántas hay en total."""
     obra = get_object_or_404(Obra, pk=obra_pk)
-    pide_cotizacion = PEDIDOS.exigir(request.user, obra)
+    edita = PEDIDOS.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     de_la_obra = Cotizacion.objects.filter(obra=obra)
     capturadas = (
@@ -263,7 +263,8 @@ def lista_de_cotizaciones(request, obra_pk):
     )
     contexto = {
         "obra": obra,
-        "pide_cotizacion": pide_cotizacion,
+        # Pide cotización y arma el pedido de lo que ya tiene proveedor.
+        "edita": edita,
         "captura": COTIZACIONES.edita(request.user, obra),
         "pendientes": [_vista(r, ve_costos) for r in comparativo.por_cotizar(obra)],
         "capturadas": capturadas[:_ULTIMAS],

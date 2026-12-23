@@ -12,8 +12,8 @@ base sigue un renglón de pedido por renglón de requisición.
 `renglones` son los `RenglonDePedido` de un pedido o los `pedidos.Renglon` de una propuesta
 (`pedidos.propuesta`): de cada uno se lee `origen` (el renglón de requisición o el artículo de
 la bolsa), `descripcion`, `unidad`, `su_unidad`, `precio`, `tasa_de_iva` y `cantidad`; para el
-excedente del pedido (spec #78), `excedente` y `motivo_del_excedente` y, para el SKU (spec #86),
-`sku`.
+excedente del pedido (spec #78), `excedente` y `motivo_del_excedente`; para el SKU (spec #86),
+`sku`, y para la cotización vencida, `cotizacion_vencida` y `vigencia_con_que_se_pidio`.
 
 - Se juntan los que comparten insumo, unidad (su nombre y su factor), precio y tasa de IVA. En
   la propuesta todos los de un insumo los comparten, porque salen de la misma cotización; un
@@ -154,8 +154,8 @@ class InsumoDelPedido:
     excedente     # su excedente del pedido (spec #78): la suma del de sus renglones, en `unidad`
     motivo_del_excedente   # el de su primer renglón con excedente; vacío sin él
     vigencia_vencida   # la de la cotización de su primer renglón que se venció
-                  # (`RenglonDePedido.vigencia_con_que_se_pidio`); None si ninguna. Solo en los
-                  # renglones de un pedido
+                  # (`vigencia_con_que_se_pidio` del renglón: en un pedido, la que guardó; en una
+                  # propuesta, la de hoy); None si ninguna
     sku           # el de su primer renglón (el mismo en todos, spec #86); vacío si no lleva
     origenes      # el origen de cada renglón, en el mismo orden
     requisiciones # las de sus renglones, de la más antigua a la más nueva y sin repetir;
@@ -268,8 +268,8 @@ class InsumoDelPedido:
 
     @property
     def vigencia_vencida(self) -> datetime.date | None:
-        """La vigencia de la cotización con que se pidió, si ya pasó (la del primero de sus
-        renglones que la tenga vencida, `RenglonDePedido.cotizacion_vencida`)."""
+        """La vigencia de la cotización con que se pidió, o con que se pediría, si ya pasó (la del
+        primero de sus renglones que la tenga vencida: su `cotizacion_vencida`)."""
         return next(
             (r.vigencia_con_que_se_pidio for r in self.renglones if r.cotizacion_vencida), None
         )

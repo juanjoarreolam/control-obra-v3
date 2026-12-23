@@ -472,7 +472,10 @@ compra (los artículos de la bolsa, en su unidad). Cada renglón guarda unidad y
 unidad más usada en lo por pedir (contadas juntas las del mismo nombre; de un nombre con varios
 factores, con el de hoy de su unidad de compra), contra el **costo de Opus convertido** a esa
 unidad (solo referencia; los artículos de la bolsa no tienen). Compras elige el proveedor; con una sola
-cotización ya queda elegido. Precios y costo de Opus solo llegan a la plantilla de quien puede
+cotización ya queda elegido. «Listo para pedir a …», en la lista de Cotizaciones y en el
+comparativo, lleva a quien edita pedidos al pedido nuevo de ese proveedor; si la cotización elegida
+ya venció, la lista lo dice en su lugar («Elegido: … · venció el …»), y el pedido nuevo, en el
+insumo: se pide igual. Precios y costo de Opus solo llegan a la plantilla de quien puede
 `VER_COSTOS`. Quien ve costos ve las ofertas de la más barata a la más cara; a quien no, la pantalla
 (`compras.views_cotizaciones._vista`) se las ordena por nombre del proveedor, sin distinguir
 mayúsculas ni acentos, porque el orden también diría cuál cotizó más barato (ADR 0002).
@@ -521,7 +524,9 @@ pedido** (spec #78), que pide un motivo por insumo y se divide entre esos renglo
 lo por pedir de cada uno, con el residuo de decimales al último; los campos de cada partida siguen
 topados en lo suyo. El excedente no cambia lo requisitado ni el saldo por requisitar, no vuelve a
 quedar por pedir y sale en el detalle del pedido con su motivo, no en el PDF. El precio sin IVA, la
-unidad y el factor se copian de la cotización. En la base sigue un renglón de pedido por renglón de
+unidad y el factor se copian de la cotización. El pedido nuevo dice con qué crédito quedaría y, si
+queda de contado por un insumo aunque otra de sus cotizaciones dé crédito, por cuál; el creado,
+«Crédito a 15 días» o «De contado». En la base sigue un renglón de pedido por renglón de
 requisición; la pantalla del pedido y su PDF lo leen por insumo (el PDF, un renglón por insumo con
 los folios de sus requisiciones). Como la requisición, el pedido nuevo y el creado llevan en cada
 insumo los folios de sus requisiciones y dos tablas: la de lotes y la de partidas, agrupada por

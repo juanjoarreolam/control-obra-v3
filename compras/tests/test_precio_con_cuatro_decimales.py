@@ -2,12 +2,13 @@
 si los tiene, hasta cuatro. Así dos ofertas que difieren en milésimas no se leen iguales y el
 precio por la cantidad da el importe que lleva al lado."""
 
+import datetime
 from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
-from compras import cotizaciones, pedidos, proveedores, requisiciones
+from compras import cotizaciones, pedidos, previas, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda, constructora_robledo
 from compras.tests.utiles import texto_del_pdf as del_pdf
@@ -54,6 +55,45 @@ def test_el_comparativo_distingue_dos_ofertas_que_difieren_en_milesimas(client, 
     ]
     # Control: el que no tiene milésimas lleva sus dos decimales.
     assert _precios_del_comparativo(client, g.insumo("MAT-ARE")) == ["$380.00 / m3", "$380.50 / m3"]
+
+
+def test_la_lista_de_cotizaciones_dice_el_mismo_precio_que_el_comparativo(client, g):
+    _cotiza(g, "Cemex", "0.1210", "380")
+    _cotiza(g, "Holcim", "0.1249", "380.5")
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:cotizaciones", args=[g.obra.pk])).text
+
+    ofertas = [texto(oferta) for oferta in elementos(pantalla, "[data-oferta]")]
+    assert sorted(ofertas) == [
+        "Cemex · $0.121 / bulto",
+        "Cemex · $380.00 / m3",
+        "Holcim · $0.1249 / bulto",
+        "Holcim · $380.50 / m3",
+    ]
+
+
+def test_la_compra_previa_dice_su_precio_como_se_capturo(client, g):
+    for clave, unidad, precio in (("MAT-CEM", "bulto", "0.1249"), ("MAT-ARE", "m3", "380")):
+        previas.guardar(
+            g.compras,
+            g.obra,
+            {
+                "clave": clave,
+                "cantidad": 100,
+                "unidad": unidad,
+                "precio": D(precio),
+                "fecha": datetime.date(2026, 8, 1),
+            },
+        )
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:previas", args=[g.obra.pk])).text
+
+    compras = [texto(compra) for compra in elementos(pantalla, "[data-compra]")]
+    assert [c for c in compras if "$0.1249 / bulto" in c and "$12.49" in c]
+    # Control: el que no tiene milésimas lleva sus dos decimales.
+    assert [c for c in compras if "$380.00 / m3" in c]
 
 
 def test_la_cotizacion_el_pedido_nuevo_el_pedido_y_su_pdf_dicen_el_mismo_precio(client, g):

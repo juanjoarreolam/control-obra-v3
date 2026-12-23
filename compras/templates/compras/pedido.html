@@ -288,6 +288,9 @@
         </dl>
       {% endif %}
       {% include "compras/_cuadre_del_pedido.html" %}
+      <dl class="propiedades">
+        <dt>Forma de pago</dt><dd data-credito-del-pedido>{{ pedido.credito }}</dd>
+      </dl>
       {% comment %}El motivo de autorización se lee en su sección mientras está por autorizar; después, aquí, junto al del rechazo, la cancelación o el cierre.{% endcomment %}
       {% if pedido.motivo or pedido.condiciones or pedido.motivo_de_autorizacion and not para_autorizar %}
         <dl class="propiedades propiedades--texto" data-motivos-del-pedido>

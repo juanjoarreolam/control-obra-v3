@@ -16,7 +16,7 @@
 
   <div class="titulo">
     <h1>Pedido a {{ proveedor }}</h1>
-    <p class="tenue">Si el pedido rebasa el umbral de la obra, contado con IVA de 16 %, sin restar ajustes y junto con los pedidos a este proveedor de los últimos 7 días, queda por autorizar y no tiene folio hasta que dirección lo autoriza.</p>
+    <p class="tenue">Al crearlo queda emitido con su folio y almacén ya lo puede recibir. Si rebasa el umbral de la obra, primero lo autoriza dirección.</p>
   </div>
   {% if sin_empresas %}<p class="mensaje mensaje--warning">El administrador aún no da de alta las empresas del grupo.</p>{% endif %}
   <form method="post" class="formulario" data-enviar-una-vez>
@@ -30,7 +30,8 @@
     <div class="campos">
       <div data-empresa>{{ form.empresa.as_field_group }}</div>
       <div>{{ form.uso_del_cfdi.as_field_group }}</div>
-      <div>{{ form.condiciones.as_field_group }}</div>
+      {% comment %}El crédito con que quedaría el pedido (`FormularioDePedido.credito`), con el insumo que lo deja de contado: no se escribe en las condiciones ni sale en el PDF. static/js/pedido-por-insumo.js lo sigue en vivo.{% endcomment %}
+      <div>{{ form.condiciones.as_field_group }}{% with credito=form.credito %}<p class="{% if credito.lo_pierde %}aviso-exceso{% else %}tenue{% endif %}" data-credito-del-pedido aria-live="polite">{{ credito.texto }}</p>{% endwith %}</div>
       {% comment %}A quien ve costos, el aviso de que el pedido rebasa el umbral de la obra (spec #2, ADR 0036): lo pinta el servidor con lo que cuenta para el umbral lo que abre la pantalla (con IVA de 16 % y sin restar ajustes, o el total si es mayor) más los pedidos recientes a este proveedor, y static/js/total-del-pedido.js lo sigue en vivo, y entonces pide el motivo. Dice con qué cuenta si no es el total, y cuánto viene de otros pedidos.{% endcomment %}
       <div data-motivo-de-autorizacion>{{ form.motivo_de_autorizacion.as_field_group }}{% if ve_costos %}<p class="mensaje mensaje--warning" data-rebasa-el-umbral aria-live="polite"{% if not rebasa_el_umbral %} hidden{% endif %}>El pedido rebasa el umbral de la obra: quedará por autorizar y necesita el motivo. <span data-valor-del-umbral{% if not cuenta_distinto %} hidden{% endif %}>Para el umbral cuenta <span data-valor>${{ valor_para_el_umbral|floatformat:"2g" }}</span>, con IVA de 16 % y sin restar ajustes.</span>{% if recientes.pedidos %} <span data-de-otros-pedidos>De {% if recientes.pedidos|length == 1 %}otro pedido{% else %}otros {{ recientes.pedidos|length }} pedidos{% endif %} a este proveedor de los últimos 7 días vienen ${{ recientes.suma|floatformat:"2g" }}.</span>{% endif %}</p>{% endif %}</div>
     </div>
@@ -55,6 +56,7 @@
                   <span class="tenue por-insumo__precio" data-precio>{{ i.insumo.precio|precio }} / {{ i.insumo.unidad }}</span>
                   <span class="por-insumo__importe" data-importe>${{ i.importe|floatformat:"2g" }}</span>
                 {% endif %}
+                {% if i.insumo.vigencia_vencida %}<span class="por-insumo__de-estado aviso-exceso" data-vencio>Cotización vencida</span>{% endif %}
                 <span class="por-insumo__de-estado" data-fuera-del-pedido{% if not i.quitado %} hidden{% endif %}>Fuera del pedido</span>
               </a></li>
             {% endfor %}
@@ -63,10 +65,10 @@
 
         <div class="por-insumo__detalles">
           {% for i in insumos %}
-            <section class="por-insumo__detalle" id="insumo-{{ i.clave_en_el_formulario }}" aria-labelledby="insumo-{{ i.clave_en_el_formulario }}-nombre" data-de-insumo="{{ i.clave_en_el_formulario }}">
+            <section class="por-insumo__detalle" id="insumo-{{ i.clave_en_el_formulario }}" aria-labelledby="insumo-{{ i.clave_en_el_formulario }}-nombre" data-de-insumo="{{ i.clave_en_el_formulario }}" data-dias-de-credito="{{ i.dias_de_credito }}">
               <p class="volver por-insumo__a-la-lista" data-a-la-lista hidden><a href="#insumos-del-pedido">Insumos</a></p>
               <div class="por-insumo__cab" data-encabezado-del-insumo>
-                <h3 id="insumo-{{ i.clave_en_el_formulario }}-nombre">{{ i.insumo.descripcion }} <span class="folio">{% if i.insumo.insumo %}{{ i.insumo.insumo.clave }}{% else %}{{ i.insumo.articulo.folio }}{% endif %}</span></h3>
+                <h3 id="insumo-{{ i.clave_en_el_formulario }}-nombre" tabindex="-1">{{ i.insumo.descripcion }} <span class="folio">{% if i.insumo.insumo %}{{ i.insumo.insumo.clave }}{% else %}{{ i.insumo.articulo.folio }}{% endif %}</span></h3>
                 {% comment %}Los folios de sus requisiciones, una sola vez y de la más antigua a la más nueva (spec #745): los renglones de las partidas ya no los dicen. Un artículo de la bolsa no lleva: su folio va junto a su descripción.{% endcomment %}
                 {% if i.insumo.folios %}<span class="tenue por-insumo__folios" data-folios-del-insumo>{{ i.insumo.folios|join:", " }}</span>{% endif %}
                 <div class="acciones por-insumo__del-insumo">
@@ -76,6 +78,7 @@
                   </span>
                   <label class="por-insumo__quitar">{{ i.quitar }} Quitar del pedido</label>
                 </div>
+                {% if i.insumo.vigencia_vencida %}<p class="aviso-exceso por-insumo__vencida" data-cotizacion-vencida>La cotización venció el {{ i.insumo.vigencia_vencida|date:"j M Y" }}: confirma el precio con el proveedor.</p>{% endif %}
                 {{ i.iva.errors }}
                 {% comment %}El SKU del proveedor (spec #86), uno para todos sus renglones: abre con el recordado de este proveedor para el insumo en su unidad y se corrige aquí; lo escrito, si no está vacío, se vuelve el recordado (en la bolsa no se recuerda).{% endcomment %}
                 <div class="por-insumo__sku" data-sku-del-insumo>
