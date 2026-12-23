@@ -247,7 +247,7 @@ class Ubicacion:
     presupuesto: Presupuesto
     lote: Lote | None  # None: el presupuesto sin lotes
     partidas: int  # las que entran en el saldo
-    guardada: bool  # ya se guardó al menos una vez
+    guardada: bool  # cada una de las que entran ya se guardó al menos una vez
     pendientes: int = 0  # pendientes para control de obra: no entran y no dejan cerrar
 
     @property
@@ -297,7 +297,8 @@ def panorama(obra) -> Panorama:
 
 def _ubicaciones(obra, leidos: list[_Vigentes]) -> list[Ubicacion]:
     """Cada lote vigente de cada presupuesto vigente de la obra (o el presupuesto, sin lotes),
-    con cuántas partidas entran en el saldo, si ya se guardó y cuántas están pendientes."""
+    con cuántas partidas entran en el saldo, si ya se guardaron y cuántas están pendientes."""
+    saldo = de(obra)
     resultado = []
     for leido in leidos:
         presupuesto, partidas = leido.presupuesto, leido.partidas
@@ -305,18 +306,34 @@ def _ubicaciones(obra, leidos: list[_Vigentes]) -> list[Ubicacion]:
         no_entran: Counter[int | None] = Counter()
         for p in partidas:
             (no_entran if p.pk in leido.no_entran else entran)[p.lote_id] += 1
-        guardadas = set(
-            PasoDelSaldoInicial.objects.filter(
-                saldo__obra=obra, partida__in=[p.pk for p in partidas]
-            ).values_list("lote", flat=True)
+        faltan = _con_alguna_sin_guardar(
+            saldo, [p for p in partidas if p.pk not in leido.no_entran]
         )
         sin_lotes = presupuesto.nivel_de_lotificacion is None
         for lote in [None] if sin_lotes else vigente.lotes(presupuesto):
             pk = lote.pk if lote else None
             resultado.append(
-                Ubicacion(presupuesto, lote, entran[pk], pk in guardadas, no_entran[pk])
+                Ubicacion(presupuesto, lote, entran[pk], pk not in faltan, no_entran[pk])
             )
     return resultado
+
+
+def _con_alguna_sin_guardar(
+    saldo: SaldoInicialDeAvance, partidas: list[PartidaDeControl]
+) -> set[int | None]:
+    """El pk de los lotes (None sin lotes) donde alguna de las `partidas` no se ha guardado: la que
+    se eligió, o la que una versión nueva movió ahí, después de guardar el lote. Un 0 guardado
+    cuenta. Lo que cambia con el saldo ya cerrado no le falta: cuentan las que había al cerrar,
+    guardadas en el lote que fuera."""
+    guardadas = set(
+        PasoDelSaldoInicial.objects.filter(
+            saldo=saldo, partida__in=[p.pk for p in partidas]
+        ).values_list("partida", "lote")
+    )
+    if saldo.abierto:
+        return {p.lote_id for p in partidas if (p.pk, p.lote_id) not in guardadas}
+    con_paso = {partida for partida, _ in guardadas}
+    return {p.lote_id for p in partidas if p.creada_en <= saldo.cerrado_en and p.pk not in con_paso}
 
 
 @dataclass(frozen=True)
