@@ -76,6 +76,24 @@ def test_en_la_plantilla_un_texto_que_empieza_con_igual_sale_como_texto():
         assert {c.data_type for c in celdas if c.value} == {"s"}
 
 
+@pytest.mark.parametrize("codigo", [0x02, 0x0B, 0xFFFE])
+def test_en_la_plantilla_un_texto_sale_sin_el_caracter_que_excel_no_admite(codigo):
+    invisible = chr(codigo)
+
+    plantilla = libro_de_previas.escribir(
+        "Arboleda",
+        datetime.date(2026, 9, 1),
+        [("MAT-VAR", f"Var{invisible}illa", "ton", ""), ("MAT-CEM", "Cemento gris", "bulto", "")],
+        [("Arboleda", f"Edificio{invisible} 1", "Muros")],
+    )
+
+    assert [r[:3] for r in renglones(plantilla, "Insumos")] == [
+        ("MAT-VAR", "Varilla", "ton"),
+        ("MAT-CEM", "Cemento gris", "bulto"),
+    ]
+    assert renglones(plantilla, "Partidas") == [("Arboleda", "Edificio 1", "Muros")]
+
+
 CEMENTO = {
     "clave": "MAT-CEM",
     "cantidad": 10,

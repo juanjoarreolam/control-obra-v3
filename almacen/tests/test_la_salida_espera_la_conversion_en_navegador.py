@@ -176,6 +176,29 @@ def test_con_el_campo_vacio_cambiar_de_unidad_no_pide_nada_ni_espera(salida, cem
     _salio(salida, "3 kilo = 0.06 bulto")
 
 
+def test_al_volver_con_atras_lo_escrito_sigue_en_la_unidad_que_dice_el_selector(
+    salida, g, cemento, caja, kilo
+):
+    """El navegador repone la cantidad y la unidad con que se dejó la captura: las cifras son de
+    esa unidad, y cambiarla convierte desde ella."""
+    leyenda = salida.locator("[data-captura] [data-muestra=nombre]").first
+    expect(leyenda).to_have_text("bulto")
+    _selector(salida).select_option(str(kilo.pk))
+    _cantidad(salida).fill("150")
+    expect(leyenda).to_have_text("kilo")
+
+    salida.goto(reverse("almacen:existencias", args=[g.obra.pk]))
+    salida.go_back()
+
+    expect(_cantidad(salida)).to_have_value("150")
+    expect(_selector(salida)).to_have_value(str(kilo.pk))
+    expect(leyenda).to_have_text("kilo")
+    _selector(salida).select_option("")
+    expect(_cantidad(salida)).to_have_value("3")  # 150 kilo, no 150 bulto
+    expect(leyenda).to_have_text("bulto")
+    _salio(salida, "3 bulto")
+
+
 # ───── La unidad recién dada de alta ─────
 
 

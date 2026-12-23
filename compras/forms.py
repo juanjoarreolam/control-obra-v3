@@ -438,8 +438,14 @@ class FormularioDeEdicion(forms.Form):
 
     DECIMALES = FormularioDeCantidades.DECIMALES
 
-    unidad = forms.ChoiceField(required=False, label="Unidad")
-    unidad_al_abrir = forms.CharField(required=False, widget=forms.HiddenInput)
+    # Sin que el navegador las reponga con «Atrás», como los campos de las cantidades
+    # (`compras/_renglon_a_editar.html`): vuelven juntos a lo que pintó el servidor.
+    unidad = forms.ChoiceField(
+        required=False, label="Unidad", widget=forms.Select(attrs={"autocomplete": "off"})
+    )
+    unidad_al_abrir = forms.CharField(
+        required=False, widget=forms.HiddenInput(attrs={"autocomplete": "off"})
+    )
     motivo = forms.CharField(required=False, label="Motivo, si rebasa el saldo")
 
     def __init__(self, data=None, *, insumo, renglones, unidades: list[UnidadDeCompra]):
