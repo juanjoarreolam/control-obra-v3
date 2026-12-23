@@ -671,8 +671,9 @@ un certificado de prueba (`cfdi/tests/firmados.py`).
 sin copiar ni subir nada: sirve para probar la verificación con facturas reales sin que salgan del
 equipo. `manage.py verificar_sellos` lista, de solo lectura, los comprobantes ya guardados cuyo
 sello no pasa (UUID, folio, emisor, situación, pedido y motivo) y aparte los que no tienen su XML
-en el bucket; lo listado se resuelve sacándolo de la app o desligándolo. Se corre una vez en
-Render tras desplegar la verificación.
+en el bucket; lo listado se resuelve sacándolo de la app o desligándolo, salvo las facturas que
+algún pago nombra, que van marcadas y no salen de la app. Se corre una vez en Render tras desplegar
+la verificación.
 
 A la app solo llega un comprobante si su emisor es un **proveedor validado al que la empresa que
 lo recibe le emitió algún pedido**, aunque después se cerrara o se cancelara; no cuentan los pedidos
