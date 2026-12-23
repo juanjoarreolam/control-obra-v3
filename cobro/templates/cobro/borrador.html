@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load cantidades %}
+{% load cantidades del_avance %}
 
 {% block titulo %}Borrador de la {{ estimacion }} · {{ contrato }} · Control de Obra{% endblock %}
 
@@ -87,7 +87,7 @@
                         <p class="aviso-exceso" data-ya-estimada-que-no-cuenta>{{ u.nombre_del_lote }} · {{ u.texto }} ya se estimó en la {{ u.estimacion.numero }} y hoy no se cuenta en este concepto. No se vuelve a proponer ni se descuenta.</p>
                       {% endfor %}
                       {% for u, paso in c.bajaron_despues %}
-                        <p class="aviso-exceso" data-bajo-despues-del-periodo>{{ u.nombre_del_lote }} · {{ u.texto }} se terminó en el periodo, pero hoy {% if u.partidas|length > 1 %}una de sus partidas {% endif %}está al {{ paso }} %: exclúyela si no se cobra.</p>
+                        <p class="aviso-exceso" data-bajo-despues-del-periodo>{{ u.nombre_del_lote }} · {{ u.texto }} se terminó en el periodo, pero hoy {% if u.partidas|length > 1 %}una de sus partidas {% endif %}está al {{ paso|porciento }}: exclúyela si no se cobra.</p>
                       {% endfor %}
                       {% for u in c.precargadas_sin_terminar %}
                         <p class="aviso-exceso" data-precargada-sin-terminar>{{ u.nombre_del_lote }} · {{ u.texto }} viene de la estimación cancelada y hoy alguna de sus partidas no está al 100 % al fin del periodo. Entra precargada: exclúyela si no se cobra.</p>
