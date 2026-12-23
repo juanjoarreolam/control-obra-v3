@@ -245,14 +245,18 @@ def _antes_de_quitar(proveedor: Proveedor, cuantos: int) -> str:
 # Cotizaciones.
 
 
+_ULTIMAS = 50
+
+
 def lista_de_cotizaciones(request, obra_pk):
-    """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las cotizaciones."""
+    """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las últimas cotizaciones,
+    con cuántas hay en total."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     pide_cotizacion = PEDIDOS.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    de_la_obra = Cotizacion.objects.filter(obra=obra)
     capturadas = (
-        Cotizacion.objects.filter(obra=obra)
-        .select_related("proveedor", "capturada_por")
+        de_la_obra.select_related("proveedor", "capturada_por")
         .annotate(precios=Count("renglones"))
         # Con GROUP BY, Django no aplica `Meta.ordering`: sin esto serían 50 cualesquiera.
         .order_by("-fecha", "-pk")
@@ -262,7 +266,8 @@ def lista_de_cotizaciones(request, obra_pk):
         "pide_cotizacion": pide_cotizacion,
         "captura": COTIZACIONES.edita(request.user, obra),
         "pendientes": [_vista(r, ve_costos) for r in comparativo.por_cotizar(obra)],
-        "capturadas": capturadas[:50],
+        "capturadas": capturadas[:_ULTIMAS],
+        "cuantas_capturadas": de_la_obra.count(),
     }
     return render(request, "compras/cotizaciones.html", contexto)
 

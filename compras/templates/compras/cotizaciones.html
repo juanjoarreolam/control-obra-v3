@@ -77,7 +77,7 @@
 
   <section class="seccion" aria-labelledby="capturadas">
     <div class="seccion__cab">
-      <h2 id="capturadas">Capturadas{% if capturadas %} <span class="seccion__cuenta">{{ capturadas|length }}</span>{% endif %}</h2>
+      <h2 id="capturadas">Capturadas{% if capturadas %} <span class="seccion__cuenta">{% if cuantas_capturadas > capturadas|length %}las últimas {{ capturadas|length }} de {% endif %}{{ cuantas_capturadas }}</span>{% endif %}</h2>
     </div>
     {% if capturadas %}
       <div class="tabla tabla--ligada tabla--lista">

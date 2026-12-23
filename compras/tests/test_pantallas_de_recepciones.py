@@ -2,6 +2,7 @@
 con faltante desde el pedido. La foto va al doble del bucket (`archivos_en_memoria`)."""
 
 import json
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -11,7 +12,7 @@ import archivos
 from almacen import libro, unidades
 from compras import cotizaciones, empresas, pedidos, proveedores, recepciones, requisiciones
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido
+from compras.models import EstadoDePedido, Recepcion
 from compras.tests.utiles import arboleda, campos_por_insumo
 from cuentas.tests.montos import muestra_monto
 from obras import avisos
@@ -169,6 +170,25 @@ def test_la_lista_de_recepciones_muestra_lo_por_recibir(client, g, almacenista, 
 
     assert respuesta.status_code == 200
     assert reverse("compras:recibir", args=[pedido.pk]) in respuesta.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("cuantas", "titulo", "salen"),
+    [(3, "Últimas recepciones", 3), (51, "Las últimas 50 recepciones", 50)],
+)
+def test_la_lista_de_recepciones_dice_que_son_las_ultimas_50_cuando_no_caben_mas(
+    client, g, almacenista, pedido, cuantas, titulo, salen
+):
+    Recepcion.objects.bulk_create(
+        Recepcion(pedido=pedido, foto=f"remision-{n}.jpg", recibida_por=almacenista)
+        for n in range(cuantas)
+    )
+    client.force_login(almacenista)
+
+    pantalla = client.get(reverse("compras:recepciones", args=[g.obra.pk])).text
+
+    assert texto(elemento(pantalla, "#ultimas")) == titulo
+    assert len(set(re.findall(r'href="/compras/recepciones/(\d+)/"', pantalla))) == salen
 
 
 def test_compras_cierra_con_faltante_desde_el_pedido(

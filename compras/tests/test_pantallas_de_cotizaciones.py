@@ -459,6 +459,24 @@ def test_la_lista_muestra_las_50_cotizaciones_mas_recientes_de_la_mas_reciente_a
 
     enlazadas = [int(pk) for pk in re.findall(r'href="/compras/cotizaciones/(\d+)/"', pantalla)]
     assert enlazadas == [c.pk for c in mas_recientes]
+    # El encabezado dice que hay más y cuántas son en total.
+    assert texto(elemento(pantalla, "#capturadas")) == "Capturadas las últimas 50 de 55"
+
+
+@pytest.mark.parametrize("cuantas", [2, 50])
+def test_si_caben_todas_el_encabezado_solo_dice_cuantas_cotizaciones_hay(client, g, cuantas):
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    Cotizacion.objects.bulk_create(
+        Cotizacion(
+            obra=g.obra, proveedor=cemex, capturada_por=g.compras, fecha=datetime.date(2026, 1, 9)
+        )
+        for _ in range(cuantas)
+    )
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:cotizaciones", args=[g.obra.pk])).text
+
+    assert texto(elemento(pantalla, "#capturadas")) == f"Capturadas {cuantas}"
 
 
 def test_el_comparativo_de_un_articulo_de_la_bolsa_solo_trae_precios(client, g):
