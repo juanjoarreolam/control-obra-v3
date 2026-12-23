@@ -2,8 +2,10 @@
 #155): sale con la primera marcada, se repinta con cada casilla sin pedir la página (htmx pide la
 barra al servidor; el navegador no calcula) y se va con la última. En el celular ocupa dos
 renglones sobre la navegación inferior, y en la ventana baja sigue fija al pie, a diferencia de la
-barra de envío. Los datos son los comunes de la spec #150 (`compras.tests.ligar_en_facturas`):
-Tomás, con el PE-412 elegido; los de lo que deja de contar, los de `tests.pagos_por_factura`."""
+barra de envío. Sus avisos van en un bloque con tope: con los que sean, no tapa lo último de la
+pantalla ni lo que toma el foco. Los datos son los comunes de la spec #150
+(`compras.tests.ligar_en_facturas`): Tomás, con el PE-412 elegido; los de lo que deja de contar, los
+de `tests.pagos_por_factura`."""
 
 import datetime
 from urllib.parse import parse_qs, urlsplit
@@ -12,13 +14,23 @@ import pytest
 from playwright.sync_api import expect
 
 from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
-from tests.navegador import CELULAR, LAPTOP, abrir, en_la_ventana
+from tests.navegador import (
+    ALTO_DEL_PISO,
+    CELULAR,
+    ESCRITORIO_CHICO,
+    LAPTOP,
+    abrir,
+    en_la_ventana,
+    se_desplaza_por_dentro,
+)
 from tests.pagos_por_factura import DatosComunes, transferencia
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 # Una ventana baja de escritorio (`DESIGN.md`, «Layout»): menos de 700 px de alto.
 ALTO_BAJO = 650
+# Un celular acostado: poco alto entre la barra de arriba y las de abajo.
+ACOSTADO = (844, 390)
 
 
 def _ruta(e, *marcadas: str) -> str:
@@ -125,9 +137,118 @@ def test_lo_que_deja_de_contar_se_ve_en_el_celular_y_en_el_escritorio(
         assert en_la_ventana(aviso).entero
 
 
+def _con_avisos_largos(
+    archivos_en_memoria, cuantos: int, *, y_una_en_dolares: bool = False
+) -> tuple[DatosComunes, str]:
+    """Los datos comunes y la ruta del PE-11 con `cuantos` marcadas de $6,500.00, que lo rebasan:
+    cada una sustituye a una ligada a otro pedido con $500.00 pagados, así que su aviso es de los
+    largos. `y_una_en_dolares`: también marcada, para el texto más largo de Ligar."""
+    c = DatosComunes(archivos_en_memoria)
+    c.otra_factura("103", "1000.00", dia=6, ligada_a="PE-10")
+    sustituidas = [c[folio] for folio in ("F-501", "F-101", "F-102", "F-103")[:cuantos]]
+    transferencia(c.rosa, *((f, "500.00") for f in sustituidas), fecha=datetime.date(2026, 12, 9))
+    marcadas = [
+        c.otra_factura(f"60{n}", "6500.00", dia=9, sustituye=f) for n, f in enumerate(sustituidas)
+    ]
+    if y_una_en_dolares:
+        marcadas.append(c.otra_factura("701", "580.00", dia=9, moneda="USD"))
+    return c, pestana_del_pedido(c["PE-11"], [("marcada", f.pk) for f in marcadas])
+
+
+@pytest.mark.parametrize(
+    ("ancho", "cuantos", "y_una_en_dolares", "arriba_de_ligar"),
+    [
+        (CELULAR, 3, False, "[data-ver-comparacion]"),
+        (CELULAR, 4, False, "[data-ver-comparacion]"),
+        (LAPTOP, 3, False, "[data-renglon=falta]"),
+        (LAPTOP, 4, False, "[data-renglon=falta]"),
+        # El escritorio más angosto, con el texto más largo: Ligar va bajo los otros botones.
+        (ESCRITORIO_CHICO, 4, True, "[data-ver-comparacion]"),
+    ],
+    ids=["celular-3", "celular-4", "escritorio-3", "escritorio-4", "escritorio_chico-4"],
+)
+def test_con_muchos_avisos_la_barra_no_tapa_lo_ultimo_de_la_pantalla(
+    navegador, archivos_en_memoria, ancho, cuantos, y_una_en_dolares, arriba_de_ligar
+):
+    """Con los avisos que sean y Ligar en su propio renglón, porque dice por cuánto rebasan: al
+    llegar al final de la página, «Desligar» de la última ligada queda arriba de la barra y se
+    puede pulsar."""
+    c, ruta = _con_avisos_largos(archivos_en_memoria, cuantos, y_una_en_dolares=y_una_en_dolares)
+    pagina = abrir(navegador, c.tomas, ruta, ancho, ALTO_DEL_PISO)
+    barra = pagina.locator("[data-barra]")
+    expect(barra.locator("[data-deja-de-contar]")).to_have_count(cuantos)
+    ligar = barra.locator("[data-ligar-marcadas]")
+    expect(ligar).to_contain_text("rebasan por")
+    assert en_la_ventana(barra.locator(arriba_de_ligar)).abajo <= en_la_ventana(ligar).arriba
+    desligar = pagina.get_by_text("Desligar", exact=True)
+    # Control: antes de recorrer la página, queda bajo la barra o más abajo.
+    assert en_la_ventana(desligar).abajo > en_la_ventana(barra).arriba
+
+    pagina.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    pagina.wait_for_function("() => scrollY > 0")
+
+    assert en_la_ventana(desligar).asoma
+    assert en_la_ventana(desligar).abajo <= en_la_ventana(barra).arriba
+    desligar.click()
+    expect(pagina.locator("[data-aviso-de-desligar]")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("ancho", "alto", "de_arriba"),
+    [
+        (CELULAR, ALTO_DEL_PISO, ".barra"),
+        (*ACOSTADO, ".barra"),
+        (LAPTOP, ALTO_DEL_PISO, ".cabecera"),
+    ],
+    ids=["celular", "celular_acostado", "escritorio"],
+)
+def test_con_muchos_avisos_lo_que_toma_el_foco_no_queda_bajo_la_barra(
+    navegador, archivos_en_memoria, ancho, alto, de_arriba
+):
+    """Con Tab, de Ligar se llega a «Desligar» de la primera ligada: si estaba bajo la barra, la
+    página se recorre hasta dejarlo a la vista, entre ella y la de arriba."""
+    c, ruta = _con_avisos_largos(archivos_en_memoria, 4)
+    pagina = abrir(navegador, c.tomas, ruta, ancho, alto)
+    barra = pagina.locator("[data-barra]")
+    desligar = pagina.get_by_text("Desligar", exact=True)
+    barra.locator("[data-ligar-marcadas]").focus()
+    # Lo deja 20 px bajo la orilla de arriba de la barra.
+    baja = en_la_ventana(desligar).abajo - en_la_ventana(barra).arriba - 20
+    pagina.evaluate("baja => scrollBy(0, baja)", baja)
+    assert en_la_ventana(desligar).abajo > en_la_ventana(barra).arriba  # control
+
+    pagina.keyboard.press("Tab")
+
+    expect(desligar).to_be_focused()
+    assert en_la_ventana(desligar).abajo <= en_la_ventana(barra).arriba
+    assert en_la_ventana(desligar).arriba >= en_la_ventana(pagina.locator(de_arriba)).abajo
+
+
+def test_los_avisos_que_no_caben_se_recorren_con_el_teclado(navegador, archivos_en_memoria):
+    c, ruta = _con_avisos_largos(archivos_en_memoria, 4)
+    pagina = abrir(navegador, c.tomas, ruta, CELULAR)
+    avisos = pagina.get_by_role("region", name="Avisos de lo marcado", exact=True)
+    primero = avisos.locator("[data-deja-de-contar]").first
+    ultimo = avisos.locator("[data-deja-de-contar]").last
+    assert en_la_ventana(primero).arriba >= en_la_ventana(avisos).arriba
+    assert en_la_ventana(ultimo).arriba >= en_la_ventana(avisos).abajo  # control: no se ve
+
+    pagina.locator("[data-comparar]").focus()  # el control de antes de la barra
+    pagina.keyboard.press("Tab")
+    expect(avisos).to_be_focused()
+    pagina.keyboard.press("End")
+
+    # Con un píxel de holgura: las cajas se miden con decimales.
+    pagina.wait_for_function(
+        """([ultimo, avisos]) =>
+          ultimo.getBoundingClientRect().bottom <= avisos.getBoundingClientRect().bottom + 1""",
+        arg=[ultimo.element_handle(), avisos.element_handle()],
+    )
+
+
 def test_con_dos_avisos_la_barra_no_tapa_lo_ultimo_de_la_pantalla(navegador, archivos_en_memoria):
     """Los avisos hacen más alta la barra: al llegar al final de la página, «Desligar» de la última
-    ligada queda arriba de ella."""
+    ligada queda arriba de ella. Los dos se leen completos, sin recorrerlos."""
     c = DatosComunes(archivos_en_memoria)
     f502 = c.otra_factura("502", "3200.00", dia=8, sustituye=c["F-501"])
     f202 = c.otra_factura("202", "3100.00", dia=9, sustituye=c["F-201"])
@@ -136,6 +257,7 @@ def test_con_dos_avisos_la_barra_no_tapa_lo_ultimo_de_la_pantalla(navegador, arc
     pagina = abrir(navegador, c.tomas, ruta, CELULAR, 600)
     barra = pagina.locator("[data-barra]")
     expect(barra.locator("[data-deja-de-contar]")).to_have_count(2)
+    assert not se_desplaza_por_dentro(barra.locator("[data-avisos-de-la-barra]"))
     desligar = pagina.get_by_text("Desligar", exact=True)
     assert not en_la_ventana(desligar).asoma  # control: hay que recorrer la página para verlo
 
