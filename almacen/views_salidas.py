@@ -22,6 +22,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -43,7 +44,8 @@ from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.models import Insumo
 
-_ULTIMAS = 100
+# Las de «Salidas» por página, como los pedidos de la obra.
+SALIDAS_POR_PAGINA = 100
 
 # La captura por concepto lleva un campo por concepto, a lo más estos: arriba de este recorte trae
 # los de las recepciones más recientes y dice cuántos no salen en ella, que se agregan con «Agregar
@@ -53,14 +55,15 @@ CONCEPTOS_EN_LA_CAPTURA = 900
 
 
 def lista(request, obra_pk):
-    """Las últimas salidas de la obra, con su partida y lote, quién recibió y si llevan fotos."""
+    """Todas las salidas de la obra, de la más nueva a la más vieja, en páginas de
+    `SALIDAS_POR_PAGINA`: su partida y lote, quién recibió y si llevan fotos. Una página que no
+    existe lleva a la última. Es el único camino al detalle de una salida, donde se registra lo
+    que regresa de ella: ninguna se queda fuera por vieja."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = exigir_ver_almacen(request.user, obra)
-    contexto = {
-        "obra": obra,
-        "edita": edita,
-        "salidas": _con_todo(salidas.de_la_obra(obra))[:_ULTIMAS],
-    }
+    de_la_obra = _con_todo(salidas.de_la_obra(obra))
+    pagina = Paginator(de_la_obra, SALIDAS_POR_PAGINA).get_page(request.GET.get("pagina"))
+    contexto = {"obra": obra, "edita": edita, "pagina": pagina}
     return render(request, "almacen/salidas.html", contexto)
 
 

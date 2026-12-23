@@ -1050,8 +1050,8 @@ escrito (`almacen.salidas`).
   ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
   una versión dejó dentro de otra cuenta en la de adentro, y es la que muestra la captura. Una
   partida retirada del presupuesto vigente no admite salidas.
-- **Devolución al almacén**: desde el detalle de la salida, lo que sobró en el frente regresa
-  (en la unidad de la salida, hasta lo que salió) al costo de esa salida y resta de su partida y
+- **Devolución al almacén**: desde el detalle de la salida (la lista las trae todas, en páginas),
+  lo que sobró en el frente regresa (en la unidad de la salida, hasta lo que salió) al costo de esa salida y resta de su partida y
   su lote. Lo cargado a cada partida es `almacen.libro.cargado` (salidas − devoluciones, en
   cantidades por insumo) y el consumo de la obra es `libro.consumo` (importes por partida y
   lote, con el faltante del inventario inicial en `(None, None)`, entre dos fechas locales).
