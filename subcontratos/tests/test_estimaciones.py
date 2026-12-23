@@ -461,6 +461,63 @@ def test_un_contrato_sin_autorizar_no_tiene_estimaciones(obra, control, pb):
         estimaciones.agregar_deduccion(elegido.creado_por, elegido, texto="Préstamo", monto=D("10"))
 
 
+def test_si_la_amortizacion_pasa_del_importe_dice_que_es_ella_y_como_se_destraba(
+    obra, control, residente, direccion, muros, client, time_machine, archivos_en_memoria
+):
+    """9 partidas de $10,000.00 y un anticipo de $30,000.00; un cambio saca 7 sin avance, así que el
+    contrato queda en $20,000.00 y la terminada, de $10,000.00, amortiza $15,000.00."""
+    _hoy(time_machine, 5)
+    elegido = contrato(obra, control, retencion=D("0"))
+    con_alcance(elegido, muros["Muro PB"], D("10000"), 1, 2, 3)
+    con_alcance(elegido, muros["Muro N1"], D("10000"), 1, 2, 3)
+    con_alcance(elegido, muros["Muro N2"], D("10000"), 1, 2, 3)
+    contratos.editar(control, elegido, contratos.Anticipo(D("30000"), _dia(5)))
+    autorizado(elegido, control, direccion)
+    salen = [
+        *en_lotes(muros["Muro PB"], 3),
+        *en_lotes(muros["Muro N1"], 1, 2, 3),
+        *en_lotes(muros["Muro N2"], 1, 2, 3),
+    ]
+    cambio = contratos.proponer_cambio(control, elegido, "Salen siete", contratos.Sale(salen))
+    contratos.autorizar_cambio(direccion, cambio)
+    _hoy(time_machine, 6)
+    capturar_con_foto(
+        archivos_en_memoria,
+        residente,
+        obra,
+        en_lotes(muros["Muro PB"], 1),
+        100,
+        maistro=el_maistro(obra),
+    )
+
+    fila = estimaciones.borrador(elegido).caratula.actual
+    assert (fila.importe, fila.amortizacion.calculada) == (D("10000.00"), D("15000.00"))
+    assert (fila.iva, fila.liquido) == (D("-800.00"), D("-5800.00"))
+    porque = (
+        "La amortización del anticipo ($15,000.00) es mayor que el importe del periodo "
+        "($10,000.00): el líquido sale negativo. Puedes sobrescribir la amortización, con su "
+        "motivo."
+    )
+    with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
+        estimaciones.enviar(control, elegido)
+    assert str(rechazo.value) == porque
+    client.force_login(control)
+    html = client.get(reverse("subcontratos:borrador", args=[elegido.pk])).content.decode()
+    assert texto(elemento(html, "[data-por-que-no-se-envia]")) == porque
+
+    # Sobrescrita a lo que cabe, lo que deja el líquido en negativo ya es otra cosa: lo dice.
+    estimaciones.sobrescribir_amortizacion(control, elegido, monto=D("9000"), motivo="Lo que cabe")
+    deduccion = estimaciones.agregar_deduccion(
+        control, elegido, texto="Material de más", monto=D("1500")
+    )
+    assert estimaciones.borrador(elegido).por_que_no_se_envia == (
+        "El líquido sale negativo: revisa las deducciones y las retenciones."
+    )
+    # Y sin la deducción, se envía.
+    estimaciones.quitar_deduccion(control, deduccion)
+    assert estimaciones.borrador(elegido).por_que_no_se_envia == ""
+
+
 def test_deducciones_y_sobrescrituras_piden_texto_motivo_y_montos_validos(
     obra, control, del_block, time_machine
 ):
