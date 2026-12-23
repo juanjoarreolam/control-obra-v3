@@ -266,5 +266,8 @@ django migrate --noinput || {
   exit 1
 }
 echo "✓ Listo: la base tiene los datos del respaldo y el esquema de este checkout."
+echo "  Antes de reanudar los servicios, rehaz lo que se le quitó a alguien después del respaldo"
+echo "  (docs/respaldos.md, C.5): las bajas, los cambios de rol, las contraseñas restablecidas y el"
+echo "  token del script revocado volvieron a como estaban."
 echo "  Al terminar de revisarla (docs/respaldos.md, sección C): quita tu IP, cambia la contraseña de"
 echo "  la base y borra $CARPETA, que tiene datos reales."
