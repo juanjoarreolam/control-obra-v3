@@ -63,7 +63,7 @@ Tu árbol termina limpio y sin commits.
 
 ## Cómo reportar
 
-Tu informe completo va en `informe.md`, en tu carpeta. Si el brief pide un esquema de respuesta, devuelves cada hallazgo como una entrada, con el archivo donde se arregla; si lo vigila otro archivo (la prueba de un código, el código de una prueba), ese va en «relacionados». Por hallazgo: archivo:línea, qué está mal, la regla o el renglón de la spec que rompe (citado), su severidad y tu confianza.
+Tu informe completo va en `informe.md`, en tu carpeta. Si el brief pide un esquema de respuesta, devuelves cada hallazgo como una entrada, con el archivo donde se arregla; si el arreglo tiene que cambiar otro más (la prueba que le falta a ese código), ese va en «relacionados». Los que solo leíste o mutaste para comprobarlo, no. Por hallazgo: archivo:línea, qué está mal, la regla o el renglón de la spec que rompe (citado), su severidad y tu confianza.
 
 - **Severidad:** grave si el error llega al usuario o rompe un criterio de aceptación, una regla de la spec o una prueba que debía vigilarlo; menor si es de forma, legibilidad o deuda.
 - **Confianza:** alta si lo comprobaste con una prueba, una mutación o una corrida; media si lo ves en el código pero no lo comprobaste; baja si es una sospecha.
