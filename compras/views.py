@@ -108,6 +108,7 @@ from compras.models import (
 )
 from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
+from cuentas.listas import en_lista
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -368,13 +369,28 @@ def agregar(request, pk):
         messages.info(request, f"«{partidas[0]}» ya no está en el presupuesto vigente.")
         return redirect("compras:agregar", pk=elegida.pk)
     de_la_posicion = {p.pk for p in posicion.partidas}
-    partidas = [p for p in partidas if p.pk in de_la_posicion]
+    elegidas, partidas = partidas, [p for p in partidas if p.pk in de_la_posicion]
     if request.GET.get("lotes") and posicion.con_lotes:
         return _paso_lotes(request, elegida, posicion, partidas)
     insumos = _insumos_elegidos(request, elegida)
     if not insumos or request.GET.get("buscar"):
         return _paso_insumo(request, elegida, posicion, partidas, insumos)
-    return _paso_cantidad(request, elegida, posicion, partidas, insumos)
+    cambio = _la_lista_cambio(request, elegidas, partidas) if request.method == "POST" else ""
+    return _paso_cantidad(request, elegida, posicion, partidas, insumos, cambio=cambio)
+
+
+def _la_lista_cambio(request, elegidas, partidas) -> str:
+    """Lo que se dice al enviar el paso 4 si una de las partidas de la dirección (`p=`) ya no va
+    en `partidas`, las que quedan en su posición: `LA_LISTA_CAMBIO` y, de las `elegidas`, cuáles
+    salieron. La que control de obra quitó ya no está para nombrarla. "" si van todas."""
+    van = {p.pk for p in partidas}
+    if set(enviados.enteros(request.GET.getlist("p"))) <= van:
+        return ""
+    salieron = [str(p) for p in elegidas if p.pk not in van]
+    if not salieron:
+        return LA_LISTA_CAMBIO
+    ya_no = "Ya no está" if len(salieron) == 1 else "Ya no están"
+    return f"{LA_LISTA_CAMBIO} {ya_no} en la lista: {en_lista(salieron)}."
 
 
 def agregar_por_insumo(request, pk):
@@ -1412,9 +1428,12 @@ class _Bloque:
     otra_unidad: str
 
 
-def _paso_cantidad(request, elegida, posicion, partidas, insumos):
+def _paso_cantidad(request, elegida, posicion, partidas, insumos, *, cambio: str = ""):
     """Un bloque por insumo marcado y un solo envío: lo que va sin cantidad no se agrega. Si
-    alguno rebasa sin motivo no se agrega ninguno y el bloque de cada uno dice por qué."""
+    alguno rebasa sin motivo no se agrega ninguno y el bloque de cada uno dice por qué. Con
+    `cambio` (`_la_lista_cambio`) tampoco se agrega nada: lo escrito se repartiría entre menos
+    partidas de las que se veían. La pantalla vuelve con lo escrito, y su formulario ya va solo a
+    las `partidas` que muestra."""
     unidades_por_insumo = unidades.por_insumo(insumos)
     de_la_obra = requisiciones.saldos_de_la_obra(elegida, insumos)
     form = FormularioDeCantidades(
@@ -1426,6 +1445,8 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos):
     pide_motivo = {
         i.pk for i in insumos if enviados.texto(request.POST.get(f"motivo-{i.pk}")).strip()
     }
+    if cambio and form.is_bound:
+        form.add_error(None, cambio)
     if request.method == "POST" and form.is_valid():
         por_agregar = form.por_agregar()
         try:
@@ -1470,8 +1491,11 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos):
                 otra_unidad=enlaces[insumo.pk],
             )
         )
+    accion = request.GET.copy()
+    accion.setlist("p", [p.pk for p in partidas])
     contexto = {
         "requisicion": elegida,
+        "accion": accion.urlencode(),
         "posicion": posicion,
         "partidas": partidas,
         "todos_los_lotes": _todos_los_lotes(posicion, partidas),
