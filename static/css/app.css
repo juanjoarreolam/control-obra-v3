@@ -321,6 +321,9 @@ a.marca:hover { color: var(--text); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* La liga a «Todas mis obras»: tan alta como pide el dedo, y el nombre se sigue cortando. */
+a.barra__obra { line-height: 2.75rem; }
+a.barra__obra:hover { color: var(--text); }
 
 /* En el celular no hay panel: el fondo de toda la página es la hoja blanca. */
 @media (max-width: 63.99rem) { body.app:not(.app--sin-sesion) { background: var(--surface); } }

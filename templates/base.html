@@ -17,7 +17,7 @@
   <a class="saltar" href="#contenido">Saltar al contenido</a>
   <header class="barra">
     <a class="marca" href="{% url 'inicio' %}"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
-    {% if user.is_authenticated and nav_obra %}<span class="barra__obra" data-obra-de-la-barra>{{ nav_obra.nombre }}</span>{% endif %}
+    {% if user.is_authenticated and nav_obra %}{% if nav_varias_obras %}<a class="barra__obra" href="{% url 'obras:lista' %}" aria-label="{{ nav_obra.nombre }}: todas mis obras" data-obra-de-la-barra>{{ nav_obra.nombre }}</a>{% else %}<span class="barra__obra" data-obra-de-la-barra>{{ nav_obra.nombre }}</span>{% endif %}{% endif %}
   </header>
   {% if user.is_authenticated %}
     <nav class="riel" aria-label="Principal">
