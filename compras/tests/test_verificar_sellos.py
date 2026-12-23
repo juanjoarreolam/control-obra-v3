@@ -122,6 +122,19 @@ def test_marca_las_que_algun_pago_nombra_y_dice_que_esas_no_se_sacan(guardados):
     sacar_comprobantes.sacar(admin, Comprobante.objects.get(uuid=_uuid(3)), "Sin su XML")
 
 
+def test_si_solo_tiene_pagos_la_que_no_se_lista_no_dice_nada_de_ellas(guardados):
+    """A1, que pasa el sello y no se lista, es la única que un pago nombra."""
+    a1 = Comprobante.objects.get(uuid=_uuid(1))
+    transferencia(a1.subido_por, (a1, "100.00"), fecha=datetime.date(2026, 11, 9))
+
+    salida = _salida()
+
+    assert salida[-1] == "Lo de arriba se resuelve sacándolo de la app o desligándolo."
+    assert [r for r in salida if "con pagos que la nombran" in r] == []
+    # Control: sí lista a las otras dos.
+    assert [n for n in (1, 2, 3) if any(_uuid(n) in r for r in salida)] == [2, 3]
+
+
 def test_marca_tambien_la_que_no_tiene_su_xml(guardados):
     sin_xml = Comprobante.objects.get(uuid=_uuid(3))
     transferencia(sin_xml.subido_por, (sin_xml, "100.00"), fecha=datetime.date(2026, 11, 9))
