@@ -1427,7 +1427,7 @@ def marcar(quien, factura: Comprobante) -> None:
     """Marca una factura por ligar como «no es de pedido», sin motivo: queda con quién y cuándo,
     y en el historial de cambios."""
     factura = _bloquear(factura)
-    _exigir_que_este(factura, SituacionDeLaFactura.POR_LIGAR)
+    _exigir_que_este(quien, factura, SituacionDeLaFactura.POR_LIGAR)
     factura.situacion = SituacionDeLaFactura.NO_ES_DE_PEDIDO
     factura.decidida_por = quien
     factura.decidida_en = timezone.now()
@@ -1444,7 +1444,7 @@ def regresar(quien, factura: Comprobante) -> None:
     """Regresa a por ligar una factura marcada como «no es de pedido»; queda en el historial de
     cambios."""
     factura = _bloquear(factura)
-    _exigir_que_este(factura, SituacionDeLaFactura.NO_ES_DE_PEDIDO)
+    _exigir_que_este(quien, factura, SituacionDeLaFactura.NO_ES_DE_PEDIDO)
     _por_ligar(factura)
     historial.registrar(
         quien,
@@ -1699,9 +1699,9 @@ def bloquear_las_ligadas(pedido: Pedido) -> list[Comprobante]:
     )
 
 
-def _exigir_que_este(factura: Comprobante, situacion: SituacionDeLaFactura) -> None:
+def _exigir_que_este(quien, factura: Comprobante, situacion: SituacionDeLaFactura) -> None:
     """`FacturaRechazada` si `factura` no está en `situacion`, con la que tiene: otro ya la
-    decidió, o no es una factura."""
+    decidió, o no es una factura. De la ligada, el pedido que `quien` lee (`_a_que_pedido`)."""
     if factura.situacion == situacion:
         return
     folio = factura.folio_mostrado
@@ -1709,7 +1709,7 @@ def _exigir_que_este(factura: Comprobante, situacion: SituacionDeLaFactura) -> N
         case SituacionDeLaFactura.POR_LIGAR:
             esta = "ya está por ligar"
         case SituacionDeLaFactura.LIGADA:
-            esta = f"ya está ligada al {factura.pedido}"
+            esta = f"ya está ligada {_a_que_pedido(quien, factura.pedido)}"
         case SituacionDeLaFactura.NO_ES_DE_PEDIDO:
             esta = "ya está marcada como «no es de pedido»"
         case _:
