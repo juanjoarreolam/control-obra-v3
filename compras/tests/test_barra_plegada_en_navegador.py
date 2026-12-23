@@ -3,8 +3,9 @@
 barra al servidor; el navegador no calcula) y se va con la última. En el celular ocupa dos
 renglones sobre la navegación inferior, y en la ventana baja sigue fija al pie, a diferencia de la
 barra de envío. Los datos son los comunes de la spec #150 (`compras.tests.ligar_en_facturas`):
-Tomás, con el PE-412 elegido."""
+Tomás, con el PE-412 elegido; los de lo que deja de contar, los de `tests.pagos_por_factura`."""
 
+import datetime
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -12,6 +13,7 @@ from playwright.sync_api import expect
 
 from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from tests.navegador import CELULAR, LAPTOP, abrir, en_la_ventana
+from tests.pagos_por_factura import DatosComunes, transferencia
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -89,6 +91,59 @@ def test_en_el_celular_la_barra_ocupa_dos_renglones_sobre_la_navegacion_inferior
     navinf = pagina.get_by_role("navigation", name="Accesos", exact=True)
     assert caja["y"] + caja["height"] <= navinf.bounding_box()["y"]
     assert en_la_ventana(barra).entero
+
+
+@pytest.mark.parametrize(
+    ("pedido", "dice"),
+    [
+        ("PE-15", "F-501 deja de contar: la sustituye F-502"),
+        ("PE-11", "F-501, del PE-15, deja de contar: la sustituye F-502"),
+    ],
+    ids=["del_mismo_pedido", "de_otro_pedido"],
+)
+def test_lo_que_deja_de_contar_se_ve_en_el_celular_y_en_el_escritorio(
+    navegador, archivos_en_memoria, pedido, dice
+):
+    """F-502 sustituye a F-501, ligada al PE-15: marcada para él o para otro pedido, la barra lo
+    avisa antes de ligar, plegada y desplegada. Lo tenue sigue solo en el escritorio."""
+    c = DatosComunes(archivos_en_memoria)
+    f502 = c.otra_factura("502", "3200.00", dia=8, sustituye=c["F-501"])
+    ruta = pestana_del_pedido(c[pedido], [("marcada", f502.pk)])
+
+    for ancho in (CELULAR, LAPTOP):  # el escritorio, de control
+        pagina = abrir(navegador, c.tomas, ruta, ancho)
+        barra = pagina.locator("[data-barra]")
+        aviso = barra.locator("[data-deja-de-contar]")
+        expect(aviso).to_have_text(dice)
+        expect(aviso).to_be_visible()
+        assert en_la_ventana(aviso).entero
+        assert en_la_ventana(barra).entero
+        expect(barra.locator("[data-cuantas]")).to_be_visible(visible=ancho == LAPTOP)
+        barra.locator("[data-ver-comparacion]").click()
+        expect(barra.locator("[data-comparacion]")).to_have_attribute("open", "")
+        expect(aviso).to_be_visible()
+        assert en_la_ventana(aviso).entero
+
+
+def test_con_dos_avisos_la_barra_no_tapa_lo_ultimo_de_la_pantalla(navegador, archivos_en_memoria):
+    """Los avisos hacen más alta la barra: al llegar al final de la página, «Desligar» de la última
+    ligada queda arriba de ella."""
+    c = DatosComunes(archivos_en_memoria)
+    f502 = c.otra_factura("502", "3200.00", dia=8, sustituye=c["F-501"])
+    f202 = c.otra_factura("202", "3100.00", dia=9, sustituye=c["F-201"])
+    transferencia(c.rosa, (c["F-501"], "3000.00"), fecha=datetime.date(2026, 12, 9))
+    ruta = pestana_del_pedido(c["PE-11"], [("marcada", f.pk) for f in (f502, f202)])
+    pagina = abrir(navegador, c.tomas, ruta, CELULAR, 600)
+    barra = pagina.locator("[data-barra]")
+    expect(barra.locator("[data-deja-de-contar]")).to_have_count(2)
+    desligar = pagina.get_by_text("Desligar", exact=True)
+    assert not en_la_ventana(desligar).asoma  # control: hay que recorrer la página para verlo
+
+    pagina.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    pagina.wait_for_function("() => scrollY > 0")
+
+    assert en_la_ventana(desligar).asoma
+    assert en_la_ventana(desligar).abajo <= en_la_ventana(barra).arriba
 
 
 def test_en_la_ventana_baja_la_barra_sigue_fija_al_pie_al_recorrer_las_facturas(navegador):
