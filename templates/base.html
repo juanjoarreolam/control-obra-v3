@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'js/tablas.js' %}" defer></script>
   <script src="{% static 'js/recargar-al-elegir.js' %}" defer></script>
+  <script src="{% static 'js/rueda-y-flechas.js' %}" defer></script>
 </head>
 <body class="app{% if not user.is_authenticated %} app--sin-sesion{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   {% navegacion %}
