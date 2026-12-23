@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load cantidades static %}
+{% load cantidades de_la_pantalla static %}
 
 {% block titulo %}Cotización de {{ cotizacion.proveedor }} · Control de Obra{% endblock %}
 
@@ -41,7 +41,7 @@
                 <tr>
                   <td><a class="folio" href="{{ p.url }}">{{ p.nombre }}</a></td>
                   <td class="numero" data-etiqueta="Precio">
-                    {% if p.precio is not None %}<span class="cantidad">${{ p.precio|floatformat:"2g" }} / {{ p.unidad }}</span>{% else %}<span class="tenue">por {{ p.unidad }}</span>{% endif %}
+                    {% if p.precio is not None %}<span class="cantidad" data-precio-cotizado>{{ p.precio|precio }} / {{ p.unidad }}</span>{% else %}<span class="tenue">por {{ p.unidad }}</span>{% endif %}
                     {% if p.costo_de_opus is not None %}<span class="cotizacion__opus tenue">Opus ${{ p.costo_de_opus|floatformat:"2g" }} / {{ p.unidad }} (referencia)</span>{% endif %}
                   </td>
                 </tr>

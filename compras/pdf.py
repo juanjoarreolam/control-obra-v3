@@ -86,14 +86,13 @@ from almacen.cifras import cifra
 from compras import imagenes
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
 from compras.models import (
-    CENTAVO,
     EstadoDePedido,
     Pedido,
     RenglonDePedido,
     UsoDelCfdi,
 )
 from cuentas.fechas import fecha
-from cuentas.pesos import pesos
+from cuentas.pesos import pesos, precio
 from presupuesto import vigente
 
 # Lo que queda entre márgenes, menos los 6 puntos de relleno que el marco de la hoja deja a cada
@@ -552,7 +551,7 @@ def _tabla(insumos: list[InsumoDelPedido]) -> Table:
                 ],
                 Paragraph(cifra(insumo.cantidad), _DERECHA),
                 Paragraph(_texto(insumo.unidad), _NORMAL),
-                Paragraph(_precio(insumo.precio), _DERECHA),
+                Paragraph(precio(insumo.precio), _DERECHA),
                 Paragraph(f"{insumo.tasa_de_iva} %", _DERECHA),
                 Paragraph(pesos(_importe_del_insumo(insumo)), _DERECHA),
             ]
@@ -679,13 +678,6 @@ def _origen(insumo: InsumoDelPedido) -> str:
 
 def _nombre(usuario) -> str:
     return usuario.get_full_name() or usuario.get_username()
-
-
-def _precio(valor: Decimal) -> str:
-    """Con 2 decimales, o hasta 4 si los tiene."""
-    if valor == valor.quantize(CENTAVO):
-        return pesos(valor)
-    return f"${valor.normalize():,f}"
 
 
 def _texto(valor: str) -> str:
