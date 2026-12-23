@@ -157,7 +157,12 @@ def test_con_la_obra_cumbres_el_total_general_es_el_de_cumbres(client, c):
 def test_el_filtro_de_empresa_ofrece_robledo_cima_y_sin_empresa(client, c):
     html = _pantalla(client, c.contabilidad)
 
-    assert _opciones(html) == ["Todas", "Constructora Robledo", "Inmobiliaria CIMA", "Sin empresa"]
+    assert _opciones(html) == [
+        "Todas",
+        "Constructora Robledo",
+        "Inmobiliaria Zafiro",
+        "Sin empresa",
+    ]
 
 
 def test_lo_por_pagar_acepta_sin_empresa_y_no_trae_pedidos(client, c):

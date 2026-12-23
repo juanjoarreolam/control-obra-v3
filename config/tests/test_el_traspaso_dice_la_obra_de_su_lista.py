@@ -232,7 +232,7 @@ def test_la_miga_de_recibir_al_traspaso_dice_el_destino(client, caso):
 def test_recibir_un_traspaso_ya_recibido_vuelve_al_traspaso_en_el_destino(client, caso):
     traspaso = caso.enviar()
     (renglon,) = traspaso.renglones.all()
-    traspasos.recibir(caso.dos, traspaso, {renglon: D("0.5")})
+    traspasos.recibir(caso.dos, traspaso, {renglon: D("0.5")}, nota="Llegó la mitad")
     client.force_login(caso.dos)
     _sesion_en(client, caso.arboleda)
 

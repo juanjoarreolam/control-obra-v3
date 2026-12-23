@@ -34,7 +34,7 @@ def _con_anticipo_por_pagar():
     presupuesto = prototipo_de_cuatro_niveles(obra, control, edificios=1)
     pb = next(p for p in vigente.posiciones(presupuesto) if p.nombre == "Muro PB")
     elegido = con_alcance(contrato(obra, control, iva=D("0")), pb, D("5000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("1000"), AYER))
+    contratos.editar(elegido.creado_por, elegido, contratos.Anticipo(D("1000"), AYER))
     return contabilidad, autorizado(elegido, control, direccion)
 
 

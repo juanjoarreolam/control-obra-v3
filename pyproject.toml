@@ -14,13 +14,16 @@ dependencies = [
     "pypdf>=6.21.4",
     "python-dotenv>=1.2",
     "reportlab>=4.4",
+    # Verifica el sello de cada comprobante al subirlo (`cfdi.sello`, ADR 0037); el script de
+    # descarga también la usa.
+    "satcfdi>=26.10.1",
     "whitenoise>=6.12.0",
 ]
 
 [tool.uv]
 package = false
-# `importador` (cliente de SQL Server) y `sat` (descarga masiva del SAT, Administrador de
-# credenciales y la subida a la app) solo hacen falta en el equipo del administrador; el
+# `importador` (cliente de SQL Server) y `sat` (el Administrador de credenciales y la subida a la
+# app del script de descarga del SAT; `satcfdi` ya va en las de todos) solo hacen falta en el equipo del administrador; el
 # despliegue los omite con `uv sync --no-group importador --no-group sat`.
 default-groups = ["dev", "importador", "sat"]
 
@@ -39,7 +42,6 @@ importador = [
 sat = [
     "keyring>=25.7.0",
     "requests>=2.34.2",
-    "satcfdi>=26.10.1",
 ]
 
 [tool.pytest.ini_options]
@@ -53,6 +55,8 @@ markers = [
     "navegador: en Chromium (Playwright) sobre el servidor de pruebas; la lleva sola toda prueba que usa el fixture `navegador` (conftest.py). Solas: -m navegador; sin ellas: -m 'not navegador'.",
 ]
 python_files = ["test_*.py"]
+# `satcfdi` lee el RFC del certificado con una función de pyOpenSSL que avisa que se retirará.
+filterwarnings = ["ignore:X509.get_subject is deprecated:DeprecationWarning"]
 testpaths = ["tests", "config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "pagos", "reportes", "sat"]
 
 [tool.ruff]

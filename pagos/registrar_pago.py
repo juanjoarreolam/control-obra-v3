@@ -14,19 +14,34 @@ emitidos o cerrados: `compras.pagos.admite_pagos`) en las obras donde `usuario` 
 ADR 0029): cada factura ligada que cuenta con saldo, y lo por facturar, si queda algo. Las facturas
 van por su pedido (por folio) y, dentro, en el orden en que se les aplica lo pagado; después, los
 pedidos con algo por facturar, por folio. Lo que no se paga no sale: una factura por ligar, «no
-es de pedido», cancelada, sustituida o en otra moneda (no cuenta), un pedido cancelado o por
-autorizar, y un documento sin saldo.
+es de pedido», cancelada, sustituida, que el SAT no encuentra o en otra moneda (no cuenta), un
+pedido cancelado o por autorizar, y un documento sin saldo.
 
 **La dirección** nombra a los documentos marcados por su clave (`?documento=factura-<pk>`,
 `?documento=por-facturar-<pk del pedido>`, una vez por documento): así se llega con ellos desde
 otras pantallas. Una clave que no nombra un documento de la lista se ignora.
 
-**Los montos** (el saldo y el monto que se propone) son solo de quien ve costos en la obra del
-documento: a quien no, su saldo es None y no se le propone nada. A cada marcado se le propone su
-saldo (`compras.pagos.monto_propuesto`); a los demás, nada.
+**Los montos** (el saldo, lo que espera, el tope del pedido y el monto que se propone) son solo de
+quien ve costos en la obra del documento: a quien no, son None y no se le propone nada. A cada
+marcado se le propone lo que se puede pagar ya de él (`compras.pagos.monto_propuesto`), sin que los
+marcados de un pedido pasen entre todos de lo que se puede pagar ya de ese pedido; a los demás,
+nada.
+
+**Lo que espera autorización** (lo facturado de más, `compras.facturado_de_mas`) no se paga: un
+pago cumple el tope de cada documento y el de su pedido (ADR 0029). La lista los dice sin quitar
+nada de lo que se debe:
+
+- el documento del que hoy no se puede pagar nada (`se_paga` falso) sale con su saldo, sin casilla
+  ni monto, porque espera él (`espera_autorizacion`) o porque lo detiene su pedido
+  (`lo_detiene_su_pedido`: lo de más está en otra de sus facturas). Aunque la dirección lo nombre,
+  no llega marcado;
+- el que se puede pagar en parte propone esa parte y dice por qué no todo.
+
+El folio de su pedido liga a donde se autoriza (el pedido), a quien abre los pedidos de la obra. A
+quien no ve costos se le dice lo mismo, sin cifras.
 
 Un número fijo de consultas, sean cuantos sean los pedidos: los pedidos, su lectura
-(`por_pagar.de_varios`) y las obras donde el usuario ve costos.
+(`por_pagar.de_varios`) y las obras donde el usuario ve costos y donde abre los pedidos.
 """
 
 import datetime
@@ -43,9 +58,11 @@ from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
 from compras.pagos import monto_propuesto
 from cuentas.enviados import entero
+from cuentas.pesos import CENTAVO
 from obras.models import Obra
 from pagos import acceso, fechas
 
+CERO = Decimal(0)
 FACTURA = "factura"
 POR_FACTURAR = "por-facturar"
 
@@ -104,6 +121,20 @@ class Documento:
     factura: Comprobante | None  # None: lo por facturar
     saldo: Decimal | None  # con IVA; None a quien no ve costos en la obra
     marcado: bool
+    # Lo que se le propone al marcarlo: lo que se puede pagar ya de él, él solo; y el monto con que
+    # llega, si llega marcado. Los dos, None a quien no ve costos.
+    por_proponer: Decimal | None
+    propuesto: Decimal | None
+    se_paga: bool  # ¿se puede pagar hoy algo de él?
+    espera_autorizacion: bool  # ¿parte o todo él?
+    espera: Decimal | None  # cuánto; None si nada espera y a quien no ve costos
+    # Lo detiene o lo limita lo facturado de más de otra factura de su pedido.
+    lo_detiene_su_pedido: bool
+    # Lo que se le puede pagar hoy a su pedido entre todos sus documentos, si algo espera; None si
+    # nada espera (su pedido no quita nada) y a quien no ve costos.
+    pagable_del_pedido: Decimal | None
+    # La página de su pedido, donde se autoriza, si algo lo detiene y el usuario la abre.
+    se_autoriza_en: str | None
 
     @property
     def clave(self) -> str:
@@ -112,16 +143,6 @@ class Documento:
     @property
     def obra(self) -> Obra:
         return self.pedido.obra
-
-    @property
-    def por_proponer(self) -> Decimal | None:
-        """Lo que se le propone al marcarlo: su saldo, a centavos; nada a quien no ve costos."""
-        return None if self.saldo is None else monto_propuesto(self.saldo, ve_costos=True)
-
-    @property
-    def propuesto(self) -> Decimal | None:
-        """El monto con que llega: lo que se le propone, si llega marcado."""
-        return self.por_proponer if self.marcado else None
 
     @property
     def folio(self) -> str:
@@ -155,6 +176,11 @@ class LoQueSeDebe:
         """¿Ve quien la abrió el saldo de alguno?"""
         return any(d.saldo is not None for d in self.documentos)
 
+    @property
+    def se_paga_algo(self) -> bool:
+        """¿Hay algún documento que se pueda pagar hoy?"""
+        return any(d.se_paga for d in self.documentos)
+
 
 def de(
     usuario, empresa: Empresa, proveedor: Proveedor, marcados: Iterable[str] = ()
@@ -173,19 +199,52 @@ def de(
     )
     lecturas = por_pagar.de_varios(pedidos)
     ve_costos = set(de_compras.VEN_COSTOS.obras(usuario).values_list("pk", flat=True))
+    abre_pedidos = set(de_compras.PEDIDOS.obras_donde_abre(usuario).values_list("pk", flat=True))
     facturas, por_facturar = [], []
     for pedido in pedidos:
-        ve = pedido.obra_id in ve_costos
-        for d in lecturas[pedido.pk].documentos:
-            if d.saldo <= 0:
-                continue
-            if d.factura is not None:
-                d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-            documento = Documento(
+        for documento in _del_pedido(
+            lecturas[pedido.pk],
+            marcados,
+            ve_costos=pedido.obra_id in ve_costos,
+            abre_el_pedido=pedido.obra_id in abre_pedidos,
+        ):
+            (facturas if documento.factura is not None else por_facturar).append(documento)
+    return LoQueSeDebe(empresa, proveedor, facturas, por_facturar)
+
+
+def _del_pedido(
+    lectura: por_pagar.PorPagar, marcados: set[str], *, ve_costos: bool, abre_el_pedido: bool
+) -> list[Documento]:
+    """Los documentos con saldo de un pedido, de su lectura de lo por pagar, con los de
+    `marcados` (claves) marcados si se les puede proponer algo entre todos."""
+    pedido = lectura.pedido
+    con_saldo = [d for d in lectura.documentos if d.saldo > 0]
+    elegidos = [d for d in con_saldo if clave(d.factura or pedido) in marcados]
+    propuestas = dict(lectura.propuestas(elegidos))
+    documentos = []
+    for d in con_saldo:
+        if d.factura is not None:
+            d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
+        pagable, propuesta = lectura.pagable_de(d), propuestas.get(d, CERO)
+        lo_detiene_su_pedido = lectura.lo_detiene_el_pedido(d)
+        documentos.append(
+            Documento(
                 pedido,
                 d.factura,
-                d.saldo if ve else None,
-                clave(d.factura or pedido) in marcados,
+                saldo=d.saldo if ve_costos else None,
+                marcado=propuesta > 0,
+                por_proponer=monto_propuesto(pagable, ve_costos=ve_costos),
+                propuesto=monto_propuesto(propuesta, ve_costos=ve_costos),
+                se_paga=pagable > 0,
+                espera_autorizacion=d.espera > 0,
+                espera=d.espera if ve_costos and d.espera else None,
+                lo_detiene_su_pedido=lo_detiene_su_pedido,
+                pagable_del_pedido=max(lectura.pagable, CERO).quantize(CENTAVO)
+                if ve_costos and lectura.en_espera
+                else None,
+                se_autoriza_en=reverse("compras:pedido", args=[pedido.pk])
+                if abre_el_pedido and (d.espera or lo_detiene_su_pedido)
+                else None,
             )
-            (facturas if d.factura is not None else por_facturar).append(documento)
-    return LoQueSeDebe(empresa, proveedor, facturas, por_facturar)
+        )
+    return documentos

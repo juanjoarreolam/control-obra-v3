@@ -4,7 +4,7 @@ from django import forms
 
 from almacen import unidades
 from almacen.models import UnidadDeCompra
-from almacen.traspasos import PorEnviar
+from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, llego_menos
 from almacen.unidades import arranca_en
 from cuentas import doble_envio
 
@@ -206,11 +206,17 @@ class FormularioDeEnvio(doble_envio.ConToken):
 
 class FormularioDeRecepcionDeTraspaso(forms.Form):
     """Cuánto llegó de cada renglón (`recibida-<pk>`, en la unidad en que se envió; propone lo
-    enviado) y una nota si algo llegó distinto."""
+    enviado) y por qué llegó menos, obligatorio si de alguno llegó menos de lo enviado. La regla
+    es la de `traspasos.recibir` (`traspasos.llego_menos`), que se pregunta solo por las
+    cantidades válidas (la que no lo es ya lleva su error); aquí solo pone el error en la nota."""
 
     nota = forms.CharField(
         required=False,
-        label="¿Llegó algo distinto? (opcional)",
+        label="¿Por qué llegó menos?",
+        help_text=(
+            "Obligatorio si algo llegó incompleto; lo verán las dos obras y quien autoriza ajustes "
+            "en la que envió."
+        ),
         widget=forms.Textarea(attrs={"rows": 2}),
     )
 
@@ -233,6 +239,17 @@ class FormularioDeRecepcionDeTraspaso(forms.Form):
 
     def recibidas(self) -> dict:
         return {r: self.cleaned_data[f"recibida-{r.pk}"] for r in self._renglones}
+
+    def clean(self):
+        datos = super().clean()
+        incompleto = any(
+            llego_menos(r, datos[f"recibida-{r.pk}"])
+            for r in self._renglones
+            if f"recibida-{r.pk}" in datos
+        )
+        if incompleto and not (datos.get("nota") or "").strip():
+            self.add_error("nota", POR_QUE_LLEGO_MENOS)
+        return datos
 
 
 def _campo_de_lo_que_sale(**opciones) -> forms.DecimalField:

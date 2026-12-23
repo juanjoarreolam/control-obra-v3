@@ -33,7 +33,7 @@ from compras.models import (
     RenglonDeRecepcion,
     TipoDeComprobante,
 )
-from compras.tests.ligar_al_pedido import Escenario, _validado, dia
+from compras.tests.ligar_al_pedido import Escenario, dia, validado
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 
@@ -121,7 +121,7 @@ def encinal() -> Encinal:
     admin = crear_administrador("admin-de-encinal")
     constructora = empresas.dar_de_alta(admin, "Constructora Encinal", clave="PE", rfc=ENCINAL)
     torre = crear_obra("Torre Arce")
-    bajio = _validado(admin, "Materiales del Bajío", BAJIO)
+    bajio = validado(admin, "Materiales del Bajío", BAJIO)
     e = Escenario(admin, constructora, None, torre, None, None, bajio, None)
     c = Encinal(e, tomas=None, ines=None)
 

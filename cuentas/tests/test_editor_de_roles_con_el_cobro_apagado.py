@@ -1,8 +1,7 @@
 """Con el interruptor «Cobro al cliente» apagado (#487), el editor de roles no ofrece los permisos
-que no abren nada: los del cobro al cliente y el del programa de entregas (#488), y «Ver precio de
-venta» (#720). Los roles los conservan guardados: guardar desde el editor, apagado, no se los
-quita, y al encender vuelven marcados. Encendido, el editor queda como siempre
-(`test_editor_de_roles.py`).
+que no abren nada: los del cobro al cliente y el del programa de entregas (#488). Los roles los
+conservan guardados: guardar desde el editor, apagado, no se los quita, y al encender vuelven
+marcados. Encendido, el editor queda como siempre (`test_editor_de_roles.py`).
 
 Los datos: un rol con los tres, más tres permisos de otros grupos («ver el programa», «ver pagos»
 y «ver costos»), y otro con solo dos de los tres: guardar no le pone el que no tenía.
@@ -140,25 +139,18 @@ def test_apagado_un_rol_nuevo_no_trae_los_del_cobro(como_admin, settings):
     assert not Rol.objects.filter(nombre="A mano").exists()
 
 
-# «Ver precio de venta» (#720): con el cobro apagado ninguna pantalla la pregunta (#490). El editor
-# no la ofrece y la nota de «Obra y montos» deja de nombrarla; los roles la conservan
-# (`test_roles_e_historial_con_el_cobro_apagado.py`). Cuántos permisos ofrece el editor lo dicen,
-# apagado, `test_apagado_el_editor_no_ofrece_los_permisos_del_cobro_ni_su_grupo` y
+# «Ver precio de venta» salió del catálogo (ADR 0002): «Obra y montos» ofrece lo mismo con el cobro
+# encendido y apagado. Cuántos permisos ofrece el editor lo dicen, apagado,
+# `test_apagado_el_editor_no_ofrece_los_permisos_del_cobro_ni_su_grupo` y
 # `test_apagado_un_rol_nuevo_no_trae_los_del_cobro` y, encendido, `test_editor_de_roles.py`.
 
 PRECIO = "precio_de_venta.ver"
 
-NOTA_APAGADO = (
+NOTA_DE_OBRA_Y_MONTOS = (
     "«Ver el reporte de costo de la obra» exige además «Ver costos e importes», y con él abre "
     "también el reporte de ahorro de compra. «Ver costos e importes» no abre nada solo: muestra "
     "los montos de lo que abren los demás permisos. «Fijar el % de indirectos» se fija en la casa "
     "de la obra: no abre ninguna liga del menú."
-)
-NOTA_ENCENDIDO = (
-    "«Ver el reporte de costo de la obra» exige además «Ver costos e importes», y con él abre "
-    "también el reporte de ahorro de compra. «Ver costos e importes» y «Ver precio de venta» no "
-    "abren nada solos: muestran los montos de lo que abren los demás permisos. «Fijar el % de "
-    "indirectos» se fija en la casa de la obra: no abre ninguna liga del menú."
 )
 
 
@@ -170,55 +162,28 @@ def _nota(grupo: str) -> str:
     return texto(elemento(grupo, "[data-nota-de-grupo]"))
 
 
-def test_apagado_obra_y_montos_ofrece_cuatro_sin_el_precio_de_venta(como_admin, settings):
-    settings.COBRO_AL_CLIENTE = False
+@pytest.mark.parametrize("con_cobro", [False, True])
+def test_obra_y_montos_ofrece_los_mismos_cuatro_y_la_misma_nota(como_admin, settings, con_cobro):
+    settings.COBRO_AL_CLIENTE = con_cobro
     pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+    grupo = _obra_y_montos(pantalla)
 
-    assert _valores(_obra_y_montos(pantalla)) == [
-        "costos.ver",
-        "reportes.ver",
-        "ficha.editar",
-        "indirectos.fijar",
-    ]
+    assert _valores(grupo) == ["costos.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"]
+    assert _nota(grupo) == NOTA_DE_OBRA_Y_MONTOS
     assert f'value="{PRECIO}"' not in pantalla
+    assert "precio de venta" not in pantalla.lower()
 
 
-def test_apagado_la_nota_de_obra_y_montos_no_nombra_el_precio_de_venta(como_admin, settings):
-    settings.COBRO_AL_CLIENTE = False
-    grupo = _obra_y_montos(como_admin.get(reverse("cuentas:rol_nuevo")).text)
-
-    assert _nota(grupo) == NOTA_APAGADO
-    assert "precio de venta" not in grupo.lower()
-
-
-def test_encendido_obra_y_montos_trae_los_cinco_y_la_nota_de_siempre(como_admin, settings):
-    settings.COBRO_AL_CLIENTE = True
-    grupo = _obra_y_montos(como_admin.get(reverse("cuentas:rol_nuevo")).text)
-
-    assert _valores(grupo) == [
-        "costos.ver",
-        PRECIO,
-        "reportes.ver",
-        "ficha.editar",
-        "indirectos.fijar",
-    ]
-    assert _nota(grupo) == NOTA_ENCENDIDO
-
-
-def test_apagado_un_rol_nuevo_con_todo_lo_ofrecido_no_trae_el_precio_de_venta(como_admin, settings):
-    settings.COBRO_AL_CLIENTE = False
+@pytest.mark.parametrize("con_cobro", [False, True])
+def test_el_precio_de_venta_mandado_a_mano_no_crea_el_rol(como_admin, settings, con_cobro):
+    settings.COBRO_AL_CLIENTE = con_cobro
     url = reverse("cuentas:rol_nuevo")
 
-    respuesta = como_admin.post(
-        url, {"nombre": "Con todo", "permisos": _ofrecidos(como_admin.get(url).text)}
-    )
-
-    assert respuesta.status_code == 302
-    nuevo = Rol.objects.get(nombre="Con todo")
-    assert PRECIO not in nuevo.permisos
-    # El control: trae «Ver costos e importes», del mismo grupo.
-    assert "costos.ver" in nuevo.permisos
-
     a_mano = como_admin.post(url, {"nombre": "A mano", "permisos": ["costos.ver", PRECIO]})
+
     assert a_mano.status_code == 200
     assert not Rol.objects.filter(nombre="A mano").exists()
+    # Control: sin ese valor, sí se crea.
+    sin_el = como_admin.post(url, {"nombre": "A mano", "permisos": ["costos.ver"]})
+    assert sin_el.status_code == 302
+    assert Rol.objects.get(nombre="A mano").permisos == ["costos.ver"]

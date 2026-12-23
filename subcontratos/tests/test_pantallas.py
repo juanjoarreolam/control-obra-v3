@@ -241,11 +241,11 @@ def test_el_anticipo_de_un_contrato_que_otro_envio_a_autorizar_responde_el_recha
     primero.force_login(control)
     segundo.force_login(otro_control)
     arranque = contratos.Anticipo(D("30000"), datetime.date(2026, 10, 15))
-    contratos.editar(de_block, arranque)
+    contratos.editar(de_block.creado_por, de_block, arranque)
     (anticipo,) = de_block.anticipos.all()
     # Control: un borrador de los mismos dos usuarios agrega y quita directo.
     borrador = con_alcance(contrato(obra, control, HERRERIA), muros["Muro N1"], PRECIO, 1)
-    contratos.editar(borrador, arranque)
+    contratos.editar(borrador.creado_por, borrador, arranque)
     (del_borrador,) = borrador.anticipos.all()
 
     assert primero.get(_url("contrato", de_block.pk)).status_code == 200
@@ -365,7 +365,7 @@ def test_sin_ver_no_entra_al_editor_del_renglon_ni_autoriza(client, obra, muros,
 def test_sin_ver_costos_no_ve_montos_ni_el_comparativo_con_opus(
     client, obra, control, direccion, solo_ve, de_block
 ):
-    contratos.editar(de_block, contratos.Anticipo(D("98765.43"), "2026-10-15"))
+    contratos.editar(de_block.creado_por, de_block, contratos.Anticipo(D("98765.43"), "2026-10-15"))
     opus = contratos.importes_de_opus(de_block, sin_porcentaje=False)
     (de_opus,) = opus.values()
 
@@ -478,13 +478,15 @@ def test_quien_envio_el_contrato_que_capturo_otro_no_lo_autoriza_ni_lo_rechaza(
     client, obra, residente, direccion, gerente, muros
 ):
     c1 = capturado(obra, residente, muros["Muro PB"])
-    contratos.editar(c1, contratos.Precio(muros["Muro PB"].clave, D("1200")))
+    contratos.editar(c1.creado_por, c1, contratos.Precio(muros["Muro PB"].clave, D("1200")))
     contratos.enviar(gerente, c1)
     client.force_login(gerente)
 
     detalle = client.get(_url("contrato", c1.pk)).text
-    assert texto(elemento(detalle, "[data-por-autorizar]")) == (
-        "Por autorizar: no se edita mientras dirección lo revisa."
+    # Tiene el permiso y lo envió: la pantalla le dice por qué no lo autoriza.
+    assert texto(elemento(detalle, "[data-es-su-autor]")) == (
+        "No puedes autorizarlo: lo creaste, lo llenaste o lo enviaste tú. Lo autoriza dirección u "
+        "otra persona con ese permiso."
     )
     assert "Autorizar contrato" not in detalle
     assert client.post(_url("autorizar", c1.pk)).status_code == 403

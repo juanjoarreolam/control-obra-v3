@@ -1,11 +1,14 @@
 """Proveedores: empresas que venden material. No entran a la app; compras los da de alta.
 
     dar_de_alta(quien, nombre, correo="", rfc="") -> Proveedor
-    cambiar(quien, proveedor, nombre, correo="", rfc="", confirmado=False) -> int | None
+    cambiar(quien, proveedor, nombre, correo="", rfc="", confirmado=False,
+            puede_cambiar_el_rfc=False) -> int | None
                                                # en el historial de cambios, con lo que decía
                                                # antes; si cambia o quita el
                                                # RFC de un validado, cuántos comprobantes salieron
-                                               # de la app (`PideConfirmar` sin `confirmado`)
+                                               # de la app (`PideConfirmar` sin `confirmado`);
+                                               # sin `puede_cambiar_el_rfc`, el de un validado no
+                                               # se cambia (`SOLO_EL_ADMINISTRADOR`)
     todos() -> QuerySet[Proveedor]             # por nombre
     buscar(nombre) -> Proveedor | None         # sin distinguir mayúsculas ni espacios de más
     obtener_o_dar_de_alta(quien, nombre)       # para las compras previas (#43)
@@ -49,14 +52,21 @@ se canceló estando por autorizar, que nunca le llegaron al proveedor. Los RFC s
 (`compras.rfc.limpio`) y la respuesta es la de ese momento: validar a un proveedor o emitirle su
 primer pedido la cambia al instante.
 
+Mientras el proveedor no esté validado, su RFC lo captura, lo cambia y lo quita quien lo edita. El
+de uno validado solo lo cambia o lo quita el administrador (la facultad «Subir facturas»), porque
+cambiarlo saca de la app sus comprobantes de todas las empresas (ADR 0033, enmienda del
+2026-12-21). Este module no revisa permisos: la vista le dice a `cambiar` si quien cambia puede
+(`puede_cambiar_el_rfc`), y sin decirlo no puede.
+
 Un proveedor está validado si tiene fecha de validación (`validado_en`); `validado_por` queda
 vacío en los que validó la migración del despliegue. Validar pide RFC (sin él no hay con qué
 reconocer sus comprobantes) y no revisa permisos: quién puede hacerlo lo decide la vista.
 
 Sin validación, lo del proveedor sale de la app: quitársela borra sus comprobantes (los de su RFC,
 de todas las empresas) de la base, con sus conceptos, relacionados y documentos pagados, y sus XML
-del bucket al confirmarse la transacción (`_sacar_de_la_app`, lo único que borra comprobantes
-fuera de la purga del despliegue). Si el bucket falla, queda el aviso en la bitácora y las filas no
+del bucket al confirmarse la transacción (`_sacar_de_la_app`; fuera de la purga del despliegue,
+también borra comprobantes el administrador al sacar uno que no debió entrar:
+`compras.sacar_comprobantes`). Si el bucket falla, queda el aviso en la bitácora y las filas no
 vuelven: un XML sin fila no lo lee nadie. Mientras tenga facturas ligadas no se le quita, para no
 mover el cuadre, lo por pagar ni los pagos de sus pedidos; y mientras algún pago nombre una de sus
 facturas, ligada o no, tampoco: el pago no se borra ni se queda sin la factura que nombra
@@ -110,6 +120,10 @@ def dar_de_alta(quien, nombre: str, *, correo: str = "", rfc: str = "") -> Prove
     )
 
 
+# El RFC de un proveedor validado: cambiarlo saca de la app sus comprobantes de todas las empresas.
+SOLO_EL_ADMINISTRADOR = "Solo el administrador cambia el RFC de un proveedor validado. Pídeselo."
+
+
 class PideConfirmar(Exception):
     """Cambiar o quitar el RFC de un proveedor validado le quita la validación y saca de la app
     sus comprobantes: no se guarda hasta que quien lo cambia lo confirma. `saldrian`: cuántos
@@ -129,6 +143,7 @@ def cambiar(
     correo: str = "",
     rfc: str = "",
     confirmado: bool = False,
+    puede_cambiar_el_rfc: bool = False,
 ) -> int | None:
     """Guarda el nombre, el correo y el RFC de `proveedor`, con su renglón en el historial: qué
     cambió y qué decía antes, leído del proveedor ya tomado; sin cambios no deja renglón. Si
@@ -137,16 +152,23 @@ def cambiar(
     `confirmado`, `PideConfirmar` sin cambiar nada. Devuelve cuántos salieron si perdió la
     validación; None si no. `ProveedorRechazado` si el RFC cambia o se quita y tiene facturas con
     pagos que las nombran o ligadas a sus pedidos (sacarlas movería su cuadre, lo por pagar y sus
-    pagos), antes que `PideConfirmar`.
+    pagos), antes que `PideConfirmar`. Si está validado, el RFC solo lo cambia o lo quita quien
+    `puede_cambiar_el_rfc` (el administrador; lo dice la vista): sin él,
+    `ProveedorRechazado(SOLO_EL_ADMINISTRADOR)` antes que todo lo demás, también de las ligadas y
+    de las que tienen pagos, sin cambiar nada; el nombre y el correo sí se guardan si el RFC no
+    cambia.
 
     Toma el proveedor (ADR 0010) y lo lee como está; si el RFC cambia, toma luego sus facturas y
     con ellas tomadas cuenta las ligadas: una que se liga a la vez ya se lee ligada, y una subida
-    que espera al proveedor ya no encuentra su RFC anterior."""
+    que espera al proveedor ya no encuentra su RFC anterior. Si se valida a la vez, espera a que
+    termine y ya lo lee validado."""
     nombre = _validar(nombre, salvo=proveedor)
     rfc = _validar_rfc(rfc, salvo=proveedor)
     tomado = _bloquear(proveedor)
     antes = _datos(tomado)
     anterior = tomado.rfc
+    if tomado.validado and rfc != anterior and not puede_cambiar_el_rfc:
+        raise ProveedorRechazado(SOLO_EL_ADMINISTRADOR, campo="rfc")
     salieron = None
     if anterior and rfc != anterior:  # sin RFC no tenía comprobantes
         _rechazar_el_cambio_de_rfc(tomado, _bloquear_sus_facturas(tomado))

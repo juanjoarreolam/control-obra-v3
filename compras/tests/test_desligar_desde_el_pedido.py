@@ -34,7 +34,7 @@ from compras.models import (
     TipoDeComprobante,
     Transferencia,
 )
-from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado
+from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, validado
 from compras.tests.ligar_en_facturas import href_en, pestana_del_pedido
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
@@ -133,7 +133,7 @@ def caso() -> Caso:
     admin = crear_administrador("admin-del-138")
     cumbre = empresas.dar_de_alta(admin, "Edificadora Cumbre", clave="PE", rfc=CUMBRE)
     olmos, sur = crear_obra("Los Olmos"), crear_obra("Sur")
-    vertice = _validado(admin, "Tubos y Conexiones Vértice", VERTICE)
+    vertice = validado(admin, "Tubos y Conexiones Vértice", VERTICE)
     e = Escenario(admin, cumbre, None, olmos, sur, None, vertice, None)
     c = Caso(
         e,
@@ -321,7 +321,8 @@ def test_una_ligada_sustituida_trae_su_desligar_y_no_mueve_lo_pagado(client, c):
         datetime.date(2026, 11, 29),
         empresa=c.e.promotora,
         emisor=VERTICE,
-        situacion=SituacionDeLaFactura.NO_ES_DE_PEDIDO,
+        situacion=LIGADA,  # una sustituta por ligar no le quita lo que cuenta (ADR 0035)
+        pedido=c.pedidos["PE-415"],
         sustituye=("CV-1098",),
     )
     html = _pantalla(client, c.marta, c["PE-412"])

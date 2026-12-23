@@ -75,7 +75,7 @@ urlpatterns = [
     path("conteos/<int:pk>/descartar/", views_ajustes.descartar_conteo, name="descartar_conteo"),
     path("conteos/<int:pk>/autorizar/", views_ajustes.autorizar_conteo, name="autorizar_conteo"),
     path("conteos/<int:pk>/rechazar/", views_ajustes.rechazar_conteo, name="rechazar_conteo"),
-    # Inventario inicial (un conteo físico que se cierra sin autorización).
+    # Inventario inicial (un conteo físico que fija las existencias de la obra al autorizarse).
     path(
         "obra/<int:obra_pk>/inventario-inicial/",
         views_ajustes.inventario_inicial,

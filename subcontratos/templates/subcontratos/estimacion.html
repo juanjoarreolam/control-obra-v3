@@ -59,6 +59,8 @@
         </details>
       </div>
     </section>
+  {% elif es_su_autor %}
+    <p class="espera sin-imprimir" data-es-su-autor><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>No puedes autorizarla: la llenaste o la enviaste tú. La autoriza dirección u otra persona con ese permiso.</span></span></p>
   {% endif %}
 
   <div class="hoja hoja--estimacion">

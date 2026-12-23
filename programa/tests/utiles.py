@@ -143,7 +143,7 @@ def de_un_contratista(g, nombre: str, *partidas, precio=Decimal("1000")):
         for posicion in vigente.posiciones(g.presupuesto)
         if (cargos := [p for p in posicion.partidas if p.pk in pks])
     ]
-    contratos.editar(elegido, *entran)
+    contratos.editar(elegido.creado_por, elegido, *entran)
     return de_subcontratos.autorizado(elegido, g.residente, g.direccion)
 
 

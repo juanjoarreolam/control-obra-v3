@@ -34,7 +34,9 @@ def _pagos_del_contrato(request):
         for p in vigente.posiciones(prototipo_de_cuatro_niveles(obra, control, edificios=1))
     }
     elegido = con_alcance(contrato(obra, control), muros["Muro PB"], D("40000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5))
+    )
     autorizado(elegido, control, direccion)
     client.force_login(usuarios["contabilidad"])
     return client.get(reverse("subcontratos:pagos", args=[elegido.pk]))

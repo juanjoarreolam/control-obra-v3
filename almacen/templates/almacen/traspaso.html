@@ -63,7 +63,7 @@
       {% if traspaso.nota or traspaso.nota_de_recepcion and not traspaso.en_transito %}
         <dl class="propiedades propiedades--texto">
           {% if traspaso.nota %}<dt>Nota</dt><dd>{{ traspaso.nota|linebreaksbr }}</dd>{% endif %}
-          {% if traspaso.nota_de_recepcion and not traspaso.en_transito %}<dt>Llegó distinto</dt><dd>{{ traspaso.nota_de_recepcion|linebreaksbr }}</dd>{% endif %}
+          {% if traspaso.nota_de_recepcion and not traspaso.en_transito %}<dt data-nota-de-recepcion>{% if con_faltante %}Por qué llegó menos{% else %}Llegó distinto{% endif %}</dt><dd data-nota-de-recepcion>{{ traspaso.nota_de_recepcion|linebreaksbr }}</dd>{% endif %}
         </dl>
       {% endif %}
       <section class="lado__bloque" aria-label="Firmas">

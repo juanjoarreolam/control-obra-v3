@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% comment %}Los pagos de un pedido, de consulta (spec #172, ticket #178): lo pagado del pedido, sus pagos sin factura y los renglones que nombran a sus facturas, cada uno con su factura (el de antes, sin factura y con el folio que se le capturó). Ya no registra: a quien registra pagos en la obra, el enlace a «Registrar pago» con los documentos del pedido con saldo marcados (`para_registrar`).{% endcomment %}
+{% comment %}Los pagos de un pedido, de consulta (spec #172, ticket #178): lo pagado del pedido, sus pagos sin factura y los renglones que nombran a sus facturas, cada uno con su factura (el de antes, sin factura y con el folio que se le capturó). Ya no registra: a quien registra pagos en la obra, el enlace a «Registrar pago» con los documentos del pedido que se pueden pagar ya marcados (`para_registrar`). Con facturado de más en espera de autorización (`compras.facturado_de_mas`), el aviso, sin cifras, también a quien no ve costos.{% endcomment %}
 
 {% block titulo %}Pagos del pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -37,6 +37,10 @@
             <dt>Saldo a favor</dt><dd><strong>${{ cuenta.saldo|floatformat:"2g"|cut:"-" }}</strong></dd>
           {% else %}
             <dt>Saldo por pagar</dt><dd><strong>${{ cuenta.saldo|floatformat:"2g" }}</strong></dd>
+            {% if cuenta.en_espera %}
+              <dt>Se puede pagar ya</dt><dd data-pagable>${{ cuenta.pagable|floatformat:"2g" }}</dd>
+              <dt>Espera autorización</dt><dd data-en-espera>${{ cuenta.en_espera|floatformat:"2g" }}</dd>
+            {% endif %}
           {% endif %}
         </dl>
       {% endif %}
@@ -44,6 +48,7 @@
     </aside>
 
     <div class="hoja__principal">
+      {% if espera_autorizacion %}<p class="mensaje mensaje--warning" data-espera-autorizacion>{% if nada_pagable %}{% include "compras/_nada_se_paga.html" %}{% else %}Parte de lo facturado es de más y espera autorización: solo se puede pagar lo demás.{% endif %}</p>{% endif %}
       <section class="seccion" aria-labelledby="registrados" data-pagos-registrados>
         <div class="seccion__cab">
           <h2 id="registrados">Pagos registrados{% if pagos %} <span class="seccion__cuenta">{{ pagos|length }}</span>{% endif %}</h2>

@@ -13,11 +13,12 @@ import re
 from pathlib import Path
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.urls import reverse
 
-from cuentas.acciones import ACCIONES_DE_ROL, SIN_EL_COBRO_NO_SE_OFRECEN, Accion
+from cuentas.acciones import ACCIONES_DE_ROL, DEL_COBRO_AL_CLIENTE, Accion
 from cuentas.models import Cambio, Rol
-from cuentas.tests.test_editor_de_roles import _encabezado, _lo_que_manda_el_navegador, _marcados
+from cuentas.tests.test_editor_de_roles import _encabezado, _lo_que_manda_el_navegador
 from cuentas.tests.test_editor_de_roles_con_el_cobro_apagado import _ofrecidos
 from tests.elementos import elemento, elementos, texto
 
@@ -245,110 +246,37 @@ def test_el_editor_la_lista_y_el_historial_muestran_los_mismos_grupos(
     assert (("cobro", "Cobro al cliente") in en_el_editor) == con_cobro
     nombre_del_programa = "Programa y entregas" if con_cobro else "Programa"
     assert ("programa", nombre_del_programa) in en_el_editor
-    # Las cuentas fijas (34 y 30) las llevan las pruebas del editor, que nombra la receta.
-    escondidos = 0 if con_cobro else len(SIN_EL_COBRO_NO_SE_OFRECEN)
+    # Las cuentas fijas (33 y 30) las llevan las pruebas del editor, que nombra la receta.
+    escondidos = 0 if con_cobro else len(DEL_COBRO_AL_CLIENTE)
     assert len(_ofrecidos(editor)) == len(todos) - escondidos
 
 
-# «Ver precio de venta» (#720): con el cobro apagado, la lista y el historial tampoco la muestran
-# ni la cuentan, y guardar desde el editor no se la quita al rol. «Montos y pagos» trae «Ver costos
-# e importes», «Ver precio de venta» y «Ver pagos»; «Solo costos», «Ver costos e importes».
-
-PRECIO = "precio_de_venta.ver"
+# «Ver precio de venta» salió del catálogo (ADR 0002): el renglón que lo nombraba se queda como se
+# guardó, y la pantalla omite lo que ya no está en el catálogo.
 
 
-@pytest.fixture
-def montos_y_pagos():
-    return Rol.objects.create(
-        nombre="Montos y pagos", permisos=sorted(["costos.ver", PRECIO, "pagos.ver"])
+@pytest.mark.parametrize("con_cobro", [False, True])
+def test_un_renglon_viejo_con_el_precio_de_venta_nombra_solo_lo_que_sigue_en_el_catalogo(
+    como_admin, settings, con_cobro
+):
+    settings.COBRO_AL_CLIENTE = con_cobro
+    cambio = Cambio.objects.create(
+        quien=get_user_model().objects.get(username="admin"),
+        descripcion="Cambió el rol Revisa montos: quitó Ver precio de venta, Ver pagos.",
+        detalle={
+            "rol": "Revisa montos",
+            "agrego": [],
+            "quito": ["precio_de_venta.ver", "pagos.ver"],
+        },
     )
 
-
-def test_apagado_guardar_sin_ver_pagos_conserva_el_precio_de_venta(
-    como_admin, settings, montos_y_pagos
-):
-    url = reverse("cuentas:rol", args=[montos_y_pagos.pk])
-    settings.COBRO_AL_CLIENTE = False
-    datos = _lo_que_manda_el_navegador(como_admin.get(url).text)
-    assert sorted(datos["permisos"]) == ["costos.ver", "pagos.ver"]
-    datos["permisos"].remove("pagos.ver")
-
-    respuesta = como_admin.post(url, datos)
-
-    assert respuesta.status_code == 302
-    assert Rol.objects.get(pk=montos_y_pagos.pk).permisos == ["costos.ver", PRECIO]
-    cambio = Cambio.objects.get()
-    assert (cambio.detalle["agrego"], cambio.detalle["quito"]) == ([], ["pagos.ver"])
     renglon = _cambio(como_admin, cambio)
-    assert "data-permisos-agrego" not in renglon
+
     quito = elemento(renglon, "[data-permisos-quito]")
     assert _en_el_historial(quito) == [("pagos", "Pagos")]
     assert Accion.VER_PAGOS.label in quito
-
-    settings.COBRO_AL_CLIENTE = True
-    marcados = _marcados(elemento(como_admin.get(url).text, "#permisos-del-rol"))
-    assert marcados == {"costos.ver", PRECIO}
-
-
-def test_la_lista_no_cuenta_el_precio_de_venta_apagado(como_admin, settings, montos_y_pagos):
-    settings.COBRO_AL_CLIENTE = False
-    renglon = _renglon(como_admin, montos_y_pagos)
-    assert _cuenta(renglon) == "2 permisos"
-    assert _en_la_lista(renglon) == [
-        ("obra-y-montos", "Obra y montos", "ver"),
-        ("pagos", "Pagos", "ver"),
-    ]
-
-    settings.COBRO_AL_CLIENTE = True
-    assert _cuenta(_renglon(como_admin, montos_y_pagos)) == "3 permisos"
-
-
-def _agregar_a_solo_costos(como_admin, settings, agregados) -> Cambio:
-    """El cambio, hecho con el cobro encendido, que le agrega `agregados` a «Solo costos»."""
-    rol = Rol.objects.create(nombre="Solo costos", permisos=["costos.ver"])
-    settings.COBRO_AL_CLIENTE = True
-    como_admin.post(
-        reverse("cuentas:rol", args=[rol.pk]),
-        {"nombre": "Solo costos", "permisos": ["costos.ver", *agregados]},
-    )
-    cambio = Cambio.objects.get()
-    assert cambio.detalle["agrego"] == sorted(agregados)
-    return cambio
-
-
-def test_el_historial_no_lista_el_precio_de_venta_apagado(como_admin, settings):
-    cambio = _agregar_a_solo_costos(como_admin, settings, [PRECIO, "pagos.ver"])
-
-    def agrego() -> str:
-        return elemento(_cambio(como_admin, cambio), "[data-permisos-agrego]")
-
-    settings.COBRO_AL_CLIENTE = False
-    apagado = agrego()
-    assert _en_el_historial(apagado) == [("pagos", "Pagos")]
-    assert Accion.VER_PAGOS.label in apagado
-    assert Accion.VER_PRECIO_DE_VENTA.label not in apagado
-
-    settings.COBRO_AL_CLIENTE = True
-    encendido = agrego()
-    assert _en_el_historial(encendido) == [("obra-y-montos", "Obra y montos"), ("pagos", "Pagos")]
-    assert Accion.VER_PRECIO_DE_VENTA.label in encendido
-
-
-def test_un_cambio_solo_del_precio_de_venta_queda_con_su_titulo_apagado(como_admin, settings):
-    cambio = _agregar_a_solo_costos(como_admin, settings, [PRECIO])
-
-    settings.COBRO_AL_CLIENTE = False
-    apagado = _cambio(como_admin, cambio)
-    assert "Cambió el rol Solo costos." in texto(apagado)
-    assert "data-permisos-" not in apagado
-    assert "data-grupo-de-permisos" not in apagado
-
-    settings.COBRO_AL_CLIENTE = True
-    encendido = _cambio(como_admin, cambio)
-    assert "Cambió el rol Solo costos:" in texto(encendido)
-    assert _en_el_historial(elemento(encendido, "[data-permisos-agrego]")) == [
-        ("obra-y-montos", "Obra y montos")
-    ]
+    assert "precio de venta" not in quito.lower()
+    assert "data-permisos-agrego" not in renglon
 
 
 def _nombra(arbol: ast.AST, nombre: str) -> bool:
@@ -381,11 +309,10 @@ def test_en_cuentas_un_solo_archivo_lee_el_interruptor_del_cobro():
     assert _los_que_nombran("COBRO_AL_CLIENTE") == ["acciones.py"]
 
 
-@pytest.mark.parametrize("conjunto", ["DEL_COBRO_AL_CLIENTE", "SIN_EL_COBRO_NO_SE_OFRECEN"])
-def test_en_cuentas_un_solo_archivo_filtra_los_permisos_del_cobro(conjunto):
-    """Los permisos del cobro y lo que el editor no ofrece con el cobro apagado (#720) se filtran
-    solo en `acciones.py`, que los declara."""
-    assert _los_que_nombran(conjunto) == ["acciones.py"]
+def test_en_cuentas_un_solo_archivo_filtra_los_permisos_del_cobro():
+    """Los permisos del cobro, que el editor no ofrece con el cobro apagado, se filtran solo en
+    `acciones.py`, que los declara."""
+    assert _los_que_nombran("DEL_COBRO_AL_CLIENTE") == ["acciones.py"]
 
 
 def test_la_guarda_del_lector_unico_ve_la_lectura_y_no_el_comentario():

@@ -337,7 +337,9 @@ def test_revisar_estatus_sigue_la_cadena_hacia_adelante_desde_la_que_sustituye(
         ),
     )
     a2_bis.refresh_from_db()
-    assert a2_bis.situacion == SituacionDeLaFactura.LIGADA  # se ligó sola, como A2
+    # A1 ya la sustituye A2, ligada: A2' no se liga sola (ADR 0035); se liga a mano.
+    assert a2_bis.situacion == SituacionDeLaFactura.POR_LIGAR
+    facturas.ligar(g.compras, a2_bis, pedido)
     for cancelada in (a1, a2_bis):
         sat_en_memoria.responder(cancelada.uuid, CANCELADO)
     sat_en_memoria.expresiones.clear()
@@ -846,7 +848,7 @@ def test_revisar_el_pedido_consulta_al_de_despues_en_la_cadena_que_acredita_otra
 
 def _con_a2_desligada(g, admin, demo, rosales):
     """El pedido con A1 ligada; A2 (2,300.00 + 368.00 = 2,668.00) la sustituye, se liga sola y
-    compras la desliga: A1 sigue sustituida."""
+    compras la desliga: A1 vuelve a contar mientras A2 sigue por ligar (ADR 0035)."""
     pedido, a1 = base._con_a1(g, admin, demo, rosales)
     (a2,) = base._subir(admin, factura_por(2, "2300.00", "368.00", relaciona=(("04", a1.uuid),)))
     a2.refresh_from_db()
@@ -855,9 +857,7 @@ def _con_a2_desligada(g, admin, demo, rosales):
     return pedido, a1, a2
 
 
-@pytest.mark.parametrize(
-    ("en_el_sat", "facturado"), [(CANCELADO, "$2,900.00"), (VIGENTE, "sin factura")]
-)
+@pytest.mark.parametrize("en_el_sat", [CANCELADO, VIGENTE])
 def test_revisar_el_pedido_consulta_la_factura_que_sustituye_a_una_ligada_sin_estar_ligada(
     client,
     g,
@@ -868,16 +868,19 @@ def test_revisar_el_pedido_consulta_la_factura_que_sustituye_a_una_ligada_sin_es
     archivos_en_memoria,
     sat_en_memoria,
     en_el_sat,
-    facturado,
 ):
+    """De A2, por ligar, depende que se ligue en lugar de A1: el pedido la consulta también, y A1
+    cuenta lo diga como lo diga el SAT de A2."""
     pedido, _, a2 = _con_a2_desligada(g, admin, demo, rosales)
-    assert _facturado(_cuadre(client, contabilidad, pedido)) == "sin factura"
+    assert _facturado(_cuadre(client, contabilidad, pedido)) == "$2,900.00"
     sat_en_memoria.responder(a2.uuid, en_el_sat)
 
     mensaje, cuadre = _revisar_el_pedido(client, contabilidad, pedido)
 
     assert mensaje == "El SAT respondió por los 2 comprobantes del pedido."
-    assert _facturado(cuadre) == facturado
+    a2.refresh_from_db()
+    assert a2.cancelado == (en_el_sat is CANCELADO)
+    assert _facturado(cuadre) == "$2,900.00"
 
 
 def test_revisar_el_pedido_no_consulta_la_sustituta_que_la_app_ya_tiene_por_cancelada(

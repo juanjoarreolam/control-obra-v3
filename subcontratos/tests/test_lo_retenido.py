@@ -83,11 +83,13 @@ def con_autorizadas(obra, control, direccion, muros, capturar, time_machine):
     capturar("Muro PB", 1, 100)
     capturar("Muro PB", 2, 100)
     estimacion_autorizada(c1, control, direccion)
-    estimaciones.cambiar_periodo(c2, inicio=_dia(6), fin=_dia(6))
+    estimaciones.cambiar_periodo(c2.creado_por, c2, inicio=_dia(6), fin=_dia(6))
     estimacion_autorizada(c2, control, direccion)
 
     a_mediodia(time_machine, 8)
-    estimaciones.agregar_devolucion(c1, c1.retenciones.get(nombre=FONDO), monto=D("1000"))
+    estimaciones.agregar_devolucion(
+        c1.creado_por, c1, c1.retenciones.get(nombre=FONDO), monto=D("1000")
+    )
     estimacion_autorizada(c1, control, direccion)
     return c1, c2
 
@@ -98,7 +100,7 @@ def los_datos(con_autorizadas, control, capturar):
     «Muro N1»."""
     _, c2 = con_autorizadas
     capturar("Muro N1", 2, 100)
-    estimaciones.cambiar_periodo(c2, inicio=_dia(7), fin=_dia(8))
+    estimaciones.cambiar_periodo(c2.creado_por, c2, inicio=_dia(7), fin=_dia(8))
     estimaciones.enviar(control, c2)
     return con_autorizadas
 
@@ -175,8 +177,10 @@ def test_el_borrador_no_suma(obra, con_autorizadas, capturar):
     _, c2 = con_autorizadas
     fondo = c2.retenciones.get(nombre=FONDO)
     capturar("Muro N2", 2, 100)
-    estimaciones.sobrescribir_retencion(c2, fondo, monto=D("500"), motivo="Lo pactado")
-    estimaciones.agregar_devolucion(c2, fondo, monto=D("100"))
+    estimaciones.sobrescribir_retencion(
+        c2.creado_por, c2, fondo, monto=D("500"), motivo="Lo pactado"
+    )
+    estimaciones.agregar_devolucion(c2.creado_por, c2, fondo, monto=D("100"))
     # Control: el borrador sí retiene sus $500.00 y devuelve $100.00.
     borrador = estimaciones.borrador(c2).caratula.actual
     assert (borrador.retenido, borrador.devuelto) == (D("500.00"), D("100.00"))

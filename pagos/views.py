@@ -46,13 +46,14 @@ Y la de registrar un pago a un proveedor:
     registrar_pago -> lo que la empresa de la dirección le debe a su proveedor, de las obras donde
                       el usuario registra pagos (`pagos.registrar_pago`), con el formulario de la
                       transferencia: los documentos que nombra la dirección (`?documento=`) llegan
-                      marcados y, a quien ve costos, con su saldo propuesto. La abre quien registra
-                      pagos en alguna obra, vea costos o no (`acceso.REGISTRAR_PAGO`): 403 si en
-                      ninguna, también al enviar; 404 si la empresa o el proveedor no existen.
-                      Enviado, registra la transferencia (`compras.pagos.registrar_transferencia`)
-                      y lleva a lo por pagar (a quien no abre Pagos, a la misma pantalla) con la
-                      referencia, el monto y cuántos renglones aplicó; un rechazo va junto al
-                      renglón de su documento, o arriba si ya no está en la lista
+                      marcados, si algo de ellos se puede pagar ya, y, a quien ve costos, con eso
+                      propuesto. La abre quien registra pagos en alguna obra, vea costos o no
+                      (`acceso.REGISTRAR_PAGO`): 403 si en ninguna, también al enviar; 404 si la
+                      empresa o el proveedor no existen. Enviado, registra la transferencia
+                      (`compras.pagos.registrar_transferencia`) y lleva a lo por pagar (a quien no
+                      abre Pagos, a la misma pantalla) con la referencia, el monto y cuántos
+                      renglones aplicó; un rechazo va junto al renglón de su documento, o arriba si
+                      ya no está en la lista
 
 El registro de un pago se registra una sola vez (ADR 0032): su formulario lleva el token del
 registro común y es el de esa empresa a ese proveedor (`compras.pagos.formulario_de_registrar`).

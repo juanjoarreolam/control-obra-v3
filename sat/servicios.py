@@ -311,7 +311,9 @@ class AppPorHttp:
             raise AppSinRespuesta(f"contestó {estado}: {error}" if error else f"contestó {estado}")
         try:
             return [
-                Contestada(r["archivo"], r["que_paso"], r.get("motivo") or "")
+                Contestada(
+                    r["archivo"], r["que_paso"], r.get("motivo") or "", r.get("codigo") or ""
+                )
                 for r in _json_de(respuesta)["resultados"]
             ]
         except (TypeError, KeyError) as error:

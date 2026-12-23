@@ -33,6 +33,9 @@ candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de
 regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
 SAT, la respuesta no se guarda (`facturas.revisar_estatus`) y vuelve a la bandeja, que ya no lo
 tiene.
+«Sacar de la app» (`sacar_comprobante`), también del administrador: un comprobante que no debió
+entrar, con su motivo (`sacar_comprobantes`); se llega desde el detalle de una factura y desde
+cada renglón de la pestaña de egresos y complementos de pago.
 «Subir facturas», de todas las empresas a la vez: del administrador (`acceso.SUBEN_FACTURAS`),
 que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el token del script.
 Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
@@ -75,6 +78,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from cfdi.estatus import SatOcupado
 from compras import (
     acceso,
     comparacion_por_linea,
@@ -84,6 +88,7 @@ from compras import (
     lo_que_tiene_el_pedido,
     pedidos,
     proveedores,
+    sacar_comprobantes,
     skus,
     tabla_de_la_comparacion,
     token_del_script,
@@ -183,7 +188,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         "conceptos": list(elegida.conceptos.all()) if elegida else [],
     }
     if elegida is not None and elegida.situacion == SituacionDeLaFactura.POR_LIGAR:
-        # Una cancelada en el SAT o sustituida ya no se liga: no se le proponen pedidos.
+        # Una cancelada en el SAT, sustituida o que el SAT no encuentra no se liga: no se le
+        # proponen pedidos.
         propuestos = None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(quien, elegida)
         contexto["propuestos"] = propuestos
         if propuestos is not None:
@@ -192,6 +198,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
                 (p, _a_la_pestana(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
             ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
+        # La que dice sustituir a una ligada y no se ligó sola, con la razón.
+        contexto["no_se_liga_sola"] = facturas.por_que_no_se_liga_sola(quien, elegida)
     if elegida is not None and elegida.pagos_que_la_nombran and not elegida.pedido_id:
         contexto["donde_cuentan_sus_pagos"] = _donde_cuentan_sus_pagos(quien, elegida)
     if elegida is not None and elegida.pedido_id:
@@ -344,6 +352,7 @@ def _lado_derecho(
         "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
         "ahora": timezone.now(),
     } | _facturas_por_ligar(
+        quien,
         pedido,
         proveedor,
         en_pantalla,
@@ -396,6 +405,7 @@ class _PorLigar:
 
 
 def _facturas_por_ligar(
+    quien,
     pedido: Pedido,
     proveedor: Proveedor | None,
     en_pantalla: "_SeleccionEnPantalla",
@@ -418,6 +428,7 @@ def _facturas_por_ligar(
     candidatas, seleccion = en_pantalla.candidatas, en_pantalla.seleccion
     resaltada = _resaltada_entre(candidatas, resaltada)
     barra = _barra(
+        quien,
         pedido,
         en_pantalla,
         del_cuadre,
@@ -481,13 +492,15 @@ def _alternar(
 class _Barra:
     """La barra de la pestaña (tickets #155 y #157), con al menos una marcada que se liga: cuántas
     son y, a quien ve costos en la obra del pedido, cómo dejarían el pedido (`marcado`,
-    `lo_marcado.LoMarcado`; None a los demás). A quien liga (`liga`), Ligar, con las marcadas
-    con que se pintó (`del_boton`), y Revisar estatus. Desplegada (`desplegada`, plegada o
-    desplegada como estaba: viaja en el formulario de las casillas, `estado`, y en la dirección,
-    `?barra=`, para que las acciones vuelvan con ella así, `_barra_desplegada`), los pares de la
-    comparación de las marcadas que se ligan, juntas (`tabla_de_la_comparacion.Pares`; a quien
-    liga, con sus «Tomar … como SKU», ticket #159), y el pie del pedido, solo a quien ve costos
-    (`pie`)."""
+    `lo_marcado.LoMarcado`; None a los demás) y lo que se avisa de cada ligada que dejaría de
+    contar y de la que ya no contaba y tiene pagos en otro pedido (`dejan_de_contar`, con su
+    factura: `facturas.dejan_de_contar`). A quien liga (`liga`), Ligar, con las marcadas con que se
+    pintó (`del_boton`), y Revisar estatus.
+    Desplegada (`desplegada`, plegada o desplegada como estaba: viaja en el formulario de las
+    casillas, `estado`, y en la dirección, `?barra=`, para que las acciones vuelvan con ella así,
+    `_barra_desplegada`), los pares de la comparación de las marcadas que se ligan, juntas
+    (`tabla_de_la_comparacion.Pares`; a quien liga, con sus «Tomar … como SKU», ticket #159), y el
+    pie del pedido, solo a quien ve costos (`pie`)."""
 
     cuantas: int
     marcado: lo_marcado.LoMarcado | None
@@ -495,6 +508,7 @@ class _Barra:
     del_boton: str
     pares: tabla_de_la_comparacion.Pares
     pie: "_Pie | None"
+    dejan_de_contar: list[tuple[Comprobante, str]]
     desplegada: bool = False
 
     @property
@@ -519,6 +533,7 @@ def _va_desplegada(barra: _Barra | None) -> bool:
 
 
 def _barra(
+    quien,
     pedido: Pedido,
     en_pantalla: "_SeleccionEnPantalla",
     del_cuadre: cuadre.Cuadre | None,
@@ -532,10 +547,12 @@ def _barra(
     las marcadas que se ligan, juntas (None si ninguna marcada se liga: la barra no sale). Con el
     cuadre (`del_cuadre`, solo de quien ve costos en la obra del pedido: None a los demás), cómo
     dejarían el pedido (`lo_marcado.de`, con lo recibido del cuadre y si el pedido tuvo
-    recepciones), los montos de los pares y el pie. La marcada que ya no se liga no cuenta
-    (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Con `al_tomar` (a quien
-    liga), los pares llevan sus «Tomar … como SKU» (`_pares_con_tomar`). Las consultas de
-    `lo_marcado.de`, sean cuantas sean las marcadas."""
+    recepciones), lo que dejaría de contar, también en otro pedido, que se le nombra a `quien` solo
+    si lo lee (`facturas.dejan_de_contar`), los montos de los pares y el pie. La marcada que ya no
+    se liga no cuenta (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Con
+    `al_tomar` (a quien liga), los pares llevan sus «Tomar … como SKU» (`_pares_con_tomar`). Las
+    consultas de `lo_marcado.de` y de `facturas.dejan_de_contar`, sean cuantas sean las
+    marcadas."""
     if comparacion is None:
         return None
     se_ligan = en_pantalla.se_ligan
@@ -543,16 +560,20 @@ def _barra(
     pares = tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos)
     if al_tomar is not None:
         pares = _pares_con_tomar(pares, comparacion, al_tomar)
-    return _Barra(
-        cuantas=len(se_ligan),
-        marcado=lo_marcado.de(
+    marcado = (
+        lo_marcado.de(
             pedido,
             se_ligan,
             recibido=del_cuadre.recibido,
             tuvo_recepciones=comparacion.tuvo_recepciones,
         )
         if del_cuadre is not None
-        else None,
+        else None
+    )
+    return _Barra(
+        cuantas=len(se_ligan),
+        marcado=marcado,
+        dejan_de_contar=facturas.dejan_de_contar(quien, marcado.dejan_de_contar) if marcado else [],
         liga=liga,
         del_boton=en_pantalla.del_boton,
         desplegada=desplegada,
@@ -742,9 +763,9 @@ class _Seleccion:
 class _SeleccionEnPantalla:
     """La selección puesta sobre las candidatas de un pintado (la pestaña o la respuesta parcial
     de las casillas). Aquí se pregunta, una sola vez por pintado, cuáles ya no se ligan
-    (`facturas.ya_no_se_liga`: la marcada que el SAT reportó cancelada o que otra sustituye): se
-    quedan con su casilla y su motivo, y no entran a la barra: ni a su suma, ni a su botón, ni a
-    la comparación por línea."""
+    (`facturas.ya_no_se_liga`: la marcada que el SAT reportó cancelada o no encuentra, o que otra
+    sustituye): se quedan con su casilla y su motivo, y no entran a la barra: ni a su suma, ni a su
+    botón, ni a la comparación por línea."""
 
     candidatas: list[Comprobante]
     seleccion: _Seleccion
@@ -953,7 +974,8 @@ def _la_pestana_rechazada(request, pedido: Pedido, al_ligar: _AlLigar):
 
 def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
     """«Ligaste 3 facturas al PE-412: falta por facturar $2,320.00», «…: igual» o «…: rebasa por
-    $X», con el peso del cuadre hacia los dos lados (`cuadre.como_queda`), la regla del botón."""
+    $X», con el peso del cuadre hacia los dos lados (`cuadre.como_queda`), la regla del botón. Le
+    sigue lo que se avisa de otros pedidos (`facturas.Ligadas.en_otros_pedidos`), si algo."""
     cuantas = len(ligadas.facturas)
     falta = ligadas.falta_por_facturar
     match cuadre.como_queda(falta):
@@ -964,7 +986,8 @@ def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
         case _:
             queda = f"rebasa por {pesos(-falta)}"
     de_facturas = "1 factura" if cuantas == 1 else f"{cuantas} facturas"
-    return f"Ligaste {de_facturas} al {pedido.folio}: {queda}"
+    ligaste = f"Ligaste {de_facturas} al {pedido.folio}: {queda}"
+    return ". ".join([ligaste, *ligadas.en_otros_pedidos])
 
 
 def marcadas_al_ligar(request, pk):
@@ -989,6 +1012,7 @@ def marcadas_al_ligar(request, pk):
     liga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
     se_ligan = en_pantalla.se_ligan
     barra = _barra(
+        quien,
         pedido,
         en_pantalla,
         cuadre.de(pedido) if ve_costos else None,
@@ -1082,15 +1106,45 @@ def revisar_estatus_de_las_marcadas(request, pk):
     `desplegada` y `resaltada`) y la barra plegada o desplegada, como estaba, que se repinta con
     todo recalculado. Solo arma la lista, consulta, guarda y redirige: la espera al SAT tiene su
     tope (25 s) dentro del minuto de la petición. Sin transacción, sin candados y sin el turno de
-    los trabajos pesados: esperar al SAT no pesa en memoria. La pulsa quien liga en la obra del
+    los trabajos pesados: esperar al SAT no pesa en memoria. Si el SAT está ocupado
+    (`estatus.SatOcupado`), lo dice y no consulta nada. La pulsa quien liga en la obra del
     pedido; a quien solo lo abre, 403."""
     quien = request.user
     pedido = _pedido_que_se_liga(quien, pk)
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
-    revision = facturas.revisar_estatus_de_las_marcadas(
-        pedido, [f for f in candidatas if f.pk in seleccion.marcadas]
+    revision = preguntar_al_sat(
+        request,
+        lambda: facturas.revisar_estatus_de_las_marcadas(
+            pedido, [f for f in candidatas if f.pk in seleccion.marcadas]
+        ),
     )
+    if revision is not None:
+        _lo_que_respondio_el_sat_de_las_marcadas(request, revision)
+    resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
+    pares = _pares_en_la_pestana(
+        candidatas, seleccion, resaltada, barra_desplegada=_barra_desplegada(request.POST)
+    )
+    return redirect(en_la_pestana(pedido, _proveedor_enviado(request, pedido), pares))
+
+
+def preguntar_al_sat[R: facturas.Revision](request, consulta: Callable[[], R]) -> R | None:
+    """Lo que responde `consulta`, una revisión de estatus de `compras.facturas` que espera al
+    SAT; si el SAT está ocupado (`estatus.SatOcupado`), None, con su mensaje: no se consultó
+    nada. La usan los tres «Revisar estatus»: el de las marcadas, el del detalle de una factura y
+    el del cuadre del pedido (`views_pagos`)."""
+    try:
+        return consulta()
+    except SatOcupado:
+        messages.error(request, SatOcupado.MENSAJE)
+        return None
+
+
+def _lo_que_respondio_el_sat_de_las_marcadas(
+    request, revision: facturas.RevisionDeLasMarcadas
+) -> None:
+    """El mensaje de «Revisar estatus de las marcadas», con lo que respondió el SAT, y el aviso si
+    con eso cambiaron las cifras."""
     if revision.comprobantes == 0:
         messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
     elif revision.respondidos == revision.comprobantes:
@@ -1108,11 +1162,6 @@ def revisar_estatus_de_las_marcadas(request, pk):
         )
     if revision.cambiaron_las_cifras:
         messages.warning(request, LAS_CIFRAS_CAMBIARON)
-    resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
-    pares = _pares_en_la_pestana(
-        candidatas, seleccion, resaltada, barra_desplegada=_barra_desplegada(request.POST)
-    )
-    return redirect(en_la_pestana(pedido, _proveedor_enviado(request, pedido), pares))
 
 
 # «Tomar <número> como SKU» (ticket #145), en los pares de la barra (ticket #159).
@@ -1337,8 +1386,9 @@ def desligar_factura(request, pk):
 def revisar_estatus_de_la_factura(request, pk):
     """Consulta al SAT, al momento, el estatus de la factura del detalle y el de su cadena de
     sustituciones (`facturas.revisar_estatus_con_su_cadena`), y vuelve a ella; el mensaje nombra
-    las otras de la cadena («También se revisó A1…», «También se revisaron A1 y A3…»). Lo revisa
-    quien abre la bandeja de facturas: quien ve el detalle."""
+    las otras de la cadena («También se revisó A1…», «También se revisaron A1 y A3…»). Si el SAT
+    está ocupado (`estatus.SatOcupado`), lo dice y no consulta nada. Lo revisa quien abre la
+    bandeja de facturas: quien ve el detalle."""
     acceso.FACTURAS.exigir_en_alguna(request.user)
     factura = get_object_or_404(
         bandeja_de_facturas.visibles(request.user).select_related("empresa"),
@@ -1346,7 +1396,16 @@ def revisar_estatus_de_la_factura(request, pk):
         tipo=TipoDeComprobante.FACTURA,
     )
     proveedor = _proveedor_enviado(request, factura)
-    revision = facturas.revisar_estatus_con_su_cadena(factura)
+    revision = preguntar_al_sat(request, lambda: facturas.revisar_estatus_con_su_cadena(factura))
+    if revision is not None:
+        _lo_que_respondio_el_sat(request, factura, revision)
+    return redirect(
+        _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
+    )
+
+
+def _lo_que_respondio_el_sat(request, factura: Comprobante, revision) -> None:
+    """El mensaje de «Revisar estatus» del detalle de `factura`, con lo que respondió el SAT."""
     folio = factura.folio_mostrado
     if revision.respondidos == revision.comprobantes:
         estatus = f"Estatus de la factura {folio} en el SAT: {factura.estatus}."
@@ -1368,9 +1427,57 @@ def revisar_estatus_de_la_factura(request, pk):
             f"El SAT no respondió: el estatus de la factura {folio}{de_su_cadena} sigue como "
             f"estaba ({factura.estatus}).",
         )
-    return redirect(
-        _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
+
+
+def sacar_comprobante(request, pk):
+    """«Sacar de la app» un comprobante que no debió entrar (`sacar_comprobantes.sacar`): solo el
+    administrador (`acceso.exigir_que_suba_facturas`; a los demás, 403). Abrirla muestra sus datos
+    y el campo del motivo; uno que no está, 404. Enviarla lo saca y vuelve a la bandeja de su
+    empresa, en su pestaña, con el mensaje; si se rechaza (sin motivo, ligada, que algún pago
+    nombra, o porque cambiaría lo facturado o lo pagado de un pedido), pinta otra vez la pantalla
+    con el motivo escrito y el rechazo, sin cambiar nada. Si ya no está (el segundo envío, u otro lo
+    sacó), vuelve a la bandeja con «Ese comprobante ya salió de la app.»: no se protege contra el
+    doble envío (ADR 0032)."""
+    acceso.exigir_que_suba_facturas(request.user)
+    suyos = bandeja_de_facturas.visibles(request.user).select_related("empresa")
+    if request.method != "POST":
+        return _pantalla_de_sacar(request, get_object_or_404(suyos, pk=pk))
+    comprobante = suyos.filter(pk=pk).first()
+    motivo = enviados.texto(request.POST.get("motivo"))
+    try:
+        if comprobante is None:
+            raise sacar_comprobantes.YaSalio
+        sacar_comprobantes.sacar(request.user, comprobante, motivo)
+    except sacar_comprobantes.YaSalio as ya_salio:
+        messages.info(request, str(ya_salio))
+        if comprobante is None:
+            return redirect("compras:facturas")
+        return redirect(_en_la_bandeja(comprobante, _pestana_de(comprobante)))
+    except sacar_comprobantes.SacarRechazado as rechazo:
+        return _pantalla_de_sacar(request, comprobante, motivo=motivo, error=str(rechazo))
+    messages.success(request, f"Sacaste de la app {sacar_comprobantes.cual(comprobante)}.")
+    return redirect(_en_la_bandeja(comprobante, _pestana_de(comprobante)))
+
+
+def _pantalla_de_sacar(request, comprobante: Comprobante, *, motivo: str = "", error: str = ""):
+    return render(
+        request,
+        "compras/sacar_comprobante.html",
+        {
+            "comprobante": comprobante,
+            "emisor": Proveedor.objects.filter(rfc=comprobante.rfc_emisor).first(),
+            "pestana": _pestana_de(comprobante),
+            "motivo": motivo,
+            "tope": sacar_comprobantes.TOPE_DEL_MOTIVO,
+            "error": error,
+        },
     )
+
+
+def _pestana_de(comprobante: Comprobante) -> str:
+    """La pestaña de la bandeja donde está `comprobante`: la de su situación, si es factura; la
+    de egresos y complementos de pago, si no."""
+    return _PESTANAS.get(comprobante.situacion, "egresos_y_pagos")
 
 
 # La pestaña de la bandeja de cada situación: cada regreso la nombra, porque sin ella la bandeja
@@ -1438,12 +1545,26 @@ def _empresa_pedida(empresas, pedida: str | None):
     return empresa
 
 
+# Lo que dice «Subir facturas» si el SAT estaba ocupado: lo subido se guardó sin consultar.
+SAT_OCUPADO_AL_SUBIR = (
+    "El SAT está ocupado: el estatus de lo que subiste quedó sin consultar; revísalo en un momento."
+)
+
+
 def subir_facturas(request):
+    """«Subir facturas»: sube los XML y dice qué pasó con cada uno; si el SAT estaba ocupado
+    (`facturas.Subida.sat_ocupado`), lo avisa."""
     acceso.exigir_que_suba_facturas(request.user)
     resultados, error = None, ""
     if request.method == "POST":
         resultados, error = _subir(request.user, request)
-    return _pantalla(request, resultados=resultados, error=error)
+    sat_ocupado = resultados is not None and resultados.sat_ocupado
+    return _pantalla(
+        request,
+        resultados=resultados,
+        error=error,
+        sat_ocupado=SAT_OCUPADO_AL_SUBIR if sat_ocupado else "",
+    )
 
 
 @require_POST
@@ -1508,6 +1629,7 @@ def entrada_del_script(request):
                     "archivo": r.archivo,
                     "que_paso": r.que_paso,
                     "motivo": r.motivo,
+                    "codigo": r.codigo,
                     "uuid": r.comprobante.uuid if r.comprobante else None,
                 }
                 for r in resultados
@@ -1537,9 +1659,7 @@ def _token_de(request) -> str:
 _SIN_ARCHIVOS = "Elige al menos un XML o un ZIP."
 
 
-def _subir(
-    quien, request, *, por_el_script: bool = False
-) -> tuple[list[facturas.Resultado] | None, str]:
+def _subir(quien, request, *, por_el_script: bool = False) -> tuple[facturas.Subida | None, str]:
     """Sube los archivos del campo `xml`: qué pasó con cada uno, o por qué no se subió nada."""
     elegidos = request.FILES.getlist("xml")
     if not elegidos:

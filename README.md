@@ -14,8 +14,9 @@ Windows (en PowerShell funcionan igual, salvo `cp`).
 ```bash
 uv sync                                  # dependencias exactas de uv.lock en .venv
 docker compose up -d --wait              # Postgres 16 de desarrollo (contenedor control-obra-v2-db)
-.\scripts\postgres-de-pruebas.ps1 instalar   # Postgres 16 nativo de las pruebas (PowerShell; ver abajo)
 cp .env.example .env                     # y ajusta POSTGRES_DB (ver abajo)
+.\scripts\postgres-de-pruebas.ps1 instalar   # Postgres 16 nativo de las pruebas (PowerShell; ver abajo)
+.\scripts\postgres-de-pruebas.ps1 env        # su usuario y su clave en el .env de cada worktree
 docker exec control-obra-v2-db createdb -U control_obra co_t29   # tu base; falla si ya existe
 uv run python manage.py migrate
 uv run python manage.py createsuperuser  # el email es opcional
@@ -47,6 +48,22 @@ guarda el script y deja una tarea que lo arranca al iniciar sesión; `estado`, `
 así que el servidor de desarrollo, con el mismo `.env`, sigue en el de Docker. Sin la variable,
 como en el CI, las pruebas van a `POSTGRES_PORT`.
 
+Las pruebas entran con su propio usuario, `control_obra_pruebas`, que no es superusuario: crea
+bases y roles (las pruebas crean roles sin `LOGIN` y entran a ellos con `SET ROLE`), pero no
+administra el servidor ni corre programas en él. El superusuario, `control_obra`, tiene una clave
+al azar que solo guarda `%LOCALAPPDATA%\control-obra-pg\clave-del-superusuario.txt` y que el
+script no muestra. `env` le pone al usuario de pruebas una clave nueva y la escribe, con
+`POSTGRES_PRUEBAS_USER` y `POSTGRES_PRUEBAS_PASSWORD`, en el `.env` de cada worktree de
+`git worktree list`, sin mostrarla; vuelve a correrlo tras crear un worktree, sin pruebas a medias
+(pierden la conexión). Avisa de la rama cuyo `config/settings.py` aún no lee esas variables: sus
+pruebas fallan al autenticar hasta que traiga `main`. Bajo pytest, `config/settings.py` las usa
+en lugar de `POSTGRES_USER` y `POSTGRES_PASSWORD`; sin ellas, como en el CI, usa las de siempre.
+
+Un Postgres instalado antes tiene la clave del de Docker en su superusuario: `rotar` se la cambia,
+crea el usuario de pruebas y, si lo confirmas, borra las bases `test_*`, que son del superusuario
+y el usuario de pruebas no puede rehacer (las que tengan conexiones se quedan: vuelve a correrlo).
+Cada worktree pierde una vez su `--reuse-db`. Luego, `env`.
+
 ## Pruebas, lint y arquitectura
 
 ```bash
@@ -73,7 +90,9 @@ de la tabla como las encontró.
 En paralelo, cada proceso usa su propia base, `test_<POSTGRES_DB>_gw0`, `_gw1`…
 `--dist loadfile` manda cada archivo entero a un proceso: las fixtures de módulo, como el recorrido
 de `config/tests/test_el_menu_sigue_las_ligas.py` (entre 35 y 50 s en el CI), se arman una sola
-vez. En local van 8 procesos. La laptop (Intel Core Ultra 9 386H, 31 GB) tiene 16 núcleos que no
+vez. El barrido de permisos (`config/tests/barrido.py`, ADR 0002) pide cada ruta de la app sin
+sesión, sin rol, desde otra obra y sin costos, un archivo por actor (`test_barrido_*.py`) para que
+se repartan entre las partes del CI. En local van 8 procesos. La laptop (Intel Core Ultra 9 386H, 31 GB) tiene 16 núcleos que no
 son iguales: 4 de alto rendimiento, 8 equilibrados y 4 de bajo rendimiento. Medido el 24 nov 2026
 con una suite acotada (98 archivos, 1199 pruebas, 3 rondas, la mediana de cada una):
 
@@ -127,8 +146,8 @@ uv run python manage.py importar_opus "ruta/al/respaldo.zip"   # o el .bak direc
 - Las pruebas usan un respaldo sintético (`presupuesto/tests/opus_sintetico.py`). Las de los
   respaldos reales (`presupuesto/tests/test_respaldos_reales.py`) se saltan si no están
   `OPUS_ZIP_VIVIENDA`, `OPUS_ZIP_URBANIZACION`, `OPUS_ZIP_CUMBRES` y `MSSQL_SA_PASSWORD` en el
-  ambiente. `OPUS_ZIP_CUMBRES` es la ruta a «CUMBRES 450 PROTOTIPO P-90 PROGRAMA 16 VIVIENDA
-  1era ETAPA_rev.zip», el que da los $3,000.00 de mano de obra a salario base de «ESCALERA 1».
+  ambiente. `OPUS_ZIP_CUMBRES` es la ruta al zip de Opus del prototipo de demostración (su ruta
+  real sigue en el `.env`), el que da los $3,000.00 de mano de obra a salario base de «ESCALERA 1».
   Los respaldos y los archivos que salen de ellos nunca entran al repo.
 
 ## Script de facturas del SAT
@@ -140,7 +159,10 @@ que solo sirve para eso
 validado al que esa empresa le emitió algún pedido; las demás se quedan en resguardo en su cuenta
 ([ADR 0033](docs/adr/0033-solo-llegan-los-comprobantes-de-proveedores-validados-con-pedidos.md)). Corre en el equipo
 del administrador, en una cuenta de Windows creada solo para él y desde un clon propio de esa
-cuenta. Es el paquete `sat/`, que no es app de Django; sus dependencias van en el grupo `sat`.
+cuenta. Es el paquete `sat/`, que no es app de Django; sus dependencias propias (el Administrador
+de credenciales y `requests`) van en el grupo `sat`. `satcfdi`, con el que habla con el SAT, va
+en las de todos: la app lo usa para verificar el sello de cada comprobante
+([ADR 0037](docs/adr/0037-un-comprobante-solo-entra-si-su-sello-coincide-con-su-contenido.md)).
 
 ```bash
 uv run python -m sat descargar <configuración>   # la tarea de madrugada, en la cuenta del script
@@ -427,11 +449,14 @@ o al pie de la bandeja de facturas («Proveedores por validar»: los que tienen 
 emitido y aún no están validados); sin validación, sus comprobantes no llegan a la app (ADR 0033).
 Darlo de alta o capturarle el RFC no lo valida, y validarlo queda en el historial de cambios. Su
 ficha dice a todo el que la abre si está validado, por quién y cuándo.
+Mientras el proveedor no esté validado, su RFC lo captura, lo cambia y lo quita quien edita
+proveedores; el de uno validado solo lo cambia o lo quita el administrador, porque cambiarlo saca
+de la app sus comprobantes de todas las empresas. A quien edita pedidos, en la ficha de uno
+validado el RFC le sale deshabilitado con la razón, y sigue editando su nombre y su correo.
 Sin validación, lo del proveedor sale de la app: si el administrador **le quita la validación**
-desde su ficha, o si quien edita proveedores le cambia o le quita el RFC a uno validado (que así la
-pierde), sus comprobantes (facturas, egresos y complementos de pago, de todas las empresas) salen
-de la base y sus XML del bucket. Antes, la ficha pide confirmar; solo al administrador le dice
-cuántos saldrán. Vuelven al validarlo de nuevo: los que están en el equipo del script suben solos
+desde su ficha, o le cambia o le quita el RFC a uno validado (que así la pierde), sus comprobantes
+(facturas, egresos y complementos de pago, de todas las empresas) salen de la base y sus XML del
+bucket. Antes, la ficha pide confirmar y dice cuántos saldrán. Vuelven al validarlo de nuevo: los que están en el equipo del script suben solos
 en la corrida siguiente, y lo que se subió a mano y no esté ahí hay que subirlo de nuevo. Quitarla
 y perderla quedan en el historial de cambios, con cuántos comprobantes salieron. Mientras tenga
 facturas ligadas a sus pedidos, no se le quita la validación ni su RFC se cambia o se quita: se
@@ -446,7 +471,9 @@ unidad más usada en lo por pedir (contadas juntas las del mismo nombre; de un n
 factores, con el de hoy de su unidad de compra), contra el **costo de Opus convertido** a esa
 unidad (solo referencia; los artículos de la bolsa no tienen). Compras elige el proveedor; con una sola
 cotización ya queda elegido. Precios y costo de Opus solo llegan a la plantilla de quien puede
-`VER_COSTOS`.
+`VER_COSTOS`. Quien ve costos ve las ofertas de la más barata a la más cara; a quien no, la pantalla
+(`compras.views_cotizaciones._vista`) se las ordena por nombre del proveedor, sin distinguir
+mayúsculas ni acentos, porque el orden también diría cuál cotizó más barato (ADR 0002).
 
 ### Empresas y pedidos
 
@@ -512,21 +539,32 @@ lote, sin separar por requisición (spec #745).
   enviar, contando lo que viaja (`compras.campos_por_envio`): el pedido nuevo, con y sin
   JavaScript, que se ponga en 0 el «Total» de algún insumo; «Agregar por insumo», solo sin
   JavaScript (con él solo viajan las celdas llenas), que se marquen menos lotes.
-- Si el total con IVA rebasa el umbral de la obra, el pedido queda **por autorizar**, sin folio, y
-  avisa a quienes pueden autorizar que rebasa el umbral, sin montos ni el motivo. Quien lo crea
+- Al crearlo, el pedido se mide contra el umbral de la obra (`compras.umbral`, ADR 0036): cuenta
+  su **valor para el umbral** (lo mayor entre lo pedido con IVA de 16 % por renglón, sin restar el
+  ajuste de IVA, y su total) más el de los demás pedidos de la obra al mismo proveedor, de
+  cualquier empresa, por autorizar, emitidos (también los ya autorizados) o cerrados, creados hoy o
+  en los 6 días anteriores en la hora de la app, por lo que sigue pedido de cada uno. Si rebasa, el
+  pedido queda **por autorizar**, sin folio, y avisa a quienes pueden autorizar que rebasa el
+  umbral (y si es junto con otros pedidos recientes a ese proveedor), sin montos ni el motivo;
+  igual al umbral se emite. Para medirlo, crear toma la obra al final (enmienda del ADR 0010): dos
+  pedidos a la vez en la obra se forman en fila y el segundo suma al primero. La medida queda fija
+  en el pedido (lo suyo, lo de los recientes y cuáles fueron): no se reevalúa. Quien lo crea
   escribe por qué (spec #2): sin motivo no se crea, y bajo el umbral no se guarda. A quien ve
-  costos el formulario se lo pide antes de enviar: junto al motivo sale el aviso de que el total
-  rebasa el umbral, que `static/js/total-del-pedido.js` sigue con el total en vivo y que vuelve
-  obligatorio el motivo. Dirección lo autoriza (se emite con el siguiente folio de la empresa y
+  costos el formulario se lo pide antes de enviar: junto al motivo sale el aviso de que rebasa el
+  umbral, que `static/js/total-del-pedido.js` sigue en vivo con las dos sumas (la real y la del
+  umbral) más lo de los pedidos recientes, y que vuelve obligatorio el motivo; dice con qué cuenta
+  si no es el total y cuánto viene de otros pedidos. Quien no ve costos lo sabe al enviar. Dirección lo autoriza (se emite con el siguiente folio de la empresa y
   queda en el historial de cambios) o lo rechaza con motivo, viendo las demás cotizaciones de cada
   insumo («Opus vigente»: contra el costo de hoy). En su sección de autorización
-  (`compras.autorizacion_del_pedido`) lee el motivo, cuánto rebasa el umbral y, solo como
+  (`compras.autorizacion_del_pedido`) lee el motivo, cuánto rebasa el umbral con lo que contó el
+  pedido y lo de los pedidos sumados (con su folio y su estado de hoy; sin ver costos, sin cifras)
+  y, si el pedido contó otra cifra que su total, cuál y por qué, y, solo como
   información, las señales: el precio sobre el costo de Opus congelado en el pedido, con el
   porcentaje y la diferencia por unidad, la cotización vencida (con la vigencia que tenía al crear
-  el pedido o, si no guardó ninguna, la que diga hoy; corregir una cotización ya usada queda en el
-  historial) y el excedente del pedido de cada insumo, con su cantidad y su motivo; sin ver costos, el motivo y las señales sin montos (la
-  cantidad del excedente no es un monto: sale igual). El excedente no manda a autorizar: el total,
-  con él, se compara con el umbral. El motivo se conserva al autorizar, rechazar o cancelar, junto
+  el pedido o, si no guardó ninguna, la que diga hoy; toda corrección de una cotización, la use o
+  no un pedido, queda en el historial) y el excedente del pedido de cada insumo, con su cantidad y su motivo; sin ver costos, el motivo y las señales sin montos (la
+  cantidad del excedente no es un monto: sale igual). El excedente no manda a autorizar: el valor
+  para el umbral, con él, se compara con el umbral. El motivo se conserva al autorizar, rechazar o cancelar, junto
   al del rechazo, la cancelación o el cierre (`Pedido.rotulo_del_motivo`). Nadie autoriza lo que
   creó, salvo dirección.
 - Cada renglón de un insumo guarda al crear el pedido el **costo de Opus** de su insumo en la
@@ -539,8 +577,8 @@ lote, sin separar por requisición (spec #745).
   su signo, junto al total con IVA de la barra de envío, que lo suma en vivo; vacío vale cero. Se
   suma al IVA que dan los renglones para que el del pedido sea el que cobra el proveedor; se
   rechaza si deja ese IVA bajo cero o si el pedido no lleva IVA, y queda fijo al crearlo. El total
-  con el ajuste es el del pedido: el que se juzga contra el umbral, el que se paga y el que se
-  compara con la factura. Cuando algo vuelve a quedar por pedir, el ajuste baja en proporción al
+  con el ajuste es el del pedido: el que se paga y el que se compara con la factura. Contra el
+  umbral no resta: ahí el IVA cuenta a 16 % y sin el ajuste (el valor para el umbral). Cuando algo vuelve a quedar por pedir, el ajuste baja en proporción al
   IVA calculado de lo que sigue pedido (`Pedido.ajuste_de_iva_para`). El PDF dice el IVA ya
   ajustado, sin renglón aparte, y la pantalla del pedido lo dice junto al IVA a quien ve costos.
 - Cancelar (con motivo, mientras no tenga recepciones) o rechazar regresa lo pedido a por pedir,
@@ -574,16 +612,31 @@ con sus renglones, cada uno una factura ligada o lo por facturar de un pedido. L
 de un pedido (`compras:pagos_del_pedido`, ligada desde el pedido) es de consulta: lista lo pagado
 del pedido, sus pagos sin factura y los renglones que nombran a sus facturas, con la factura de
 cada uno (los de antes de la spec, sin factura y con el folio que se les capturó), y a quien
-registra pagos en la obra le da el enlace a «Registrar pago» con los documentos del pedido con
-saldo marcados (`compras.pagos.para_registrar`, con la fuente que `pagos` registra en
+registra pagos en la obra le da el enlace a «Registrar pago» con los documentos del pedido que se
+pueden pagar ya marcados (`compras.pagos.para_registrar`, con la fuente que `pagos` registra en
 `compras.pagos.REGISTRAR_PAGO_EN`). Cada renglón de **Pagos** lleva a «Registrar pago» con su
-documento marcado. Se paga en parcialidades y antes de recibir; el tope es de cada renglón: el saldo
-de su factura, o lo que le queda por facturar a su pedido. Sin validación de CFDI.
+documento marcado. Se paga en parcialidades y antes de recibir. Un pago cumple dos topes: el de cada
+renglón (el saldo de su factura menos lo que de ella espera autorización, o lo que le queda por
+facturar a su pedido) y el de cada pedido (su saldo menos lo que espera). Sin validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
   queda **a favor**. De lo por facturar, cada factura resta lo que consume del pedido: su importe
   con IVA o, si es más, su total más lo retenido.
+- **Lo facturado de más** (`compras.facturado_de_mas`): si lo facturado del pedido rebasa el umbral
+  de hoy de su obra y lo que sigue pedido, lo que sus facturas cobran por encima de lo pedido
+  espera a quien autoriza pedidos en la obra, sin ser quien creó el pedido ni quien ligó sus
+  facturas (dirección sí). Lo que pasa de lo pedido no se paga; el saldo se sigue viendo completo, y
+  la página de pagos dice, bajo él, cuánto se puede pagar ya y cuánto espera autorización. Lo que se
+  puede pagar ya son los dos topes de un pago (el de cada factura y el del pedido) y lo que se
+  propone: en «Registrar pago», la factura de la que hoy no se puede pagar nada sale sin casilla ni
+  monto y dice por qué, y en **Pagos** la nota va solo en las detenidas. El pedido lleva la sección
+  «Facturado de más por autorizar» con las facturas que esperan (los montos, solo a quien ve costos)
+  y el botón «Autorizar lo facturado de más» a quien puede; sale también en sus pendientes, y al
+  ligar lo que deja algo en espera les llega un aviso sin montos. Al autorizar, cada factura guarda
+  su parte de más de ese momento y qué facturas contaban: lo que llegue después vuelve a esperar, y
+  si una de esas facturas se desliga, se cancela, se sustituye o el SAT no la encuentra, todo lo que
+  quede de más vuelve a esperar. No hay rechazo: la salida es desligar la factura.
 - Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
   montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
   abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
@@ -601,6 +654,27 @@ la facultad «Subir facturas» es suya y no se reparte entre roles), sueltos o e
 `compras.facturas.subir` lee cada XML con `cfdi.lector` y dice qué pasó con cada archivo; los de
 un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`).
 
+Justo después de leerlo, antes de tocar la base o el bucket, verifica su **sello**
+(`cfdi.sello`, con `satcfdi`, sin red;
+[ADR 0037](docs/adr/0037-un-comprobante-solo-entra-si-su-sello-coincide-con-su-contenido.md)):
+el certificado del XML es del RFC del emisor, tiene el NoCertificado del XML, estaba vigente en la
+fecha del comprobante y lo emitió una autoridad del SAT, y el sello coincide con la cadena original
+del comprobante y con el SelloCFD del timbre. Así, un XML al que se le cambió algo después de
+timbrarse (el tipo, la moneda, un importe, un concepto, un CFDI relacionado) no entra; uno
+alterado con el UUID de uno guardado sale rechazado, no repetido. No se verifican el UUID del
+timbre ni el SelloSAT: un UUID cambiado pasa el sello, pero el SAT no lo encuentra al consultarlo.
+En pruebas, el doble `cfdi.memoria.SelloEnMemoria` (fixture `sello_en_memoria`, en todas) acepta
+los XML inventados; las del sello de verdad piden `sello_de_verdad`, que firma con una autoridad y
+un certificado de prueba (`cfdi/tests/firmados.py`).
+
+`uv run python -m cfdi <carpeta>` dice, de cada XML de la carpeta, «pasa» o por qué no entraría,
+sin copiar ni subir nada: sirve para probar la verificación con facturas reales sin que salgan del
+equipo. `manage.py verificar_sellos` lista, de solo lectura, los comprobantes ya guardados cuyo
+sello no pasa (UUID, folio, emisor, situación, pedido y motivo) y aparte los que no tienen su XML
+en el bucket; lo listado se resuelve sacándolo de la app o desligándolo, salvo las facturas que
+algún pago nombra, que van marcadas y no salen de la app. Se corre una vez en Render tras desplegar
+la verificación.
+
 A la app solo llega un comprobante si su emisor es un **proveedor validado al que la empresa que
 lo recibe le emitió algún pedido**, aunque después se cerrara o se cancelara; no cuentan los pedidos
 por autorizar ni los rechazados (ADR 0033, `proveedores.permite`). La subida lo pregunta con el
@@ -613,14 +687,15 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
   en la empresa de su RFC receptor. Una factura queda **por ligar**.
 - **Repetida**: el mismo UUID ya estaba; no se vuelve a guardar. Como la subida que la guardó
   pudo cortarse antes de terminar, si nunca se consultó en el SAT se consulta, y si es una
-  factura por ligar que sustituye a una ligada, se liga sola como una nueva.
+  factura por ligar que sustituye a una ligada, se evalúa para ligarse sola como una nueva.
 - **Rechazada**, con su motivo, sin guardar nada ni tirar el resto de la subida: no es un CFDI
   4.0 (el motivo del lector), sus importes no suman su total (con los impuestos locales, a un
   centavo; también en un complemento de pago, que va en ceros) o uno es negativo (los dos
   totales de los impuestos locales sí pueden serlo, y cuentan con su signo), su fecha de emisión
   o de timbrado no va de 2022 a 2099, no es una
   factura, un egreso ni un complemento de pago (un traslado, una nómina), el receptor no es una
-  empresa del grupo, su emisor no cumple la regla («Su emisor
+  empresa del grupo, su sello no coincide con su contenido (el motivo dice cuál de las
+  comprobaciones falló), su emisor no cumple la regla («Su emisor
   no es un proveedor validado al que esa empresa le emitió algún pedido.»; se pregunta antes que
   lo que no cabe) o un dato no cabe en su campo (se revisa antes de guardar el XML en el bucket).
   Si los importes no suman y el comprobante trae un complemento que la app no lee, el motivo lo
@@ -630,12 +705,16 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
   comprimir ni con deflate, que trae más de 1000 archivos o que
   descomprimido pesaría más de 40 MB, se rechaza entero. Si el bucket falla al guardar el XML,
   también se rechaza, con el motivo.
-- **Por reintentar**, solo en lo que sube el script, por una de dos causas: el receptor no es una
+- **Por reintentar**, solo en lo que sube el script, por una de tres causas: el receptor no es una
   empresa del grupo (el script baja lo que recibe cada empresa de su configuración, así que casi
-  siempre es un alta que falta, o un RFC tecleado distinto), o su emisor no cumple la regla. No se
-  guarda nada ni se toca el bucket. El script no envía lo de una empresa sin alta y deja en
-  resguardo lo que no cumple la regla: le llega solo si la lista cambió entre su pregunta y el
-  envío, y entonces lo deja en resguardo. A mano, la misma factura sale rechazada con el mismo
+  siempre es un alta que falta, o un RFC tecleado distinto), su emisor no cumple la regla, o la
+  firmó una autoridad del SAT que esta versión de la app no conoce. No se guarda nada ni se toca
+  el bucket. El script no envía lo de una empresa sin alta y deja en resguardo lo que no cumple la
+  regla: le llega solo si la lista cambió entre su pregunta y el envío, y entonces lo deja en
+  resguardo. La de la autoridad que la app no conoce la reenvía cada noche y la cuenta por subir y
+  como falla, para que el cuadro avise a la tercera noche: entra cuando la app se actualice con la
+  autoridad nueva (`satcfdi` la trae). El script la reconoce por el código que la entrada contesta
+  junto al motivo (`autoridad_desconocida`), no por el texto del motivo. A mano, la misma factura sale rechazada con el mismo
   motivo.
 
 Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
@@ -648,19 +727,47 @@ Cada subida es un renglón del historial de cambios con cuántos archivos tuvo c
 del script, también cuántos quedaron por reintentar). El
 proveedor de un comprobante no se guarda: es el que tiene el RFC del emisor.
 
+**Sacar de la app.** El administrador saca un comprobante que no debió entrar desde
+`compras:sacar_comprobante` (`/compras/facturas/<pk>/sacar/`), a la que llega por «Sacar de la
+app» en el detalle de una factura de la bandeja y en cada renglón de la pestaña de egresos y
+complementos de pago. La pantalla muestra sus datos y pide el motivo (obligatorio, a lo más 300
+caracteres). Sale una factura por ligar o «no es de pedido»; la ligada se rechaza hasta
+desligarla en «Pedidos por facturar», y la que algún pago nombra no sale, ligada o no: a esas dos
+la bandeja no les ofrece «Sacar de la app». Una factura sin ligar, un egreso o un complemento de
+pago sale si sacarlo no cambia lo facturado ni lo pagado de ningún pedido:
+`compras.sacar_comprobantes` lo borra dentro de un savepoint, compara lo facturado y lo pagado de
+los pedidos de las facturas ligadas que relacionan él y su cadena de sustituciones (de una factura,
+los egresos que la relacionan) y de los de las facturas a las que ella sustituye, y si algo cambió
+lo deshace y lo rechaza. Por eso no sale la sustituta de una desligada con pagos: sin ella, esa
+volvería a contar y se llevaría sus pagos de su último pedido, que volvería a deber lo ya pagado.
+Sale con su XML del bucket; queda su UUID con quién, cuándo y el motivo (`ComprobanteSacado`), y un
+renglón del historial con su folio, su emisor y el motivo. Si el script lo reenvía, se rechaza («Lo
+sacó el administrador el 18/12/2026: …») y el script lo da por entregado; subido a mano, entra como
+nuevo y el historial lo dice. Su segundo envío dice «Ese comprobante ya salió de la app.» (ADR 0032).
+
 **Estatus en el SAT.** Ya guardados, la subida pregunta al SAT si cada comprobante nuevo (y cada
 repetido que nunca se consultó) sigue vigente: el servicio público de consulta de CFDI, sin
 credenciales, con la expresión del QR (`cfdi.estatus`; el cliente SOAP en `cfdi/soap.py`). Guarda
 los cinco textos de la respuesta tal como llegan y cuándo llegaron. Espera a lo más 5 s por consulta y 25 s por subida
 (`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`): lo
-que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente. «Revisar
+que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente, para que una
+caída del SAT no frene los pagos. Cada envío del script con archivos, en la misma consulta, vuelve a
+preguntar por lo guardado que sigue sin consultar (el primero que se subió, primero) y por lo que
+el SAT no encontró (el que se consultó hace más, primero), hasta completar los 20 de una subida: de
+los lugares que deja lo que sube, hasta 5 son para lo no encontrado, y los que no use van a lo sin
+consultar (y al revés, si lo sin consultar no los llena); la subida a mano, la pregunta del script y «Revisar la instalación» no lo hacen. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
 del pedido y de sus pagos (quien lo ve), para los comprobantes de los que dependen sus cifras
 (`cuadre.de_los_que_depende`): sus facturas y egresos, las facturas que se le desligaron con pagos y
 las que sustituyen a unas o a otras, ligadas o no; por eso el botón sale también en un pedido sin
-ninguna ligada, si una desligada tiene pagos. Una factura cancelada sigue a la vista, marcada, pero
-no cuenta en el cuadre ni se liga; un egreso cancelado deja de restar y una factura cancelada no
-sustituye a otra ni se liga sola. Si el SAT lista al emisor en el 69-B, el
+ninguna ligada, si una desligada tiene pagos. A lo más dos consultas esperan
+al SAT a la vez (`cfdi.estatus.LUGARES`, ADR 0035): la siguiente dice «El SAT está ocupado,
+intenta en un momento.» sin cambiar nada, y la subida guarda lo suyo sin consultar y, a mano, lo
+avisa. Una factura cancelada, o que el SAT no encuentra («No Encontrado», con el código que traiga),
+sigue a la vista, en gris, pero no cuenta en el cuadre ni se liga hasta que el SAT la reconozca; un
+egreso así deja de restar, y una factura así no sustituye a otra ni se liga sola. Una ligada que
+pasa a «No Encontrado» no se desliga sola. Cualquier otro estado («Expirado») se muestra tal cual y
+cuenta. Si el SAT lista al emisor en el 69-B, el
 detalle de la factura lo dice. No hay cron que revise cancelaciones. En pruebas, el doble
 `cfdi.memoria.SatEnMemoria` (fixture `sat_en_memoria`, en todas) contesta en lugar del SAT. Sin
 confirmar con un CFDI real: el formato del total en la expresión y los textos exactos de la
@@ -738,7 +845,26 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   cambios. En «Ligadas», el pedido y su obra solo los ve quien abre los pedidos de esa obra; la
   bandeja ya no desliga: cada ligada enlaza a su pedido elegido en «Pedidos por facturar», donde
   se desliga, a quien lo abre ahí.
-- La que sustituye (04) a una ligada **se liga sola** al subirse, con las mismas reglas que a mano.
+- La que sustituye (04) a una ligada **se liga sola** al subirse (ADR 0035) solo si el SAT la
+  reporta «Vigente», es del mismo emisor y de la misma empresa que lo que sustituye, está en pesos,
+  no vale más que eso (sin lo que restan los egresos que con ella dejarían de restar, y con un peso
+  de tolerancia), lo que sustituye y está ligado está todo en un mismo pedido y ninguna otra ligada
+  lo sustituye ya, a mano se ligaría, y con ella el pedido no tendría facturado de más esperando
+  autorización. Si no, queda por ligar y su detalle
+  dice por qué («No se ligó sola: …»); la subida a mano lo dice igual, y el script recibe solo que
+  no se ligó sola. La que ya cumple todo y sigue por ligar (pasó a «Vigente» con «Revisar estatus»
+  a mano, que no liga) dice «Sustituye a A-1, ligada al pedido COD-7: se liga a mano.»; a quien no
+  lee ese pedido, «…, ligada a un pedido de otra obra: …». Mientras siga por ligar, la sustituida
+  cuenta; ligada a mano, la sustituye, y la barra lo dice antes («A-1 deja de contar: la sustituye
+  S-1»). Si se marca para otro pedido, la barra y el mensaje al ligar dicen de cuál es la sustituida
+  y, solo si tiene algo pagado, que se queda ahí («A-1, del COD-7, deja de contar: la sustituye S-1;
+  lo pagado de A-1 se queda en el COD-7»). También avisan de la que ya no contaba y tiene pagos en
+  otro pedido: la que ya se desligó de él («A-1, por ligar, tiene pagos en el COD-7: la sustituye S-1
+  y lo pagado se queda en el COD-7») y la que sigue ligada a él y el SAT canceló o no encuentra
+  («A-1, cancelada en el SAT, tiene pagos en el COD-7: …», «A-1, que el SAT no encuentra, …»). A
+  quien no lee ese pedido le dicen «un pedido de otra obra». Solo avisan: se liga igual; en el
+  celular la barra también los enseña. Lo que dice sustituir una factura de otro emisor o de otra
+  empresa no se toma en cuenta.
 - Los egresos y complementos de pago dicen su importe (el egreso, con IVA y, si es otro, también
   su total), qué facturas relacionan, si el egreso resta de un pedido y su estatus si no es
   vigente. El pedido solo lo lee quien abre los de su obra y el administrador; los demás, «De un
@@ -755,17 +881,21 @@ cuadre. El pedido elegido lo abre quien abre la bandeja y el pedido en su obra
 un SKU. Muestra el pedido con su falta por facturar y cómo queda contra lo recibido, lo que tiene
 el pedido (cada línea con lo que le trajeron sus ligadas, `compras/lo_que_tiene_el_pedido.py`), sus
 facturas por ligar (`facturas.candidatas`) en una sola lista
-(`facturas.en_el_orden_del_pedido`: primero las que se parecen a alguna línea, por los pesos que
-emparejan y, a quien ve costos, por lo cerca de cero que dejan la falta por facturar; luego las que
-no; al final las de otra moneda, por antigüedad) y sus ligadas (también las que ya no cuentan),
+(`facturas.en_el_orden_del_pedido`: primero las que se parecen a alguna línea, luego las que no y
+al final las de otra moneda, por antigüedad; a quien ve costos, las dos primeras van antes por los
+pesos que emparejan y por lo cerca de cero que dejan la falta por facturar, y a quien no, solo por
+antigüedad) y sus ligadas (también las que ya no cuentan),
 cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado y de cuánto de lo
 pagado nombra a esa factura (`facturas.al_desligar`): se va con ella y, mientras no esté ligada, no
-cuenta en ninguna obra; el de una cancelada o sustituida se queda en el pedido (ADR 0029). De toda
+cuenta en ninguna obra; el de una que ya no cuenta (cancelada, sustituida o que el SAT no encuentra),
+o que por ligar ya no contaría porque la que la sustituye sigue por ligar, se queda en el pedido
+(ADR 0029). De toda
 factura sin liga con pagos, la bandeja dice «Con pagos de…» y dónde cuentan. Al marcar sale la
 barra: se suma lo que las marcadas consumen del pedido, como en lo facturado del cuadre
 (`compras/lo_marcado.py`), y, desplegada, se comparan juntas línea por línea
 (`compras/comparacion_por_linea.py`, en los pares que arma
-`compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
+`compras/tabla_de_la_comparacion.py`; a quien no ve costos, solo por SKU y por cantidad, y lo que
+no encuentra pareja dice «sin pareja por SKU ni cantidad», ADR 0034); a una línea sin SKU se le ofrece «Tomar …
 como SKU» con el número de identificación de un concepto (`compras/tomar_el_sku.py`). Las
 marcadas se ligan de un golpe, todas o ninguna (`facturas.ligar_varias`), con la huella de las
 cifras que se leyeron al pintar: si cambiaron, o si alguna ya no se liga, se rechaza y la pestaña
@@ -780,9 +910,12 @@ pedido, lo recibido, lo facturado y lo pagado, con IVA, lado a lado; sus factura
 uno con lo que suma o resta en lo facturado y su estatus en el SAT (las sustituidas y canceladas,
 marcadas); las diferencias que pasan de un peso (facturado sobre el pedido, facturado sobre lo
 recibido, pagado sobre lo facturado), y «Revisar estatus». Lo facturado suma lo que consume del
-pedido cada ligada en pesos que no está cancelada ni sustituida (su importe con IVA o, si es más, su total más lo retenido: con sus impuestos locales,
-`Comprobante.consume_del_pedido`), menos los egresos que restan, cada uno con esa misma regla: los que acreditan solo facturas ligadas a ese pedido,
-y alguna de ellas sigue contando. Un egreso que sustituye (04) a otro egreso acredita lo que
+pedido cada ligada en pesos que no está cancelada, no encontrada en el SAT ni sustituida por una
+ligada de su mismo emisor y su misma empresa (su importe con IVA o, si es más, su total más lo
+retenido: con sus impuestos locales, `Comprobante.consume_del_pedido`), menos los egresos que
+restan, cada uno con esa misma regla: los que acreditan solo facturas ligadas a ese pedido, y alguna
+de ellas sigue contando. Un egreso solo acredita y solo sustituye lo de su mismo emisor y su misma
+empresa. Un egreso que sustituye (04) a otro egreso acredita lo que
 acreditaba aquel: las facturas que relaciona, sin contar al que sustituye, o, si solo relaciona a
 ese, las que acreditaba aquel, y así por la cadena; el sustituido deja de restar aunque el SAT aún
 lo reporte vigente y aunque el que lo sustituye no reste (en dólares, por ejemplo), mientras alguno
@@ -885,7 +1018,12 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
 existencias al costo promedio y queda **en tránsito**, a la vista de las dos obras. El almacenista
 del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
 a ese mismo costo; el **faltante** queda a la vista de ambas y no vuelve a ningún almacén. Sin
-autorización. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
+autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
+nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
+solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
+llegaron incompletos y por qué, con la liga al traspaso desde el origen (a quien no abre el
+almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
+no se avisa. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
 se señala mientras no esté en sus presupuestos vigentes (`vigente.insumos(obra)`); si la tiene en
 otra unidad de Opus, el envío se rechaza.
 
@@ -963,7 +1101,9 @@ dirección (`almacen.ajustes`).
   ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
   renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta un
   insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
-  conteo abierto (se contaría dos veces). En la captura, «Quitar» y «Agregar insumo» guardan
+  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó
+  o vació un renglón; guardar sin cambios no cuenta) y quien lo envió no lo autorizan ni lo
+  rechazan, salvo dirección; la pantalla les dice por qué. En la captura, «Quitar» y «Agregar insumo» guardan
   antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
   avisa y la acción sigue.
 - **Lo que se mueve mientras esperan autorización** (salidas, traspasos enviados, devoluciones a
@@ -975,9 +1115,9 @@ dirección (`almacen.ajustes`).
   vez), y lo que está **en tránsito** de un traspaso ya salió del origen y aún no entra al
   destino: ninguno de los dos cuenta en la existencia contra la que se compara lo contado. Si
   un traspaso ya llegó físicamente, se recibe antes de contarlo.
-- `conteos.terminar(quien, conteo)` hace lo que pide la clase del conteo: el físico se envía
-  a autorizar (sin diferencias, se cierra sin ajustes) y el inventario inicial se cierra y
-  aplica las diferencias sin autorización.
+- `conteos.terminar(quien, conteo)` hace lo mismo con las dos clases de conteo, el físico y el
+  inventario inicial: con diferencias, arma los ajustes sin aplicarlos, deja el conteo por
+  autorizar y avisa a quienes autorizan ajustes; sin diferencias, se cierra sin ajustes.
 - Los importes (al costo promedio, sin IVA) solo los ve quien ve costos.
 
 ### Inventario inicial
@@ -987,30 +1127,39 @@ un inventario inicial (`conteos.crear_inventario_inicial`); las obras nuevas arr
 no lo hacen.
 El almacenista (`EDITAR_ALMACEN`) lo abre en **Existencias → Hacer el inventario inicial**: es
 un `Conteo` con `inicial`, que arranca con todos los insumos que tienen existencia registrada,
-admite otros y se captura en la misma pantalla que el conteo físico. No se cierra con renglones
-vacíos (0 si no hay) y **no se autoriza**: al cerrarlo, cada diferencia contra lo registrado al
-capturar cada insumo queda como un ajuste «aplicado sin autorización».
+admite otros y se captura en la misma pantalla que el conteo físico. No se envía con renglones
+vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por obra: al enviarlo,
+cada diferencia contra lo registrado al capturar cada insumo queda como un ajuste por autorizar,
+y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que abrió, contó o envió,
+salvo dirección: `conteos.le_toca_autorizar`) lo autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el
+almacén regresa a Ajustes. Mientras espera, Existencias dice «El inventario inicial espera
+autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
 - **Lo registrado** es la existencia del libro: recepciones al almacén menos salidas, traspasos
   enviados y devoluciones a proveedor. Una salida registrada antes de contar no es consumo
-  previo; lo que sale entre la captura y el cierre se descuenta aparte (si el faltante ya no
-  alcanza, no se cierra). Lo que llegó directo al frente y lo que está en tránsito de un
+  previo; lo que sale entre la captura y la autorización se descuenta aparte (si el faltante ya
+  no alcanza, no se autoriza nada y la pantalla dice cuánto hay). Lo que llegó directo al frente y lo que está en tránsito de un
   traspaso no están en el almacén: no dan diferencia. Como en cualquier conteo, no se cuenta un
   insumo con un ajuste por autorizar ni se pide un ajuste suelto de uno que está en el
   inventario inicial.
 
 - El **faltante** es consumo previo al conteo: sale al costo promedio, cargado a la obra sin
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
-  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus. `compras`
+  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
+  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
   registra ese precio en su `AppConfig.ready` (`conteos.registrar_precios_previos`), porque
   `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
   reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
   cuando sale (ADR 0016).
-- La fecha del inventario inicial es la de su cierre. Desde entonces toda salida se registra: no
-  hay otro inventario inicial, y un faltante posterior es un ajuste que se autoriza (conteo físico
-  o ajuste suelto). Las existencias muestran «Inventario inicial del …».
+- La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
+  diferencias). Desde entonces toda salida se registra: no hay otro inventario inicial, y un
+  faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las
+  existencias muestran «Inventario inicial del …». Los que se cerraban sin autorización antes de
+  esta regla (conteo «cerrado», ajustes «aplicado») siguen siendo el de su obra.
+- Uno **rechazado** no cuenta como el de la obra: Existencias vuelve a ofrecer hacerlo.
 - Mientras se captura se puede descartar (y abrir otra vez). Lo ve también quien ve el almacén;
-  los importes, solo quien ve costos. Queda en el historial de cambios con su importe neto.
+  los importes, solo quien ve costos. Al autorizarse queda en el historial de cambios con su
+  importe neto.
 
 ### Contratos con contratistas
 
@@ -1035,7 +1184,9 @@ amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
   cambio quitó): la base lo garantiza. Un borrador no la aparta, pero no se le agrega lo que ya
   es de otro contrato vigente (la app dice cuál).
 - Se **envía a autorización** y dirección (`subcontratos.autorizar`; nadie autoriza lo que
-  capturó o envió, salvo dirección) lo autoriza o lo rechaza con motivo, con lo que vuelve a
+  creó, llenó o envió, salvo dirección: `contratos.autores`, que ni un rechazo ni un reenvío
+  borran; llenarlo es cambiar su alcance, precios, datos, retenciones o anticipos en borrador, o
+  su empresa y sus días de crédito antes de autorizarse) lo autoriza o lo rechaza con motivo, con lo que vuelve a
   borrador y les llega un aviso con el motivo a quien lo capturó y a quien lo envió esa vez.
   Al autorizarse, cada partida × lote guarda su **paso base** (el validado ese día) y su fecha.
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
@@ -1134,7 +1285,9 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio
   posterior al % de una retención no la toca. Dirección (`subcontratos.autorizar`; nadie
-  autoriza lo que envió, salvo dirección) la **autoriza** o la **rechaza** con motivo desde la pantalla
+  autoriza lo que llenó o envió, salvo dirección: `estimaciones.autores`, que ni un rechazo ni un
+  reenvío borran; llenarla es capturarle periodo, amortización, retenciones, deducciones o
+  devoluciones, también quitarlas, no el avance) la **autoriza** o la **rechaza** con motivo desde la pantalla
   imprimible (`subcontratos:estimacion`) o la bandeja de pendientes; rechazada vuelve a borrador,
   se recalcula y quien la envió recibe un aviso con el motivo y la liga al borrador de la
   siguiente (sin liga si ya no ve o no edita los contratos). Autorizada no se edita ni se cancela y va al historial de cambios. Quién ve una
@@ -1171,7 +1324,8 @@ el del contrato.
   sale solo a quien lo abre en la obra (`compras.pagos.liga_a_pagos`).
 - **Lo por pagar** de la bandeja es uno por obra con pedidos, estimaciones y anticipos con saldo,
   y su suma, para quien registra pagos y además ve costos en la obra; lleva a Pagos con esa obra
-  elegida.
+  elegida. De un pedido cuenta solo lo que se puede pagar ya: el que espera completo la
+  autorización de lo facturado de más no sale ahí.
 - **Por pagar a contratistas** (**General → Por pagar a contratistas**) es el PDF de una semana de
   lunes a domingo, la misma para todas las obras, que se le manda a recursos humanos: por obra, las
   estimaciones autorizadas en la semana (hora de Ciudad de México) que siguen con saldo y, aparte,
@@ -1188,6 +1342,12 @@ el del contrato.
 usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
+y su saldo, y «Registrar pago» propone de ellos lo que se puede pagar ya. La nota va solo en los que
+detiene, cada uno con lo suyo: «$X espera autorización» en la factura que espera, y «Su pedido tiene
+facturado de más por autorizar: …», con lo que hoy se le puede pagar, en lo que detiene su pedido.
+El filtro de empresa sigue ofreciendo la empresa aunque todo su saldo espere. El reporte y el pasivo
+al cierre de un día muestran todo lo que se debía.
 
 - **Días de crédito.** Los de un pedido se fijan al crearlo: los menores de las cotizaciones de
   sus renglones, o cero (de contado) si un renglón es de contado, no tiene cotización o la suya no
@@ -1264,7 +1424,15 @@ de sus destinatarios; la barra muestra cuántos hay sin leer. Destinatarios: usu
 (`a=[...]`) o quienes pueden ciertas acciones en la obra al emitirlo
 (`a_quienes_puedan=[Accion...]`); quien lo causó (`de=`) no se lo manda a sí mismo. El texto no
 lleva montos. La liga (`enlace=`) llega solo a quien abre su pantalla, según la pregunta del
-emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso sin ella.
+emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso sin ella. Un aviso
+puede no ser de una obra (`obra=None`): va solo a usuarios concretos, sin enlace ni asunto, lo ve
+quien tenga algún rol y la bandeja dice «General» en su obra. Así avisa a dirección
+`obras.asignaciones` (`con_direccion`: quién tiene Dirección en unas obras o en cualquiera) cuando
+alguien recibe Dirección u otro rol que autoriza algo, cuando a alguien le quitan Dirección, cuando
+se restablece la contraseña de alguien con rol, cuando dan de baja a quien tiene Dirección, cuando
+reactivan a quien conserva Dirección u otro rol que autoriza algo, cuando a
+un rol asignado se le agrega una autorización (señales de `cuentas.usuarios` y `cuentas.roles`,
+conectadas en `ObrasConfig.ready`) y, con `obras.parametros`, cuando cambia el umbral de una obra.
 
 ```python
 avisos.avisar(
@@ -1282,11 +1450,11 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones») y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos con la cuenta aparte del navegador conocido (`cuentas/acceso.py`: el único que lee su cookie, firmada), **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones») y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
-| `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. |
+| `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. Su nombre, su categoría y su baja son de todas sus obras: `cambiar` los cambia solo si quien cambia toca todas las obras donde está, comparando con la fila del maistro tomada (su único candado, ADR 0010), y guarda el último cambio con quién y cuándo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
-| `obras/` (cont.) | Los parámetros de control de la obra (`obras/parametros.py`): cambiar su nombre, su fecha de corte o su umbral de autorización queda en el historial de cambios con lo que decía antes; las cifras del umbral, solo en el detalle del renglón. Si la obra ya usa su fecha de corte lo pregunta el formulario y, al guardar, otra vez con la obra tomada (`obras/ficha.py`). |
+| `obras/` (cont.) | Los parámetros de control de la obra (`obras/parametros.py`): cambiar su nombre, su fecha de corte o su umbral de autorización queda en el historial de cambios con lo que decía antes; las cifras del umbral las ve, debajo de la frase del renglón, solo quien ve costos en la obra. Si la obra ya usa su fecha de corte lo pregunta el formulario y, al guardar, otra vez con la obra tomada (`obras/ficha.py`). |
 | `obras/` (cont.) | El % de indirectos de la obra (`obras/indirectos.py`, ADR 0030), de 0 a 100 con dos decimales: lo fija en la casa de la obra quien tiene ahí «Fijar el % de indirectos», y el dominio lo vuelve a preguntar. El total de la bolsa de indirectos, que pide el presupuesto, le llega a la casa de la obra por `config/navegacion.py`. |
 | `presupuesto/` | Presupuestos publicados, lotes y partidas de control. El costo de Opus de cada insumo en la versión vigente de un presupuesto, leído del archivo con que se publicó (`presupuesto/costos_de_opus.py`), es el que congela cada renglón de pedido. El tipo de cada presupuesto (vivienda o urbanización, spec #525): `presupuesto/tipo_de_presupuesto.py` da la regla del orden en que se listan, su agrupación por tipo y sus rótulos, para esta app y las que los muestran; la lista de los de una obra, ya en ese orden, se pide a `vigente.lista_de_presupuestos` (`tests/test_un_solo_orden_de_presupuestos.py`). La explosión de insumos con opciones (spec #515): `presupuesto/explosion.py` es el único lugar que la filtra por tipo de recurso, la divide (por partida de Opus, por concepto o por partida de control) y la suma, de un renglón o de la obra, con la mano de obra a salario base, a salario real o a ambos; la pantalla, su Excel (`presupuesto/excel_de_la_explosion.py`, sobre la hoja común de los Excel, `presupuesto/hoja_de_excel.py`, que también usa `reportes`) y su hoja de impresión sin menú, que el navegador imprime o guarda como PDF, leen de ahí. Lo que se le dice al usuario cuando a una versión le falta el salario base de su mano de obra (se publicó antes de que el importador leyera salarios, o a tal categoría le falta en Opus) está escrito una vez, en `presupuesto/notas.py`: de ahí lo toman la explosión, su Excel, la revisión antes de publicar, Pagado contra ganado y, en un destajo cuyo importe de Opus va a salario real, el detalle del contrato y la pantalla de su renglón. Qué presupuestos mandan la mano de obra de la obra a salario real lo dice una sola regla, `vigente.les_falta_el_salario_base`, que leen la explosión de la obra, el valor ganado de mano de obra y el importe de Opus del alcance de un destajo. También ahí, la mano de obra con más de un salario base para la misma clave (spec #725): el aviso y sus pesos, que leen la revisión antes de publicar (`presupuesto/templatetags/varios_salarios.py`) y el importador. Si la obra tiene abierto su saldo inicial de avance, para que la revisión avise de la partida de la rama modelo que quedará fuera de los lotes, lo registra `avance` en `presupuesto/publicacion.py` (`registrar_saldo_inicial_abierto`). La medida del avance de cada partida de control en su lote (su total y su unidad, ADR 0031) la da `vigente.medidas`, y el nombre corto con que la hoja de avance la lista, `presupuesto/nombre_abreviado.py`. El importe de Opus de toda la obra, la suma de sus conceptos en los presupuestos vigentes con la bolsa de la obra o sin ella, lo da `vigente.importe_de_opus`: lo leen el reporte de costo y la bolsa de indirectos. Al publicar una versión, `presupuesto/avisos.py` avisa a quien elige las partidas de control en la obra lo que la versión le deja (cuántas partidas de control pendientes y conceptos sin partida; en la versión base, que elija sus partidas), en la bandeja de `obras/avisos.py`. |
 | `compras/` | Requisiciones (sin enviar y enviadas, leídas por insumo en `compras/por_insumo.py`, y las celdas de «Agregar por insumo» en `compras/captura_por_insumo.py`), saldo por requisitar, bolsa de la obra y artículos de indirectos (los que se piden a la bolsa de indirectos, con la misma numeración y la marca de su bolsa, `BolsaDelArticulo`, y no cuentan en la bolsa de la obra), proveedores, cotizaciones, compras previas, empresas (su logo, reducido para el PDF en `compras/imagenes.py`, que con `abrir` es además el único que decodifica una imagen subida, también las de `cobro/`: solo en los formatos que se le piden y hasta 25 megapíxeles, o 40 un plano de conjunto sin transparencia; lo vigila `tests/test_un_solo_abridor_de_imagenes.py`), la firma de autorización de cada obra (`compras/firmas_de_autorizacion.py`), pedidos (leídos por insumo en `compras/insumo_del_pedido.py`, con el reparto en orden y la división del excedente del pedido en proporción de `compras/reparto.py` y lo que dirección lee al autorizarlos en `compras/autorizacion_del_pedido.py`), el SKU del proveedor que el pedido recuerda por proveedor, clave de insumo y unidad para el siguiente (`compras/skus.py`, spec #86), recepciones (lo recibido por insumo en `compras/recibido_por_insumo.py`; lo que las apps de arriba revisan tras cada recepción lo registran en `compras.recepciones.TRAS_RECIBIR`) y facturas de los proveedores: subirlas, ligarlas y su estatus (`compras/facturas.py`), la bandeja de facturas (`compras/bandeja.py`), el cuadre de cada pedido (`compras/cuadre.py`), ligar desde «Pedidos por facturar», con lo que tiene el pedido (`compras/lo_que_tiene_el_pedido.py`), la suma de lo marcado (`compras/lo_marcado.py`), la comparación por línea (`compras/comparacion_por_linea.py`, ADR 0034) y los pares de su barra (`compras/tabla_de_la_comparacion.py`) y «Tomar como SKU» (`compras/tomar_el_sku.py`), y el token del script del SAT (`compras/token_del_script.py`). |
@@ -1298,7 +1466,7 @@ avisos.avisar(
 | `programa/` | El programa (corte 5): la aritmética de la semana de la obra (`programa/semanas.py`: la semana de una fecha, las 5 visibles y cuál está congelada); las actividades programadas (`programa/actividades.py`) con sus reglas en un solo lugar (`programa/reglas.py`), la hoja por lote y «Programar en varios lotes» (`programa/varios_lotes.py`: varias partidas, cada una a su paso, en la misma semana y en los lotes marcados, con un solo guardado); y el aviso diario de obra sin programa (`programa/avisos.py`, comando `avisar_sin_programa`). |
 | `programa/` (cont.) | El cumplimiento semanal, calculado al vuelo desde las capturas de avance (`programa/cumplimiento.py`: cumplidas / programadas por lote, presupuesto y obra en una semana congelada), y la reprogramación sugerida de lo no cumplido en la hoja del lote (`programa/sugerencia.py`), que se acepta de golpe o se descarta. Con el saldo inicial de avance de la obra abierto (`programa/reglas.py`, `avance_conocido`), el programa lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento ni sugerencia hasta el cierre. |
 | `programa/` (cont.) | El programa de entregas por contrato (`programa/entregas.py`): la fecha comprometida de cada lote con su historial, la entrega con la fecha del acta, el semáforo y la leyenda de entregas para imprimir. Un lote con fecha o entrega ya no sale del contrato (lo registra `programa` en `cobro/contratos.py`). |
-| `nomina/` | La mano de obra propia (corte 7, ADR 0015): la pantalla de maistros mayores (alta, edición, baja lógica y obras) con «mantener los maistros»; la nómina semanal, un monto por obra, maistro y semana de la obra guardado en masa (`nomina/semanal.py`), y la nómina previa de la obra (`nomina/previa.py`), sin estados ni autorización. El valor ganado de mano de obra se calcula al consultar, por semana y maistro, con la versión vigente (`nomina/valor_ganado.py`: importe de mano de obra de Opus sin `(%)mo` a salario base, y al lado a salario real, × incremento de paso, redondeado a centavos una vez por semana y maistro, no por captura; si a alguna versión vigente de la obra le falta el salario base de alguna categoría (`vigente.les_falta_el_salario_base`), toda la obra va a salario real; lo capturado sin maistro cuenta «sin maistro» si no lleva la marca de un contratista (`de_contratista`, que la captura guarda si la partida × lote era de uno al capturar); el saldo inicial, que no la lleva, cuenta si la partida × lote no es hoy de un contratista), y la pantalla de pagado contra ganado lo compara con lo pagado (`nomina/comparacion.py`: semanas, acumulados por maistro, total de la obra y nómina previa contra el saldo inicial, la diferencia contra el ganado a salario base, o a salario real con un aviso que dice de cada presupuesto al que le falta el salario base su causa: se publicó antes de que el importador leyera salarios, o a tal categoría le falta el salario en Opus; el ganado y la diferencia piden «ver costos»). Una obra con nóminas semanales ya no cambia los días de su semana (lo registra `nomina` en `obras/ficha.py`). Las cuotas de mano de obra (`nomina/cuotas.py`, spec #36): lo pagado en un mes de IMSS, de Infonavit y de impuesto sobre nómina por obra, ya repartido entre obras, guardado en masa por obra y mes como la nómina semanal; cuentan en el costo real de mano de obra desde el último día de su mes. |
+| `nomina/` | La mano de obra propia (corte 7, ADR 0015): la pantalla de maistros mayores (alta, edición, baja lógica y obras) con «mantener los maistros», que de cada uno solo nombra las obras donde quien la abre los mantiene: el nombre, la categoría y la baja de uno que está en varias obras los cambia quien los mantiene en todas, quien los mantiene en parte solo lo pone o lo quita en las suyas, y su ficha dice quién lo cambió al último; la nómina semanal, un monto por obra, maistro y semana de la obra guardado en masa (`nomina/semanal.py`), y la nómina previa de la obra (`nomina/previa.py`), sin estados ni autorización. El valor ganado de mano de obra se calcula al consultar, por semana y maistro, con la versión vigente (`nomina/valor_ganado.py`: importe de mano de obra de Opus sin `(%)mo` a salario base, y al lado a salario real, × incremento de paso, redondeado a centavos una vez por semana y maistro, no por captura; si a alguna versión vigente de la obra le falta el salario base de alguna categoría (`vigente.les_falta_el_salario_base`), toda la obra va a salario real; lo capturado sin maistro cuenta «sin maistro» si no lleva la marca de un contratista (`de_contratista`, que la captura guarda si la partida × lote era de uno al capturar); el saldo inicial, que no la lleva, cuenta si la partida × lote no es hoy de un contratista), y la pantalla de pagado contra ganado lo compara con lo pagado (`nomina/comparacion.py`: semanas, acumulados por maistro, total de la obra y nómina previa contra el saldo inicial, la diferencia contra el ganado a salario base, o a salario real con un aviso que dice de cada presupuesto al que le falta el salario base su causa: se publicó antes de que el importador leyera salarios, o a tal categoría le falta el salario en Opus; el ganado y la diferencia piden «ver costos»). Una obra con nóminas semanales ya no cambia los días de su semana (lo registra `nomina` en `obras/ficha.py`). Las cuotas de mano de obra (`nomina/cuotas.py`, spec #36): lo pagado en un mes de IMSS, de Infonavit y de impuesto sobre nómina por obra, ya repartido entre obras, guardado en masa por obra y mes como la nómina semanal; cuentan en el costo real de mano de obra desde el último día de su mes. |
 | `pagos/` | Pagos, de General (spec #35): lo por pagar de todas las obras donde el usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos (`pagos/acceso.py`). `pagos/lo_por_pagar.py` lo junta con los filtros de empresa y de obra: un renglón por cada factura con saldo y uno por lo por facturar de cada pedido con folio y vigente, leídos de `compras.por_pagar`, y uno por cada estimación de subcontrato autorizada con saldo y cada anticipo al contratista que cuenta con saldo, de `subcontratos.pagos`; cada renglón con su fecha de vencimiento, su fecha programada, su proximidad (vencido, esta semana, la próxima o después) y el monto que propone la página donde se registra su pago; aparte, lo a favor de cada pedido y de cada contrato, también el de un pedido cancelado con pagos. Las fechas de cada documento y moverlas, en `pagos/fechas.py`. «Registrar pago» de una empresa a un proveedor (spec #172, `pagos/registrar_pago.py`, con su formulario en `pagos/forms.py`): sus documentos con saldo en las obras donde quien paga registra pagos, los que llegan marcados y su captura, que registra `compras.pagos.registrar_transferencia`; se registra una sola vez (ADR 0032). `pagos/lo_retenido.py` lee lo retenido a los contratistas de esas obras (`subcontratos.retenido`) con los mismos filtros; el filtro de empresa (`pagos/filtro.py`) ofrece las empresas con algo por pagar, pagado o retenido, y «Sin empresa» si algún contrato con contratista de esas obras aún no la tiene; pedir en la dirección una obra que el filtro no ofrece da 404, como una que no existe, y con una empresa que no ofrece la pantalla se abre sin ese filtro y lo dice (el Excel del reporte lleva a su pantalla). El reporte de pagos de una semana o una quincena (`pagos/reporte.py`) y su Excel (`pagos/excel.py`). |
 | `pagos/` (cont.) | Los gastos indirectos de cada obra (spec #36), su único modelo (`GastoIndirecto`): lo que contabilidad carga a la bolsa de indirectos sin pasar por un pedido, ya pagado y sin IVA, así que no son por pagar; los captura, corrige y quita quien registra pagos en la obra (`pagos/gastos_indirectos.py`); la captura se registra una sola vez (ADR 0032). La bolsa de indirectos de una obra (`pagos/bolsa_de_indirectos.py`, ADR 0030): su total (el % de la obra sobre su importe de Opus sin la bolsa de la obra), lo cargado (lo recibido de los artículos de indirectos, menos lo devuelto, y los gastos indirectos, todo sin IVA), lo disponible, lo cargado a una fecha para el reporte de costo y el aviso de rebase, que revisa también cada recepción (`compras.recepciones.TRAS_RECIBIR`) y liga a la consulta que `reportes` le registra al arrancar. |
 | `reportes/` | El reporte de costo de cada obra (corte 8, ADR 0016), sin modelos: todo se calcula al consultar con la versión vigente, sin IVA y acumulado a la fecha que elige quien consulta («Acumulado al»; `reportes/costo.py`), con las notas de pantalla y Excel en `reportes/notas.py`. La vista de la obra compara por tipo de insumo (materiales y equipo, mano de obra, subcontrato) el presupuesto de las partidas de control, el presupuesto ganado (importe de Opus × paso validado) y el costo real (el consumo del almacén; las compras previas, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta cuando sale; la nómina previa, las semanales y las cuotas de mano de obra; el devengado de contratistas con lo ya estimado), con la bolsa, el renglón «Indirectos» (el total de la bolsa de indirectos, sin ganado, contra lo cargado a ella a la fecha), lo que no cubre ninguna partida y el cuadre del almacén (comprado + compras previas + traspasos + ajustes − en almacén = consumido, con lo consumido calculado aparte: el consumo y las compras previas; el sobrante que se les descuenta sale de los ajustes). Cada app dueña da su parte a una fecha: `almacen.libro.consumo` (por imputación) y `almacen.libro.consumo_por_dia` (el de la vista por semana, por día, en una lectura), `almacen.libro.cuadre` (las demás cifras del cuadre), `compras.recepciones.valuado`, `compras.previas.importes`, `subcontratos.devengado`, `nomina.semanal.por_semana`, `nomina.previa.monto_al`, `nomina.cuotas.por_ultimo_dia`, `pagos.bolsa_de_indirectos.cargado_al`. Lo ve quien tiene «ver reportes» y «ver costos». El reporte de la bolsa (`reportes/de_la_bolsa.py`) dice su total por presupuesto e insumo, lo comprometido y lo disponible de hoy, y lo recibido a una fecha y por semana de la obra; lo ve quien tiene «ver la bolsa». La consulta de la bolsa de indirectos de una obra (la vista `indirectos`, spec #36), sin Excel: su total, lo cargado y lo disponible, sus gastos y sus artículos con lo pedido y lo recibido; la abre quien abre el reporte de costo de la obra. El de ahorro de compra (`reportes/ahorro_de_compra.py`, spec #2) suma por pedido y por insumo el ahorro de compra de los pedidos emitidos o cerrados de la obra, con su Excel; lo ve quien tiene «ver costos» y además «ver reportes» o «ver la bolsa» (de serie, dirección, control de obra, contabilidad y compras; residente no). «Por pagar a contratistas», de General (`reportes/por_pagar.py`, su PDF con ReportLab en `reportes/pdf_por_pagar.py` y sus pantallas en `reportes/views_por_pagar.py`), lleva por obra lo que hay que pagarles a los contratistas en una semana de lunes a domingo, desde los saldos de `subcontratos.pagos`; lo ve quien abre los pagos de un contrato y ve costos en la obra. |
@@ -1390,14 +1558,21 @@ migraciones corren antes de arrancar (`preDeployCommand`).
 El web atiende con hilos (`gunicorn.conf.py`): Render le pone un solo proceso y, de uno en uno, una
 subida que esperaba al SAT dejaba sin contestar el health check. Con hilos gunicorn ya no corta una
 petición lenta, así que lo hace la app: pasado un minuto no escribe nada más en la base ni confirma
-lo que escribió (`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo; Postgres, 5 s para
-conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. En 512 MB, lo
+lo que escribió (`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo (y
+a lo más dos esperan al SAT a la vez); Postgres, 5 s para
+conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. Ese tope no ve la pausa de quien llega por
+Cloudflare, que junta el cuerpo antes de pasarlo: el 21 dic 2026 un envío de 44 s con una pausa de
+12 s llegó junto a gunicorn (888 ms en su bitácora). En 512 MB, lo
 pesado (subir XML, leer las compras previas, subir o revisar un presupuesto, armar el PDF de una
 estimación) corre de uno en uno (`archivos.turno`): quien no alcanza turno recibe un 503 y lo
 vuelve a intentar (el script del SAT, en su corrida siguiente).
 
 - **Primera vez:** `bash scripts/asistente-despliegue.sh` guía al administrador por R2, Render,
   el DNS de Cloudflare, el primer usuario, el primer respaldo y la prueba de restauración.
+- **Alerta de gasto de 5 USD en Cloudflare:** Manage Account › Billing › Billable Usage › Create
+  budget alert, con umbral de 5 USD al mes y el correo del administrador (asistente, etapa 2). Solo
+  avisa, una vez por periodo. Si el panel no la ofrece, cada trimestre, con la prueba de restauración
+  (`docs/respaldos.md`, sección A), revisa Billable Usage y el tamaño de la carpeta `fotos/`.
 - **Respaldos y cómo restaurar:** [`docs/respaldos.md`](docs/respaldos.md).
 - **Validar `render.yaml`:**
   `uvx check-jsonschema --schemafile https://render.com/schema/render.yaml.json render.yaml`.
@@ -1409,9 +1584,10 @@ vuelve a intentar (el script del SAT, en su corrida siguiente).
   `control-obra-v2_default` con `PG*`, `R2_ENDPOINT_URL` y `R2_RESPALDOS_*` apuntando al
   Postgres y al S3 locales.
 - **Restaurar en Render** un respaldo sobre una base con un esquema más nuevo:
-  `scripts/restaurar-respaldo.sh` (pide la dirección de la base sin mostrarla, guarda fuera del
-  repo una copia de lo que hay, vacía la base, restaura en una transacción y migra; ver
-  `docs/respaldos.md`, sección C). Los `*.dump` están en `.gitignore`.
+  `scripts/restaurar-respaldo.sh` (pide la dirección de la base sin mostrarla, comprueba que la
+  huella del archivo sea la de un respaldo que registró el cron, guarda fuera del repo una copia de
+  lo que hay, vacía la base, restaura en una transacción, conservando el registro de huellas, y
+  migra; ver `docs/respaldos.md`, sección C). Los `*.dump` están en `.gitignore`.
 
 ## Variables de entorno
 
@@ -1427,6 +1603,7 @@ En local se leen del `.env` del worktree; las del ambiente ganan.
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | `control_obra` | |
 | `POSTGRES_HOST`, `POSTGRES_PORT` | `127.0.0.1`, `5432` | `127.0.0.1` y no `localhost`, que en Windows prueba IPv6. |
 | `POSTGRES_PRUEBAS_PORT` | el de `POSTGRES_PORT` | Solo bajo pytest: `5433`, el Postgres nativo de las pruebas locales. El CI no la define. |
+| `POSTGRES_PRUEBAS_USER`, `POSTGRES_PRUEBAS_PASSWORD` | los de `POSTGRES_USER` y `POSTGRES_PASSWORD` | Solo bajo pytest: el usuario de las pruebas locales (`control_obra_pruebas`, sin superusuario) y su clave. Las escribe `scripts/postgres-de-pruebas.ps1 env`; vacías cuentan como ausentes. El CI no las define. |
 | `PROXIES_DE_CONFIANZA` | `0` | Proxies delante de la app, para leer la IP real de `X-Forwarded-For`. Vacía es como no tenerla; con algo que no es un número nada arranca, tampoco el build (`config/settings.py`). En Render el web no arranca si falta o es menor que 1 (`gunicorn.conf.py`); hoy es `2`. |
 | `COBRO_AL_CLIENTE` | apagado | El interruptor «Cobro al cliente» (#487): `1` enciende los contratos con el cliente, sus estimaciones, los firmantes y el programa de entregas. Apagado, sus ligas no salen y sus pantallas responden 404; lo capturado se queda guardado (`config/interruptores.py`). `render.yaml` no lo define: en Render se enciende agregándolo en el panel del servicio. Las pruebas corren encendidas (`conftest.py`). |
 | `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | vacías | Cloudflare R2 de las fotos (`archivos`, bucket `control-obra`): la llave del web, que solo alcanza ese bucket. En local, el S3 de Docker (ver «Fotos»); nunca credenciales reales. |

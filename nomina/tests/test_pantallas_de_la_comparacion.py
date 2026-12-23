@@ -296,7 +296,9 @@ def _destajo_de_muros(g, *partidas):
     control = get_user_model().objects.get(username="control")
     muros = next(p for p in vigente.posiciones(g.presupuesto) if p.nombre == "Muros")
     elegido = contrato(g.obra, control, tipo="destajo")
-    contratos.editar(elegido, contratos.Entra(muros.clave, list(partidas), D("1500")))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Entra(muros.clave, list(partidas), D("1500"))
+    )
     return autorizado(elegido, control, g.direccion)
 
 

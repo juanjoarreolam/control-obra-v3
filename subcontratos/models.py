@@ -82,6 +82,14 @@ class ContratoConContratista(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     enviado_en = models.DateTimeField(null=True)
+    intervinieron = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="+",
+        blank=True,
+        help_text="Quienes lo llenaron o lo enviaron en cualquier momento (ni un rechazo ni un "
+        "reenvío los borra): con quien lo creó y quien lo envió, sus autores, que no lo autorizan "
+        "salvo dirección.",
+    )
     autorizado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
@@ -429,6 +437,13 @@ class EstimacionDeSubcontrato(ConFechasPuestas):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     enviada_en = models.DateTimeField(null=True)
+    intervinieron = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="+",
+        blank=True,
+        help_text="Quienes la llenaron o la enviaron en cualquier momento (ni un rechazo ni un "
+        "reenvío los borra): con quien la envió, sus autores, que no la autorizan salvo dirección.",
+    )
     autorizada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )

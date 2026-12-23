@@ -194,6 +194,7 @@ dependencies = [
     { name = "pypdf" },
     { name = "python-dotenv" },
     { name = "reportlab" },
+    { name = "satcfdi" },
     { name = "whitenoise" },
 ]
 
@@ -212,7 +213,6 @@ importador = [
 sat = [
     { name = "keyring" },
     { name = "requests" },
-    { name = "satcfdi" },
 ]
 
 [package.metadata]
@@ -227,6 +227,7 @@ requires-dist = [
     { name = "pypdf", specifier = ">=6.21.4" },
     { name = "python-dotenv", specifier = ">=1.2" },
     { name = "reportlab", specifier = ">=4.4" },
+    { name = "satcfdi", specifier = ">=26.10.1" },
     { name = "whitenoise", specifier = ">=6.12.0" },
 ]
 
@@ -243,7 +244,6 @@ importador = [{ name = "pymssql", specifier = ">=2.4.4" }]
 sat = [
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "requests", specifier = ">=2.34.2" },
-    { name = "satcfdi", specifier = ">=26.10.1" },
 ]
 
 [[package]]

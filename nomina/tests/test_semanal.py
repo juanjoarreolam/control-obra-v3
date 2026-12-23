@@ -119,7 +119,7 @@ def test_un_maistro_que_no_esta_en_la_obra_no_se_captura(obra, rh, tres):
     valle = crear_obra("Real del Valle")
     de_otra = crear_maistro(valle, nombre="Rafa Luna")
     baja = tres[0]
-    maistros.cambiar(baja, nombre=baja.nombre, activo=False, obras=[obra], entre=[obra])
+    maistros.cambiar(rh, baja, nombre=baja.nombre, activo=False, obras=[obra], entre=[obra])
     en_curso = semanas.en_curso(obra)
 
     with pytest.raises(semanal.NominaRechazada, match="Rafa Luna"):
@@ -136,7 +136,7 @@ def test_el_que_salio_de_la_obra_aparece_solo_en_las_semanas_en_que_tiene_monto(
     pasada = en_curso.anterior()
     semanal.guardar(rh, obra, pasada, {chuy: D("4500")})
 
-    maistros.cambiar(chuy, nombre=chuy.nombre, activo=True, obras=[], entre=[obra])
+    maistros.cambiar(rh, chuy, nombre=chuy.nombre, activo=True, obras=[], entre=[obra])
 
     assert [r.maistro.nombre for r in semanal.de_la_semana(obra, pasada)] == [
         "Chuy Ibarra",
@@ -153,7 +153,7 @@ def test_el_monto_de_quien_ya_salio_se_corrige_y_se_borra(obra, rh, tres):
     chuy, *_ = tres
     pasada = semanas.en_curso(obra).anterior()
     semanal.guardar(rh, obra, pasada, {chuy: D("4500")})
-    maistros.cambiar(chuy, nombre=chuy.nombre, activo=False, obras=[], entre=[obra])
+    maistros.cambiar(rh, chuy, nombre=chuy.nombre, activo=False, obras=[], entre=[obra])
 
     semanal.guardar(rh, obra, pasada, {chuy: D("4400")})
     assert _montos(obra, pasada) == {"Chuy Ibarra": D("4400")}

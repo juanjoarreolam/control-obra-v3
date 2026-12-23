@@ -51,7 +51,9 @@ def subcontrato(obra, control, residente, direccion, muros, time_machine, archiv
             100,
             maistro=el_maistro(obra),
         )
-        estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
+        estimaciones.agregar_deduccion(
+            elegido.creado_por, elegido, texto="Material surtido", monto=D("150")
+        )
         return elegido
 
     return hacer
@@ -306,7 +308,9 @@ def test_sin_acumulado_y_sin_estimaciones_enviadas_se_quita(
     elegido = subcontrato((FONDO, "5", "0"), (VICIOS, "2", "0"))
     vicios = elegido.retenciones.get(nombre=VICIOS)
     # Lo que el borrador le sobrescribió se va con ella.
-    estimaciones.sobrescribir_retencion(elegido, vicios, monto=D("100"), motivo="Revisión")
+    estimaciones.sobrescribir_retencion(
+        elegido.creado_por, elegido, vicios, monto=D("100"), motivo="Revisión"
+    )
 
     cambio = contratos.proponer_cambio(
         control, elegido, "Sin vicios ocultos", contratos.SinRetencion(vicios)
@@ -382,7 +386,9 @@ def test_la_que_esta_en_una_estimacion_enviada_no_se_quita_aunque_ahi_retuviera_
     vicios = elegido.retenciones.get(nombre=VICIOS)
     if sobrescrita:
         monto, motivo = sobrescrita
-        estimaciones.sobrescribir_retencion(elegido, vicios, monto=D(monto), motivo=motivo)
+        estimaciones.sobrescribir_retencion(
+            elegido.creado_por, elegido, vicios, monto=D(monto), motivo=motivo
+        )
     enviada = estimaciones.enviar(control, elegido)
     if autorizada:
         estimaciones.autorizar(direccion, enviada)

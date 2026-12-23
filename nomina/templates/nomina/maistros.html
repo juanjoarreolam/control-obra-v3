@@ -33,12 +33,12 @@
           </tr>
         </thead>
         <tbody>
-          {% for m, lo_corrige in filas %}
+          {% for m, lo_corrige, obras in filas %}
             <tr data-maistro="{{ m.pk }}"{% if not m.activo %} class="renglon--apagado"{% endif %}>
               <td class="celda--titulo">{% if lo_corrige %}<a class="folio" href="{% url 'nomina:maistro' m.pk %}">{{ m.nombre }}</a>{% else %}<strong>{{ m.nombre }}</strong>{% endif %}</td>
               <td class="celda--folio">{{ m.categoria|default:"—" }}</td>
               <td class="celda--estado">{% if not m.activo %}<span class="etiqueta etiqueta--retirado">Dado de baja</span>{% endif %}</td>
-              <td class="celda--fecha maistros__obras">{% for obra in m.obras.all %}{{ obra.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">En ninguna obra</span>{% endfor %}</td>
+              <td class="celda--fecha maistros__obras" data-obras-del-maistro>{% for obra in obras %}{{ obra.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">{% if m.obras.all %}En otras obras{% else %}En ninguna obra{% endif %}</span>{% endfor %}</td>
               <td class="celda--oculta maistros__accion">{% if lo_corrige %}<a href="{% url 'nomina:maistro' m.pk %}">Corregir</a>{% endif %}</td>
             </tr>
           {% endfor %}

@@ -196,7 +196,7 @@ def con_avance(obra, control, residente, direccion, c, time_machine, archivos_en
             maistro=el_maistro(obra),
         )
     _hoy(time_machine, 9)
-    estimaciones.cambiar_periodo(destajo, inicio=_dia(5), fin=_dia(9))
+    estimaciones.cambiar_periodo(destajo.creado_por, destajo, inicio=_dia(5), fin=_dia(9))
     return destajo
 
 

@@ -230,10 +230,10 @@ def test_el_ajuste_acepta_la_unidad_que_aplica_y_rechaza_la_de_otra_clave(dos):
 def test_el_conteo_acepta_la_unidad_que_aplica_y_rechaza_la_de_otra_clave(dos):
     arboleda, _, kilo, lata = dos
     conteo = conteos.crear(arboleda.almacenista, arboleda.obra)
-    renglon = conteos.agregar(conteo, arboleda.insumo("MAT-CEM"))
+    renglon = conteos.agregar(conteo.creado_por, conteo, arboleda.insumo("MAT-CEM"))
 
     with pytest.raises(conteos.ConteoRechazado, match="«lata» no es una unidad"):
-        conteos.contar(renglon, D("400"), unidad=lata)
-    conteos.contar(renglon, D("400"), unidad=kilo)
+        conteos.contar(renglon.conteo.creado_por, renglon, D("400"), unidad=lata)
+    conteos.contar(renglon.conteo.creado_por, renglon, D("400"), unidad=kilo)
     renglon.refresh_from_db()
     assert (renglon.unidad, renglon.factor, renglon.contado_en_opus) == ("kilo", D("0.02"), D("8"))

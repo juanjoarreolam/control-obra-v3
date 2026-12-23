@@ -293,6 +293,7 @@ def test_sin_token_o_con_uno_revocado_contesta_401_sin_listas_y_con_un_xml_sube_
                 "archivo": "A3.xml",
                 "que_paso": "nueva",
                 "motivo": "",
+                "codigo": "",
                 "uuid": "8E2A5C7F-3B9D-4E1A-A6C4-1F8D0B3E5A92",
             }
         ]

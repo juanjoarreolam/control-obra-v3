@@ -66,7 +66,9 @@ def del_block(obra, control, direccion, muros, time_machine):
     elegido = contrato(obra, control)
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     con_alcance(elegido, muros["Muro N1"], D("60000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5))
+    )
     return autorizado(elegido, control, direccion)
 
 

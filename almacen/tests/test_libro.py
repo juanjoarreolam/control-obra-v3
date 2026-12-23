@@ -13,6 +13,7 @@ import pytest
 
 from almacen import ajustes, conteos, libro, traspasos
 from almacen.models import MotivoDeAjuste
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from almacen.unidades import Cantidad, Unidad, lo_mas_que_sale
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import lotificacion, partidas, vigente
@@ -317,8 +318,8 @@ def test_el_traspaso_enviado_y_el_ajuste_en_menos_no_son_consumo_y_el_faltante_i
         cemento, Cantidad(D("50")), costo_unitario=D("100"), origen=arboleda, quien=almacenista
     )
     inicial = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(inicial.renglones.get(), D("40"))
-    conteos.terminar(almacenista, inicial)
+    conteos.contar(inicial.creado_por, inicial.renglones.get(), D("40"))
+    hacer_inventario_inicial(almacenista, inicial)
 
     traspasos.enviar(almacenista, arboleda, alameda, [traspasos.PorEnviar(cemento, D("5"))])
     merma = ajustes.solicitar(
@@ -366,8 +367,8 @@ def test_el_consumo_por_dia_va_por_fecha_local_y_aparta_el_faltante_inicial(
         cemento, Cantidad(D("10")), costo_unitario=D("200"), origen=arboleda, quien=almacenista
     )
     inicial = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(inicial.renglones.get(insumo=cemento), D("9"))
-    conteos.terminar(almacenista, inicial)  # falta 1 × 200, sin partida
+    conteos.contar(inicial.creado_por, inicial.renglones.get(insumo=cemento), D("9"))
+    hacer_inventario_inicial(almacenista, inicial)  # falta 1 × 200, sin partida
     # Una salida el 15 (hora local), otra el 16 y otra el 17; el 17 vuelve toda: suma cero.
     for dia, hora, cantidad in ((16, 5, "1"), (16, 18, "2"), (17, 18, "4")):
         time_machine.move_to(datetime(2026, 10, dia, hora, 30, tzinfo=UTC), tick=False)

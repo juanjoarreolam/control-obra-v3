@@ -17,16 +17,19 @@ from django.core.paginator import Paginator
 from django.db.models import Case, Prefetch, Value, When
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from almacen.unidades import Cantidad
 from compras import (
     autorizacion_del_pedido,
     comparativo,
+    facturado_de_mas,
     lo_que_volvio,
     pagos,
     pedidos,
     recepciones,
+    umbral,
 )
 from compras.acceso import PAGOS, PEDIDOS
 from compras.forms_pedidos import FormularioDePedido
@@ -43,7 +46,7 @@ from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
 from compras.views_pagos import bloque_del_cuadre
 from cuentas import doble_envio, enviados
 from cuentas.acciones import Accion
-from cuentas.permisos import exigir, puede
+from cuentas.permisos import exigir, puede, tiene
 from obras.models import Obra
 from presupuesto import vigente
 
@@ -158,9 +161,7 @@ def nuevo_pedido(request, obra_pk):
             if pedido.estado == EstadoDePedido.EMITIDO:
                 messages.success(request, f"Pedido {pedido.folio} emitido.")
             else:
-                messages.success(
-                    request, "El pedido rebasa el umbral de la obra: quedó por autorizar."
-                )
+                messages.success(request, _quedo_por_autorizar(pedido))
             return redirect("compras:pedido", pk=pedido.pk)
     if envia and (ya := _si_ya_se_creo(request, obra)):
         return ya
@@ -169,11 +170,40 @@ def nuevo_pedido(request, obra_pk):
         "proveedor": proveedor,
         "form": form,
         "ve_costos": ve_costos,
-        # El aviso del motivo antes de enviar, con el total que abre la pantalla: un monto.
-        "rebasa_el_umbral": ve_costos and form.total_con_iva() > obra.umbral_de_autorizacion,
         "sin_empresas": not Empresa.objects.exists(),
     }
+    if ve_costos:
+        # El aviso del motivo antes de enviar, con lo que cuenta para el umbral lo que abre la
+        # pantalla y los pedidos recientes a este proveedor (ADR 0036): montos, solo para quien ve
+        # costos. Quien no los ve lo sabe al enviar.
+        recientes = umbral.recientes(obra, proveedor, timezone.localdate())
+        valor = form.valor_para_el_umbral()
+        contexto |= {
+            "recientes": recientes,
+            "valor_para_el_umbral": valor,
+            "cuenta_distinto": valor != form.total_con_iva(),
+            "rebasa_el_umbral": umbral.medir(
+                valor, recientes.suma, obra.umbral_de_autorizacion
+            ).rebasa,
+        }
     return render(request, "compras/nuevo_pedido.html", contexto)
+
+
+def _quedo_por_autorizar(pedido: Pedido) -> str:
+    """El mensaje de un pedido nuevo por autorizar: si rebasó el umbral solo por sumarle los
+    pedidos recientes a su proveedor, lo dice (sin montos: lo lee también quien no ve costos). La
+    medida es la de `pedidos.crear`: lo que guardó y el umbral de la obra que tomó al medirlo."""
+    medida = umbral.medir(
+        pedido.valor_para_el_umbral,
+        pedido.recientes_para_el_umbral,
+        pedido.obra.umbral_de_autorizacion,
+    )
+    if medida.por_la_suma:
+        return (
+            "Con los otros pedidos a este proveedor de los últimos 7 días, el pedido rebasa el "
+            "umbral de la obra: quedó por autorizar."
+        )
+    return "El pedido rebasa el umbral de la obra: quedó por autorizar."
 
 
 def _preguntar(request, obra):
@@ -267,10 +297,51 @@ def pedido(request, pk):
         # Lo que exige el cierre: que tenga recepciones, aunque se haya devuelto lo recibido.
         "cierra": edita and emitido and bool(sus_recepciones),
         "con_pdf": elegido.numero is not None and ve_costos,
+        "facturado_de_mas": _facturado_de_mas(request.user, elegido, ve_costos),
         **_pagos(request.user, elegido, ve_costos),
         **bloque_del_cuadre(request.user, elegido, ve_costos),
     }
     return render(request, "compras/pedido.html", contexto)
+
+
+def _facturado_de_mas(usuario, pedido: Pedido, ve_costos: bool) -> dict | None:
+    """La sección «Facturado de más por autorizar» (`compras.facturado_de_mas`), o None si nada
+    espera: las facturas que esperan, con su monto solo a quien ve costos, la huella de lo que se
+    ve y si `usuario` lo autoriza."""
+    if pedido.numero is None:
+        return None
+    espera = facturado_de_mas.por_autorizar(pedido)
+    if espera is None:
+        return None
+    return {
+        "esperan": [
+            {
+                "folio": d.factura.folio_mostrado,
+                "fecha": d.factura.fecha_emision,
+                "espera": d.espera if ve_costos else None,
+            }
+            for d in espera.esperan
+        ],
+        "en_espera": espera.en_espera if ve_costos else None,
+        "huella": facturado_de_mas.huella(espera),
+        "autoriza": facturado_de_mas.puede_autorizar(usuario, pedido, espera),
+    }
+
+
+@require_POST
+def autorizar_facturado_de_mas(request, pk):
+    """Autoriza lo facturado de más del pedido (`compras.facturado_de_mas`). Quien no tiene el
+    permiso en su obra recibe un 403; el autor sin dirección, el rechazo con su razón."""
+    elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
+    if not tiene(request.user, Accion.AUTORIZAR_PEDIDOS, elegido.obra):
+        raise PermissionDenied
+    try:
+        facturado_de_mas.autorizar(request.user, elegido, request.POST.get("huella", ""))
+    except facturado_de_mas.FacturadoDeMasRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Se autorizó lo facturado de más del {elegido}.")
+    return redirect("compras:pedido", pk=elegido.pk)
 
 
 @require_POST

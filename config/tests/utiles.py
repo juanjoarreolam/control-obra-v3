@@ -72,7 +72,7 @@ def con_existencia(g, quien, cantidad="10"):
 def conteo_enviado(quien, obra):
     """`quien` abre un conteo de lo que hay (un solo insumo), lo cuenta en 8 y lo envía."""
     conteo = conteos.crear(quien, obra, todos=True)
-    conteos.contar(conteo.renglones.get(), D("8"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("8"))
     conteos.terminar(quien, conteo)
     return conteo
 
@@ -112,10 +112,14 @@ def contrato_por_autorizar(
         anticipo_por_amortizar=anticipo_por_amortizar,
     )
     subcontratos.editar(
-        elegido, subcontratos.Entra(posicion.clave, en_lotes(posicion, *edificios), D("1500"))
+        elegido.creado_por,
+        elegido,
+        subcontratos.Entra(posicion.clave, en_lotes(posicion, *edificios), D("1500")),
     )
     if anticipo:
-        subcontratos.editar(elegido, subcontratos.Anticipo(anticipo, del_anticipo))
+        subcontratos.editar(
+            elegido.creado_por, elegido, subcontratos.Anticipo(anticipo, del_anticipo)
+        )
     subcontratos.enviar(envia or quien, elegido)
     return elegido
 
@@ -148,7 +152,9 @@ def por_autorizar_en_otra_obra(archivos_en_memoria, nombre: str, sufijo: str):
     subcontratos.autorizar(otra.direccion, con_estimacion)
     capturar_con_foto(archivos_en_memoria, otra.residente, otra.obra, [otra.cimentacion(1)], 100)
     hoy = timezone.localdate()
-    estimaciones_de_subcontrato.cambiar_periodo(con_estimacion, inicio=hoy, fin=hoy)
+    estimaciones_de_subcontrato.cambiar_periodo(
+        con_estimacion.creado_por, con_estimacion, inicio=hoy, fin=hoy
+    )
     estimaciones_de_subcontrato.enviar(control, con_estimacion)
 
 

@@ -49,7 +49,9 @@ def con_dos(obra, control, residente, direccion, muros, time_machine, archivos_e
         100,
         maistro=el_maistro(obra),
     )
-    estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
+    estimaciones.agregar_deduccion(
+        elegido.creado_por, elegido, texto="Material surtido", monto=D("150")
+    )
     return elegido
 
 
@@ -99,7 +101,9 @@ def test_cada_retencion_se_sobrescribe_aparte_y_el_rechazo_conserva_la_sobrescri
     con_dos, control, direccion
 ):
     vicios = con_dos.retenciones.get(nombre=VICIOS)
-    estimaciones.sobrescribir_retencion(con_dos, vicios, monto=D("0"), motivo="Sin vicios")
+    estimaciones.sobrescribir_retencion(
+        con_dos.creado_por, con_dos, vicios, monto=D("0"), motivo="Sin vicios"
+    )
     esperadas = [
         (FONDO, D("617.28"), D("617.28"), ""),
         (VICIOS, D("246.91"), D("0.00"), "Sin vicios"),
@@ -113,7 +117,7 @@ def test_cada_retencion_se_sobrescribe_aparte_y_el_rechazo_conserva_la_sobrescri
     estimaciones.rechazar(direccion, enviada, "Revisa el periodo")
     assert _sobrescritas(estimaciones.borrador(con_dos).caratula.actual) == esperadas
 
-    estimaciones.sobrescribir_retencion(con_dos, vicios, monto=None, motivo="")
+    estimaciones.sobrescribir_retencion(con_dos.creado_por, con_dos, vicios, monto=None, motivo="")
     fila = estimaciones.borrador(con_dos).caratula.actual
     assert (_por_retencion(fila), fila.liquido) == (
         [(FONDO, D("617.28")), (VICIOS, D("246.91"))],
@@ -126,7 +130,7 @@ def test_no_se_sobrescribe_la_retencion_de_otro_contrato(obra, control, con_dos)
 
     with pytest.raises(estimaciones.EstimacionRechazada, match="no es de este contrato"):
         estimaciones.sobrescribir_retencion(
-            con_dos, otro.retenciones.get(), monto=D("10"), motivo="Por error"
+            con_dos.creado_por, con_dos, otro.retenciones.get(), monto=D("10"), motivo="Por error"
         )
     assert _por_retencion(estimaciones.borrador(con_dos).caratula.actual) == [
         (FONDO, D("617.28")),

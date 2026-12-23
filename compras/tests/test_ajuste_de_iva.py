@@ -214,19 +214,25 @@ def test_cemento_y_arena_al_cero_por_ciento_no_llevan_ajuste_de_iva_ni_de_un_cen
     assert not Pedido.objects.exists()
 
 
-# El umbral se juzga con el total que lleva el ajuste.
+# El umbral se juzga con lo mayor entre lo pedido con IVA de 16 % por renglón, sin restar el ajuste,
+# y el total que lleva el ajuste (ADR 0036): la arena al 0 % cuenta 304.00 + 48.64, y el pedido,
+# 2,614.64 aunque su total con el ajuste de 12.50 sea 2,578.50 o con el de -1.00, 2,565.00.
 
 
 @pytest.mark.parametrize(
     ("umbral", "ajuste", "estado", "folio"),
     [
-        ("2578.50", "12.50", EstadoDePedido.EMITIDO, "CA-1"),
-        ("2578.50", "12.51", EstadoDePedido.POR_AUTORIZAR, "Sin folio"),
-        ("2565.00", None, EstadoDePedido.POR_AUTORIZAR, "Sin folio"),
-        ("2565.00", "-1.00", EstadoDePedido.EMITIDO, "CA-1"),
+        ("2614.64", "12.50", EstadoDePedido.EMITIDO, "CA-1"),
+        ("2614.63", "12.50", EstadoDePedido.POR_AUTORIZAR, "Sin folio"),
+        ("2578.50", "12.50", EstadoDePedido.POR_AUTORIZAR, "Sin folio"),
+        ("2614.64", "-1.00", EstadoDePedido.EMITIDO, "CA-1"),
+        ("2614.63", "-1.00", EstadoDePedido.POR_AUTORIZAR, "Sin folio"),
+        # Con un ajuste que sube el total por encima, cuenta el total: 2,616.00.
+        ("2616.00", "50.00", EstadoDePedido.EMITIDO, "CA-1"),
+        ("2615.99", "50.00", EstadoDePedido.POR_AUTORIZAR, "Sin folio"),
     ],
 )
-def test_el_umbral_se_juzga_con_el_total_que_lleva_el_ajuste_de_iva(
+def test_el_umbral_cuenta_el_16_por_ciento_y_no_resta_el_ajuste_de_iva(
     g, cemex, robledo, umbral, ajuste, estado, folio
 ):
     g.obra.umbral_de_autorizacion = D(umbral)

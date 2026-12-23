@@ -1,16 +1,33 @@
 """Alta, cambios y restablecimiento de contraseña de usuarios, con su historial de cambios.
 
 Regla fija (ADR 0002): siempre queda al menos un administrador activo. A los superusuarios y a
-los usuarios staff solo los cambia un superusuario, también sus roles (`obras.asignaciones`): el
-admin de Django es solo para emergencias técnicas (ADR 0004).
+los usuarios staff solo los cambia un superusuario, también sus roles (`obras.asignaciones`) y los
+permisos que les quita un rol que tienen (`cuentas.roles`): el admin de Django es solo para
+emergencias técnicas (ADR 0004).
+
+Restablecer una contraseña, dar de baja a alguien y reactivarlo envían una señal
+(`contrasena_restablecida`, `dado_de_baja`, `reactivado`) para que `obras` avise a dirección
+(ADR 0002).
 """
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.dispatch import Signal
 
 from cuentas import historial
+
+# Se envía dentro de la transacción de `restablecer_contrasena`, con `quien` y `usuario`: `obras` la
+# conecta al arrancar para avisar a dirección (`cuentas` no conoce las obras). Con `send` y no
+# `send_robust`: si el aviso falla, la contraseña no cambia.
+contrasena_restablecida = Signal()
+# Igual, dentro de la transacción de `cambiar` cuando deja a `usuario` dado de baja: `obras` avisa a
+# dirección si la tenía.
+dado_de_baja = Signal()
+# Igual, cuando `cambiar` lo deja activo otra vez: `obras` avisa a dirección si conserva Dirección
+# u otro rol que autoriza algo.
+reactivado = Signal()
 
 CAMPOS_EDITABLES = (
     "first_name",
@@ -71,6 +88,9 @@ def cambiar(quien, usuario, **nuevos) -> dict:
     historial.registrar(
         quien, f"Cambió a {actual.username}: {resumen}.", usuario=actual, detalle=diferencias
     )
+    if "is_active" in diferencias:
+        senal = reactivado if actual.is_active else dado_de_baja
+        senal.send(sender=cambiar, quien=quien, usuario=actual)
     return diferencias
 
 
@@ -81,6 +101,7 @@ def restablecer_contrasena(quien, usuario, temporal: str) -> None:
     usuario.debe_cambiar_contrasena = True
     usuario.save(update_fields=["password", "debe_cambiar_contrasena"])
     historial.registrar(quien, f"Restableció la contraseña de {usuario.username}.", usuario=usuario)
+    contrasena_restablecida.send(sender=restablecer_contrasena, quien=quien, usuario=usuario)
 
 
 def _bloquear_con_los_administradores(usuario):

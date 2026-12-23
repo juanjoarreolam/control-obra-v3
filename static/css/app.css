@@ -1168,7 +1168,7 @@ p.espera { justify-content: flex-start; color: var(--warning-text); font-size: v
 .tabla--captura .captura__cantidad { min-width: 15rem; }
 .tabla--captura .captura__cantidad .en-linea { flex-wrap: nowrap; }
 .tabla--captura .captura__cantidad input[type="number"] { width: 7.5rem; flex: 1 1 7.5rem; }
-.tabla--captura .captura__cantidad > .tenue { display: block; margin-top: 0.25rem; }
+.tabla--captura .captura__cantidad > .tenue, .tabla--captura .celda--captura > .tenue { display: block; margin-top: 0.25rem; }
 .tabla--captura .captura__cantidad .mensaje { margin-top: 0.375rem; font-size: var(--t-chico); }
 @media (max-width: 39.99rem) {
   .tabla--captura .captura__cantidad { grid-column: 1; min-width: 0; }
@@ -2370,20 +2370,28 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 /* La barra de comparación de «Pedidos por facturar» (ticket #155, DESIGN.md): sale con la primera
    marcada y flota fija al pie, del ancho del panel; en el celular, sobre la navegación inferior.
    Plegada ocupa un renglón: lo marcado a la izquierda y los botones a la derecha; en el celular,
-   dos: arriba la falta con lo marcado y abajo Ligar, a todo el ancho. A diferencia de la barra de
-   envío, sigue flotando en la ventana baja: no tiene regla en ella. El panel deja abajo su alto,
-   para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre. */
+   dos: arriba la falta con lo marcado y abajo Ligar, a todo el ancho; lo tenue no sale, y los avisos
+   de lo que deja de contar sí, entre los dos. A diferencia de la barra de envío, sigue flotando en
+   la ventana baja: no tiene regla en ella. */
 .barra-comparar { position: fixed; z-index: 8; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; max-height: 70vh; padding: 0.625rem 0.625rem 0.625rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
 .barra-comparar__suma { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
 .barra-comparar__suma p { margin: 0; font-variant-numeric: tabular-nums; }
-.barra-comparar__suma .tenue { font-size: var(--t-chico); }
+.barra-comparar__suma .tenue, .barra-comparar__suma .aviso-exceso { font-size: var(--t-chico); }
 .barra-comparar__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .barra-comparar__acciones .boton { margin: 0; }
 /* El resumen por veredicto (ticket #158): entre lo marcado y los botones; en el celular, solo con
    la barra desplegada, para que plegada siga en dos renglones. */
 .barra-comparar__resumen { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.contenido:has(.barra-comparar) { padding-bottom: calc(var(--alto-navinf) + 9rem + env(safe-area-inset-bottom)); }
-html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5rem + env(safe-area-inset-bottom)); }
+/* Los avisos van juntos en un bloque con tope: cuatro renglones y pico (el que queda a medias dice
+   que hay más), que se recorren por dentro si no caben. */
+html:has(.barra-comparar__avisos) { --alto-de-los-avisos: calc(4.75 * 1.45 * var(--t-chico)); }
+.barra-comparar__avisos { display: flex; flex-direction: column; gap: 0.125rem; max-height: var(--alto-de-los-avisos); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* Lo que la barra plegada tapa al pie de la ventana, a lo más: con los botones en dos renglones,
+   como cuando Ligar dice por cuánto rebasa, y con los avisos en su tope. El panel lo deja abajo,
+   para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre; en una ventana
+   muy baja (el celular acostado), sin comerse el lugar de lo que toma el foco entre las barras. */
+html:has(.barra-comparar) { --bajo-la-barra: calc(var(--alto-navinf) + 10.25rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); scroll-padding-bottom: min(var(--bajo-la-barra), 100dvh - var(--alto-barra) - 5.5rem); }
+.contenido:has(.barra-comparar) { padding-bottom: var(--bajo-la-barra); }
 @media (max-width: 63.99rem) {
   .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
   .barra-comparar__acciones { width: 100%; }
@@ -2392,8 +2400,7 @@ html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5
 }
 @media (min-width: 64rem) {
   .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
-  .contenido:has(.barra-comparar) { padding-bottom: 8rem; }
-  html:has(.barra-comparar) { scroll-padding-bottom: 7rem; }
+  html:has(.barra-comparar) { --bajo-la-barra: calc(10.75rem + var(--alto-de-los-avisos, 0rem)); }
 }
 /* La barra desplegada (ticket #157): «Ver comparación» es un <details> entre los botones de la
    barra, que abre solo, también sin JavaScript. Su cuerpo, los pares, sube desde la barra, de su
@@ -4132,23 +4139,24 @@ details.cobro-ligadas > summary { width: fit-content; }
 }
 
 /* ───────────── Historial de cambios (cuentas/historial.html) ───────────── */
-.tabla--bitacora .bitacora__cuando, .tabla--bitacora .bitacora__quien { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tabla--bitacora .bitacora__cuando { color: var(--text-muted); }
+.tabla--historial-de-cambios .historial-de-cambios__cuando, .tabla--historial-de-cambios .historial-de-cambios__quien { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabla--historial-de-cambios .historial-de-cambios__cuando { color: var(--text-muted); }
 /* Los permisos de un cambio de rol: su verbo y un renglón por grupo del editor (#333). */
-.tabla--bitacora .bitacora__permisos { margin-top: 0.375rem; }
-.tabla--bitacora .bitacora__permisos > p { font-size: var(--t-chico); }
-.tabla--bitacora .bitacora__permisos ul { margin: 0; padding: 0; list-style: none; }
-.tabla--bitacora .bitacora__permisos li strong { font-weight: 600; }
+.tabla--historial-de-cambios .historial-de-cambios__permisos { margin-top: 0.375rem; }
+.tabla--historial-de-cambios .historial-de-cambios__permisos > p { font-size: var(--t-chico); }
+.tabla--historial-de-cambios .historial-de-cambios__permisos ul { margin: 0; padding: 0; list-style: none; }
+.tabla--historial-de-cambios .historial-de-cambios__permisos li strong { font-weight: 600; }
+.tabla--historial-de-cambios .historial-de-cambios__cifras { margin: 0.375rem 0 0; padding: 0; list-style: none; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 39.99rem) {
-  .tabla--bitacora { overflow: visible; margin: 0 calc(-1 * var(--espacio)); border-width: 1px 0; border-radius: 0; }
-  .tabla--bitacora thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .tabla--bitacora table, .tabla--bitacora tbody { display: block; }
-  .tabla--bitacora tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; padding: 0.625rem var(--espacio); border-bottom: 1px solid var(--border); }
-  .tabla--bitacora tbody tr:last-child { border-bottom: 0; }
-  .tabla--bitacora tbody td { display: block; width: auto; padding: 0; border: 0; }
-  .tabla--bitacora .bitacora__cambio { grid-column: 1 / -1; grid-row: 1; }
-  .tabla--bitacora .bitacora__quien { grid-column: 1; grid-row: 2; font-size: var(--t-chico); color: var(--text-muted); }
-  .tabla--bitacora .bitacora__cuando { grid-column: 2; grid-row: 2; font-size: var(--t-chico); text-align: right; }
+  .tabla--historial-de-cambios { overflow: visible; margin: 0 calc(-1 * var(--espacio)); border-width: 1px 0; border-radius: 0; }
+  .tabla--historial-de-cambios thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tabla--historial-de-cambios table, .tabla--historial-de-cambios tbody { display: block; }
+  .tabla--historial-de-cambios tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; padding: 0.625rem var(--espacio); border-bottom: 1px solid var(--border); }
+  .tabla--historial-de-cambios tbody tr:last-child { border-bottom: 0; }
+  .tabla--historial-de-cambios tbody td { display: block; width: auto; padding: 0; border: 0; }
+  .tabla--historial-de-cambios .historial-de-cambios__cambio { grid-column: 1 / -1; grid-row: 1; }
+  .tabla--historial-de-cambios .historial-de-cambios__quien { grid-column: 1; grid-row: 2; font-size: var(--t-chico); color: var(--text-muted); }
+  .tabla--historial-de-cambios .historial-de-cambios__cuando { grid-column: 2; grid-row: 2; font-size: var(--t-chico); text-align: right; }
 }
 
 /* ───────────── Avisos (obras/avisos.html) ─────────────

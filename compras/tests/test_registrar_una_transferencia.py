@@ -6,8 +6,10 @@ rechazado no deja ninguno, ni la transferencia.
 Valida, en este orden: lo que todo pago lleva; el permiso de registrar pagos en la obra de cada
 pedido que toca; que cada documento sea de esa empresa y ese proveedor, una vez cada uno; que cada
 factura esté ligada y cuente, y cada pedido admita pagos; el tope de cada renglón (el saldo de su
-factura en la lectura de lo por pagar, o lo que le queda por facturar a su pedido); y que los
-renglones sumen el monto. Los rechazos nombran el documento y, solo a quien ve costos, su saldo.
+factura en la lectura de lo por pagar, menos lo que de ella espera autorización, o lo que le queda
+por facturar a su pedido) y el de cada pedido (su saldo menos lo que espera, entre todos los
+renglones que le tocan); y que los renglones sumen el monto. Los rechazos nombran el documento y,
+solo a quien ve costos, su saldo.
 
 Los datos comunes y lo que dan están en `tests.pagos_por_factura`. El reloj se queda el 12 Dic
 2026 a mediodía: «hoy» es ese día.
