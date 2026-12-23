@@ -671,8 +671,9 @@ un certificado de prueba (`cfdi/tests/firmados.py`).
 sin copiar ni subir nada: sirve para probar la verificación con facturas reales sin que salgan del
 equipo. `manage.py verificar_sellos` lista, de solo lectura, los comprobantes ya guardados cuyo
 sello no pasa (UUID, folio, emisor, situación, pedido y motivo) y aparte los que no tienen su XML
-en el bucket; lo listado se resuelve sacándolo de la app o desligándolo. Se corre una vez en
-Render tras desplegar la verificación.
+en el bucket; lo listado se resuelve sacándolo de la app o desligándolo, salvo las facturas que
+algún pago nombra, que van marcadas y no salen de la app. Se corre una vez en Render tras desplegar
+la verificación.
 
 A la app solo llega un comprobante si su emisor es un **proveedor validado al que la empresa que
 lo recibe le emitió algún pedido**, aunque después se cerrara o se cancelara; no cuentan los pedidos
@@ -852,10 +853,14 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   autorización. Si no, queda por ligar y su detalle
   dice por qué («No se ligó sola: …»); la subida a mano lo dice igual, y el script recibe solo que
   no se ligó sola. La que ya cumple todo y sigue por ligar (pasó a «Vigente» con «Revisar estatus»
-  a mano, que no liga) dice «Sustituye a A-1, ligada al pedido COD-7: se liga a mano.». Mientras
-  siga por ligar, la sustituida cuenta; ligada a mano, la sustituye, y la barra lo dice antes
-  («A-1 deja de contar: la sustituye S-1»). Lo que dice sustituir una factura
-  de otro emisor o de otra empresa no se toma en cuenta.
+  a mano, que no liga) dice «Sustituye a A-1, ligada al pedido COD-7: se liga a mano.»; a quien no
+  lee ese pedido, «…, ligada a un pedido de otra obra: …». Mientras siga por ligar, la sustituida
+  cuenta; ligada a mano, la sustituye, y la barra lo dice antes («A-1 deja de contar: la sustituye
+  S-1»). Si se marca para otro pedido, la barra y el mensaje al ligar dicen de cuál es la sustituida
+  y que lo pagado de ella se queda ahí («A-1, del COD-7, deja de contar: la sustituye S-1; lo pagado
+  de A-1 se queda en el COD-7»); a quien no lee ese pedido, «de un pedido de otra obra». Solo
+  avisan: se liga igual. Lo que dice sustituir una factura de otro emisor o de otra empresa no se
+  toma en cuenta.
 - Los egresos y complementos de pago dicen su importe (el egreso, con IVA y, si es otro, también
   su total), qué facturas relacionan, si el egreso resta de un pedido y su estatus si no es
   vigente. El pedido solo lo lee quien abre los de su obra y el administrador; los demás, «De un

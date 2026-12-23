@@ -307,7 +307,7 @@ def test_la_sin_consultar_no_se_liga_sola_hasta_que_la_reconsulta_del_script_la_
     c, sat_en_memoria, archivos_en_memoria
 ):
     s = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",), sat=SIN_CONSULTAR)
-    assert facturas.por_que_no_se_liga_sola(s) == (
+    assert facturas.por_que_no_se_liga_sola(c.renata, s) == (
         "El SAT aún no la reconoce como vigente (Sin consultar)."
     )
     assert _facturado(c) == D("2088.00")  # A1 cuenta
@@ -377,9 +377,10 @@ def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, arch
     assert "A-8" in texto(con_a8)
 
 
-def _detalle(client, c, factura) -> str:
-    """El detalle de `factura` en «Por ligar» de la bandeja, como lo ve Renata."""
-    client.force_login(c.renata)
+def _detalle(client, c, factura, quien=None) -> str:
+    """El detalle de `factura` en «Por ligar» de la bandeja, como lo ve `quien` (sin decirlo,
+    Renata)."""
+    client.force_login(quien or c.renata)
     html = client.get(
         reverse("compras:facturas"),
         {"empresa": c.promotora.pk, "pestana": "por_ligar", "factura": factura.pk},
@@ -411,6 +412,28 @@ def test_la_que_ya_cumple_todo_tras_revisar_su_estatus_a_mano_dice_que_se_liga_a
     assert texto(elemento(_detalle(client, c, vale_mas), "[data-no-se-ligo-sola]")) == (
         "No se ligó sola: Vale $20,880.00 y lo que sustituye vale $2,088.00: se liga a mano."
     )
+
+
+def test_a_quien_no_lee_el_pedido_de_la_que_sustituye_no_se_lo_nombra(client, c):
+    """Nora liga en otra obra, con un pedido al mismo proveedor: ve la factura, y no los pedidos de
+    la obra del COD-7."""
+    sur = crear_obra("Bosque Sur")
+    c.pedido("COD-9", sur, (("Alambre recocido", "1", "1000.00"),))
+    c.nora = con_rol(c.admin, crear_usuario("nora"), sur, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
+    s = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",))
+
+    detalle = _detalle(client, c, s, c.nora)
+
+    assert texto(elemento(detalle, "[data-no-se-ligo-sola]")) == (
+        "No se ligó sola: Sustituye a A-1, ligada a un pedido de otra obra: se liga a mano."
+    )
+    assert "COD-7" not in detalle
+    # Control: quien abre los pedidos de esa obra y el administrador, que los abre todos en
+    # «Pedidos por facturar», sí lo leen.
+    for quien in (c.renata, c.admin):
+        assert texto(elemento(_detalle(client, c, s, quien), "[data-no-se-ligo-sola]")) == (
+            "No se ligó sola: Sustituye a A-1, ligada al pedido COD-7: se liga a mano."
+        )
 
 
 # Lo que dice sustituir una de otro emisor o de otra empresa.
