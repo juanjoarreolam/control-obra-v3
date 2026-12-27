@@ -8,6 +8,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
+from almacen import unidades
 from compras import cotizaciones, pedidos, previas, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda, constructora_robledo
@@ -94,6 +95,24 @@ def test_la_compra_previa_dice_su_precio_como_se_capturo(client, g):
     assert [c for c in compras if "$0.1249 / bulto" in c and "$12.49" in c]
     # Control: el que no tiene milésimas lleva sus dos decimales.
     assert [c for c in compras if "$380.00 / m3" in c]
+
+
+def test_el_comparativo_lleva_a_la_unidad_de_opus_el_precio_en_otra_unidad_con_sus_milesimas(
+    client, g
+):
+    cemento = g.insumo("MAT-CEM")
+    kilo = unidades.definir(g.compras, cemento, "kilo", D("0.02"))
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(cemento, D("0.0025"), kilo)])
+    _cotiza(g, "Holcim", "0.1249", "380")
+    client.force_login(g.compras)
+
+    # 0.0025 entre 0.02 bulto; a centavos, las dos ofertas dirían $0.13 y $0.12. La de Holcim, en
+    # la unidad de Opus, no lleva ese renglón.
+    holcim, en_kilos = sorted(_precios_del_comparativo(client, cemento), key=len)
+    assert holcim == "$0.1249 / bulto"
+    assert en_kilos.startswith("$0.0025 / kilo ")
+    assert en_kilos.endswith(" = $0.125 / bulto")
 
 
 def test_la_cotizacion_el_pedido_nuevo_el_pedido_y_su_pdf_dicen_el_mismo_precio(client, g):

@@ -19,7 +19,7 @@ from compras.tests import test_devolver_dice_lo_que_volvio as dice
 from compras.tests import test_directo_al_frente_por_insumo as directo
 from compras.tests import test_excedente_al_recibir_y_regresar as base
 from compras.tests import test_recibir_por_insumo as por_insumo
-from compras.tests.utiles import cemento_en_a_y_b
+from compras.tests.utiles import cemento_en_a_y_b, cemento_en_tres_lotes
 from config import pendientes
 from tests.elementos import elemento, texto
 
@@ -117,6 +117,31 @@ def test_devolver_luego_entera_la_de_la_reposicion_regresa_lo_que_ya_no_hay_de_c
     assert dice._total(pedido) == D("2320.00")  # 10 × $200 + IVA
     assert base._por_pedir(a, b) == [D("2"), D("8")]
     assert libro.existencia(g.insumo("MAT-CEM")) == D("10")
+
+
+def test_con_lo_de_mas_en_otro_lote_lo_devuelto_vuelve_primero_del_ultimo(
+    client, g, cemex, robledo, almacenista, archivos_en_memoria
+):
+    """Tres lotes: Muros E1 4, E2 6 y E3 5, a $195. Llegan 10 (E1 y E2) y luego 7: los 5 de E3 y 2
+    de más. De las 10 de la primera se devuelven 7: 2 eran de más y vuelven 5, que se descuentan en
+    el orden inverso (ADR 0027): las 5 de E2 y ninguna de E1."""
+    cemento_en_tres_lotes(g, cemex)
+    lotes = [base._renglon(g, edificio) for edificio in (1, 2, 3)]
+    pedidas = zip(lotes, ("4", "6", "5"), strict=True)
+    pedido = base._pedido(g, cemex, robledo, {o: (cantidad, "0") for o, cantidad in pedidas})
+    primera = base._recibir(client, almacenista, pedido, archivos_en_memoria, "10")
+    segunda = base._recibir(client, almacenista, pedido, archivos_en_memoria, "7")
+    assert base._acreditado(primera, *lotes) == [(D("4"), False), (D("6"), False), None]
+    assert base._acreditado(segunda, *lotes) == [None, None, (D("7"), False)]
+
+    mensaje = dice._devolver(client, almacenista, primera, "7")
+
+    assert mensaje == (
+        "Devolución registrada: volvieron a quedar por pedir 5 bulto de «Cemento gris»; las otras "
+        "2 bulto eran de más de lo pedido y no cambian el pedido."
+    )
+    assert base._por_pedir(*lotes) == [D("0"), D("5"), D("0")]
+    assert base._sigue_pedido(pedido, *lotes) == [D("4"), D("1"), D("5")]
 
 
 def test_a_otro_precio_es_otro_insumo_del_pedido_y_lo_de_mas_no_se_junta(

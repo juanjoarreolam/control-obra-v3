@@ -10,7 +10,7 @@
 {% if a.hay_senales %}
   <ul class="historial" aria-label="Señales" data-senales>
     {% for s in a.sobre_opus %}
-      <li>{{ s.descripcion }}: {% if s.precio is not None %}{{ s.fraccion|porcentaje }} sobre el costo de Opus, {{ s.diferencia|pesos }} más por {{ s.unidad }} ({{ s.precio|pesos }} contra {{ s.costo_de_opus|pesos }}){% else %}precio sobre el costo de Opus{% endif %}</li>
+      <li>{{ s.descripcion }}: {% if s.precio is not None %}{{ s.fraccion|porcentaje }} sobre el costo de Opus, {{ s.diferencia|precio }} más por {{ s.unidad }} ({{ s.precio|precio }} contra {{ s.costo_de_opus|precio }}){% else %}precio sobre el costo de Opus{% endif %}</li>
     {% endfor %}
     {% for v in a.vencidas %}
       <li>{{ v.descripcion }}: cotización vencida, valía hasta el {{ v.vigencia|date:"j M Y" }}</li>
