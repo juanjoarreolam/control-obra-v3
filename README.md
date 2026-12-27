@@ -810,8 +810,12 @@ pestaña pedida (la liga del menú y el selector de empresas llevan ahí), es de
 comprobantes (`bandeja.pedidos_por_facturar`): los emitidos o cerrados de la empresa, de las obras
 donde quien mira liga (de todas, el administrador), con más de $1 por facturar y alguna factura
 candidata, por el número del folio; cada uno con su obra y su falta por facturar (solo a quien ve
-costos en su obra). Cada renglón elige el pedido, que sale a la derecha: ahí se liga (ver «Ligar
-facturas a un pedido»). Los regresos a «Por ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
+costos en su obra). Una línea arriba de la lista dice que solo trae esos y que los demás están en el
+cuadre de los pedidos de cada obra. Cada renglón elige el pedido, que sale a la derecha: ahí se liga
+(ver «Ligar facturas a un pedido»). Uno elegido que no está en la lista sale arriba de ella con su
+nota: «Ya quedó facturado» si, para quien ve su falta, lo facturado queda igual a lo pedido (a lo
+más $1 de diferencia), o «Abierto desde el pedido · no está por facturar». Los regresos a «Por
+ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
 donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
 no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
 enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
