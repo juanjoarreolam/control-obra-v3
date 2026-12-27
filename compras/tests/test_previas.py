@@ -81,7 +81,7 @@ def test_en_la_plantilla_un_texto_sale_sin_el_caracter_que_excel_no_admite(codig
     invisible = chr(codigo)
 
     plantilla = libro_de_previas.escribir(
-        "Arboleda",
+        f"Bosques{invisible} Arboleda",
         datetime.date(2026, 9, 1),
         [("MAT-VAR", f"Var{invisible}illa", "ton", ""), ("MAT-CEM", "Cemento gris", "bulto", "")],
         [("Arboleda", f"Edificio{invisible} 1", "Muros")],
@@ -92,6 +92,10 @@ def test_en_la_plantilla_un_texto_sale_sin_el_caracter_que_excel_no_admite(codig
         ("MAT-CEM", "Cemento gris", "bulto"),
     ]
     assert renglones(plantilla, "Partidas") == [("Arboleda", "Edificio 1", "Muros")]
+    leeme = load_workbook(io.BytesIO(plantilla))["LEEME"]
+    assert leeme["A1"].value == (
+        "Compras previas de Bosques Arboleda: una fila por compra de un insumo."
+    )
 
 
 CEMENTO = {

@@ -17,6 +17,8 @@ from presupuesto import lotificacion, partidas, vigente
 from presupuesto.models import ConceptoDeLaPartida, PartidaDeControl
 from presupuesto.publicacion import revisar, subir
 from presupuesto.tests import opus_sintetico
+from presupuesto.tests.test_replica_fuera_de_los_lotes import _revisar_y_publicar
+from presupuesto.tests.test_revision_de_la_rama_modelo import _en_una_obra, _pendientes_de
 from presupuesto.tests.utiles import (
     CONTRALIGAS,
     CT0_25X35,
@@ -44,7 +46,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
     usos_dobles,
 )
-from tests.elementos import elegida, elemento, elementos, mensajes
+from tests.elementos import elegida, elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -651,6 +653,51 @@ def test_la_revision_cuenta_la_replica_que_nacera_en_el_lote_que_vuelve(control)
     assert con_otra(con_edificios(2, niveles=CON_ESCALERA))
     # Control: si el archivo no lo trae de vuelta, sigue siendo la única.
     assert not con_otra(con_edificios(2, sin=(2,), niveles=CON_ESCALERA))
+
+
+def _muro_n3_en_su_propio_lote(obra, control):
+    """Los Edificios 1, la rama modelo, y 2, sin «Muro N3»; el 3, con el suyo, y otro «Muro N3»
+    (4040) que es un lote él solo. La versión 2 retira el 3 y control de obra elige entonces el
+    4040, la única partida de su posición. Devuelve el presupuesto."""
+    presupuesto = publicar_sintetico(
+        obra, _con_el_muro_n3_suelto(sin=(4,)), nivel_de_lotificacion=2
+    ).presupuesto
+    de_la_rama = [renglon_de_opus(presupuesto, i) for i in (1010, 1020, 1030)]
+    partidas.elegir(control, presupuesto, de_la_rama)
+    publicar_sintetico(obra, _con_el_muro_n3_suelto(sin=(3, 4)))
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 4040)])
+    return presupuesto
+
+
+def _con_el_muro_n3_suelto(*, sin: tuple[int, ...], **opciones) -> bytes:
+    sin_n3 = ("PB", "N1", "N2")
+    return con_edificios(4, sin=sin, formas={1: sin_n3, 2: sin_n3}, suben=(4040,), **opciones)
+
+
+@pytest.mark.parametrize("vuelve", [True, False], ids=["vuelve el 3", "control: el 3 no vuelve"])
+def test_la_pantalla_de_la_revision_cuenta_la_replica_que_nacera_en_el_lote_que_vuelve(
+    client, vuelve
+):
+    """El archivo mete el 4040 con su lote en el Edificio 1. Si además trae de vuelta el 3, ahí nace
+    una réplica suya: su posición tiene otra partida, así que el que llegó con su lote queda
+    pendiente, y la revisión lo anuncia antes de publicar. Si el 3 no vuelve, sigue siendo el único
+    y no queda pendiente."""
+    presupuesto = _en_una_obra(_muro_n3_en_su_propio_lote)
+    llega = partida_de_opus(4040)
+
+    revision = _revisar_y_publicar(
+        client,
+        presupuesto,
+        _con_el_muro_n3_suelto(sin=(4,) if vuelve else (3, 4), movidos={4040: 1000}),
+    )
+
+    al_llegar = elementos(revision, "[data-pendientes-al-llegar-con-su-lote]")
+    anunciados = [texto(p) for s in al_llegar for p in elementos(s, "[data-partida]")]
+    assert anunciados == (["Muro N3 · de Muro N3 a Entrega de Edificio 1"] if vuelve else [])
+    # Lo anunciado es lo que «Por revisar» lista después de publicar.
+    assert _pendientes_de(client, presupuesto) == ({llega.pk} if vuelve else set())
+    assert _ids(vigente.posicion(llega).partidas) == ([4040, 3040] if vuelve else [4040])
+    assert "La versión nueva queda vigente al publicarla." in texto(revision)
 
 
 def test_el_lote_que_vuelve_puede_suceder_a_la_rama_modelo(control):
