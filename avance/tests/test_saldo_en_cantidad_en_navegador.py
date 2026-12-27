@@ -95,6 +95,47 @@ def test_enter_en_otra_de_la_tercera_partida_no_pone_la_primera_al_100(navegador
     assert [f.paso for f in filas] == [0, 0, 40, 0, 0, 0, 0, 0, 0, 0]
 
 
+def test_escribir_en_otra_la_marca_y_se_guarda_en_cada_partida(navegador):
+    obra = crear_obra()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    cimentacion, muros, muro_pb, *_ = edificio_1_con_diez(obra, control)  # sin medida
+    saldo_inicial.abrir(control, obra)
+    url = reverse("avance:saldo_del_lote", args=[muros.presupuesto.pk, muros.lote_id])
+    pagina = abrir(navegador, control, url, LAPTOP)
+
+    def marcado(partida) -> str:
+        return pagina.locator(f"[name='paso-{partida.pk}']:checked").input_value()
+
+    assert marcado(cimentacion) == marcado(muros) == "0"
+    pagina.locator(f"[name='otro-{cimentacion.pk}']").fill("45")
+    pagina.locator(f"[name='otro-{muros.pk}']").fill("80")
+    pagina.locator(f"[name='paso-{muro_pb.pk}'][value='25']").check(force=True)
+    marcadas = [marcado(p) for p in (cimentacion, muros, muro_pb)]
+    with pagina.expect_navigation():
+        pagina.locator("button[name='guardar']").click()
+
+    assert marcadas == ["otra", "otra", "25"]
+    filas = saldo_inicial.filas(muros.presupuesto, muros.lote)
+    assert [f.paso for f in filas[:4]] == [45, 80, 25, 0]
+
+
+def test_con_medida_escribir_en_otra_la_marca_y_borra_la_cantidad(navegador):
+    m = _muros("40", "M2")
+    pagina = abrir(navegador, m.control, m.url, LAPTOP)
+    renglon = pagina.locator(f"#partida-{m.muros.pk}")
+    cantidad = renglon.locator(f"[name='cantidad-{m.muros.pk}']")
+    cantidad.fill("18")
+
+    renglon.locator(f"[name='otro-{m.muros.pk}']").fill("33")
+
+    assert cantidad.input_value() == ""
+    assert renglon.locator(f"[name='paso-{m.muros.pk}']:checked").input_value() == "otra"
+    with pagina.expect_navigation():
+        pagina.locator("button[name='guardar']").click()
+    assert _guardado(m.muros)[0] == 33
+
+
 def test_escribir_la_cantidad_desmarca_el_porcentaje_y_elegir_uno_la_borra(navegador):
     m = _muros("40", "M2")
     pagina = abrir(navegador, m.control, m.url, LAPTOP)

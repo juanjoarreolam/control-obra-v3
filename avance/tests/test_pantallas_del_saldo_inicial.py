@@ -884,6 +884,15 @@ def test_guardar_a_con_otra_en_33_y_b_con_el_atajo_100(client, g, abierto, contr
     assert texto(elemento(elemento(html, f"#partida-{b.pk}"), "[data-paso]")) == "100 %"
 
 
+def test_lo_escrito_en_otra_se_guarda_aunque_no_se_marque(client, g, abierto, control):
+    a, b = g.cimentacion(1), g.muros(1)
+    client.force_login(control)
+
+    client.post(_url_del_lote(g, 1), {f"otro-{a.pk}": "45", **_pasos((b, "75")), "guardar": "1"})
+
+    assert _guardados(g, 1) == [45, 75]
+
+
 def test_al_volver_a_abrir_a_sale_en_otra_con_33_y_b_en_el_atajo_100(client, g, abierto, control):
     a, b = g.cimentacion(1), g.muros(1)
     saldo_inicial.guardar(g.presupuesto, a.lote, {a: 33, b: 100})

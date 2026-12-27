@@ -8,7 +8,8 @@ palabras.
     es_porcentaje(valor) -> bool
     porcentaje_escrito(texto) -> int       # PorcentajeInvalido si no es uno
     porcentaje_elegido(eleccion, otro) -> int | None
-                                -> el de un atajo o, con `OTRA`, el escrito; None sin elegir
+                                -> el de un atajo o, con `OTRA` o sin elegir, el escrito; None
+                                   sin ninguno
     cantidad_escrita(texto) -> Decimal      # CantidadInvalida si no es una
     porcentaje_de(cantidad, total) -> int
                                 -> el % de la cantidad acumulada hecha contra el total de su
@@ -108,12 +109,13 @@ def porcentaje_escrito(texto) -> int:
 
 def porcentaje_elegido(eleccion, otro="") -> int | None:
     """El % de un formulario con atajos y «Otra»: el del atajo elegido o, si se eligió `OTRA`, el
-    escrito en su campo (`otro`). None si no se eligió nada; `PorcentajeInvalido` si lo elegido
-    no es un % entero de 0 a 100. Lo escrito en «Otra» sin elegirla no cuenta."""
-    eleccion = (eleccion or "").strip()
-    if not eleccion:
+    escrito en su campo (`otro`). Sin elegir nada, lo escrito en «Otra» cuenta (sin JavaScript,
+    escribir ahí no la marca). None si no trae ninguno; `PorcentajeInvalido` si no es un % entero
+    de 0 a 100."""
+    eleccion, otro = (eleccion or "").strip(), (otro or "").strip()
+    if not eleccion and not otro:
         return None
-    return porcentaje_escrito(otro if eleccion == OTRA else eleccion)
+    return porcentaje_escrito(otro if eleccion in ("", OTRA) else eleccion)
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,7 @@ def valor_elegido(eleccion, otro="", cantidad="") -> "int | Cantidad | None":
     un % a la vez: no se adivina cuál manda."""
     if not str(cantidad or "").strip():
         return porcentaje_elegido(eleccion, otro)
-    if (eleccion or "").strip():
+    if (eleccion or "").strip() or (otro or "").strip():
         raise ValorInvalido("Escribe la cantidad o elige el %, no los dos.")
     return Cantidad(cantidad_escrita(cantidad))
 
