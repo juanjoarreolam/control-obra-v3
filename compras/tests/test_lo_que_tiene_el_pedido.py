@@ -167,6 +167,21 @@ def test_a_ines_la_linea_1_le_llega_sin_el_precio(client, e):
     assert _dato(linea, "queda") == "queda 60 tramo"
 
 
+def test_un_precio_con_milesimas_las_dice_y_sin_ellas_lleva_sus_dos_decimales(client, e):
+    e.pedido(
+        "PE-440",
+        e.torre_arce,
+        (
+            Linea("Taquete ¼ pulg", "4", "pza", "0.1249"),
+            Linea("Niple 2 pulg", "6", "pza", "45.50"),
+        ),
+    )
+
+    html = _pestana(client, e.tomas, e, "PE-440")
+
+    assert [_dato(linea, "precio") for linea in _lineas(html)] == ["$0.1249", "$45.50"]
+
+
 def test_beto_ve_costos_en_torre_arce_y_le_llega_el_precio(client, e):
     """Beto no liga en Torre Arce, pero ve costos ahí."""
     assert _dato(_linea(_pestana(client, e.beto, e), 1), "precio") == "$385.00"

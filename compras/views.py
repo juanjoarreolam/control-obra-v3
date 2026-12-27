@@ -360,14 +360,17 @@ def _por_partida(renglones):
 
 
 def agregar(request, pk):
-    """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL."""
+    """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL. La posición es la
+    de la primera partida elegida que siga vigente; si no queda ninguna, se vuelve al paso 1."""
     elegida = _sin_enviar(request, pk)
     partidas = _partidas_elegidas(request, elegida)
     if not partidas:
         return _paso_partida(request, elegida)
-    posicion = vigente.posicion(partidas[0])
+    posicion = next(filter(None, map(vigente.posicion, partidas)), None)
     if posicion is None:
-        messages.info(request, f"«{partidas[0]}» ya no está en el presupuesto vigente.")
+        ya_no = "ya no está" if len(partidas) == 1 else "ya no están"
+        salieron = en_lista([f"«{p}»" for p in partidas])
+        messages.info(request, f"{salieron} {ya_no} en el presupuesto vigente.")
         return redirect("compras:agregar", pk=elegida.pk)
     de_la_posicion = {p.pk for p in posicion.partidas}
     elegidas, partidas = partidas, [p for p in partidas if p.pk in de_la_posicion]

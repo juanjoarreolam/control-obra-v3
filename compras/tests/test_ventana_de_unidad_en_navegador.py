@@ -287,9 +287,9 @@ def test_cancelar_la_ventana_no_cambia_nada(paso_4, cemento, arena, kilo):
 
 def _agregar_y_cancelar(pagina, bloque, nombre: str, factor: str):
     """Da de alta la unidad desde el `bloque` y cancela la ventana con el alta en camino. Devuelve
-    cómo hacerla llegar: espera a que la página reciba la respuesta."""
+    cómo hacerla llegar, o fallar con `falla`: espera a que la página reciba la respuesta."""
     detenidas = []
-    pagina.route(_EL_ALTA, lambda ruta: detenidas.append(ruta))
+    pagina.route(_EL_ALTA, lambda ruta: detenidas.append(ruta), times=1)
     bloque.locator("[data-otra-unidad]").click()
     ventana = _ventana(pagina)
     ventana.locator("[data-ventana-nombre]").fill(nombre)
@@ -299,11 +299,11 @@ def _agregar_y_cancelar(pagina, bloque, nombre: str, factor: str):
     ventana.locator("[data-ventana-cancelar]").click()
     expect(ventana).to_be_hidden()
 
-    def llega():
+    def llega(*, falla=False):
         (detenida,) = detenidas
-        with pagina.expect_event("requestfinished", lambda p: _EL_ALTA.search(p.url)):
-            detenida.continue_()
-        pagina.unroute(_EL_ALTA)
+        evento = "requestfailed" if falla else "requestfinished"
+        with pagina.expect_event(evento, lambda p: _EL_ALTA.search(p.url)):
+            detenida.abort() if falla else detenida.continue_()
         pagina.wait_for_timeout(300)  # lo que la página haga con la respuesta
 
     return llega
@@ -351,3 +351,37 @@ def test_el_alta_que_se_cancelo_no_cae_en_la_ventana_de_otro_insumo(paso_4, ceme
     expect(ventana).to_be_hidden()
     expect(de_la_arena.locator("option:checked")).to_have_text("1 PZA = 0.00672 m3")
     expect(del_cemento.locator("select")).to_have_value("")
+
+
+def test_el_alta_que_se_cancelo_y_falla_no_toca_la_ventana_de_otro_insumo(paso_4, cemento, arena):
+    """Falla con la de la arena también en camino: ni avisa en su ventana ni deja agregarla otra
+    vez."""
+    del_cemento, de_la_arena = _bloque(paso_4, cemento), _bloque(paso_4, arena)
+    llega = _agregar_y_cancelar(paso_4, del_cemento, "saco", "0.5")
+    del_cemento.locator("[data-siguiente]").click()
+    de_la_arena_en_camino = []
+    paso_4.route(_EL_ALTA, lambda ruta: de_la_arena_en_camino.append(ruta))
+    de_la_arena.locator("[data-otra-unidad]").click()
+    ventana = _ventana(paso_4)
+    ventana.locator("[data-ventana-nombre]").fill("PZA")
+    ventana.locator("[data-ventana-factor]").fill("0.00672")
+    agregar, aviso = (ventana.locator(f"[data-ventana-{cual}]") for cual in ("agregar", "aviso"))
+    with paso_4.expect_request(_EL_ALTA):
+        agregar.click()
+    expect(agregar).to_be_disabled()
+
+    llega(falla=True)
+
+    expect(aviso).to_be_hidden()
+    expect(agregar).to_be_disabled()
+    # Control: si falla la suya, sí avisa y deja intentar de nuevo.
+    (suya,) = de_la_arena_en_camino
+    suya.abort()
+    expect(aviso).to_have_text(
+        "No se pudo dar de alta la unidad. Revisa la conexión e intenta de nuevo."
+    )
+    expect(agregar).to_be_enabled()
+    paso_4.unroute(_EL_ALTA)
+    agregar.click()
+    expect(ventana).to_be_hidden()
+    expect(de_la_arena.locator("option:checked")).to_have_text("1 PZA = 0.00672 m3")
