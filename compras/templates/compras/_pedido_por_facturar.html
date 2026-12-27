@@ -4,6 +4,6 @@
     <strong class="bandeja__proveedor" data-proveedor>{{ r.pedido.proveedor.nombre }}</strong>
     {% if r.falta_por_facturar is not None %}<span class="bandeja__monto" data-falta>{{ r.falta_por_facturar|pesos }}</span>{% endif %}
     <span class="tenue"><span class="folio" data-folio>{{ r.pedido.folio }}</span> · <span data-obra>{{ r.pedido.obra.nombre }}</span></span>
-    {% if fuera %}<span class="bandeja__fuera" data-nota>Abierto desde el pedido · no está por facturar</span>{% endif %}
+    {% if fuera %}<span class="bandeja__fuera" data-nota>{% if r.ya_facturado %}Ya quedó facturado{% else %}Abierto desde el pedido · no está por facturar{% endif %}</span>{% endif %}
   </a>
 </li>

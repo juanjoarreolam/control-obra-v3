@@ -130,6 +130,59 @@ def test_dar_de_alta_desde_la_cotizacion_convierte_el_precio_y_deja_lo_demas(
     }
 
 
+def test_al_convertir_el_precio_lo_dice_y_se_puede_dejar_el_escrito(
+    navegador, g, cemento, arena, cemex, por_pedir
+):
+    """El papel del proveedor dice $14,100 el millar: se escribe el precio y después se elige la
+    unidad. La pantalla dice en cuánto lo convirtió y «Dejar …» regresa lo escrito, ya en la unidad
+    elegida."""
+    millar = unidades.definir(g.compras, arena, "millar", D("1000"))
+    pagina = navegador(g.compras)
+    pagina.goto(reverse("compras:nueva_cotizacion", args=[g.obra.pk]))
+    pagina.locator("select[name=proveedor]").select_option(str(cemex.pk))
+    de_la_arena = _renglon(pagina, f"i{arena.pk}")
+    precio = de_la_arena.locator("input[name^=precio]")
+    aviso = de_la_arena.locator("[data-precio-convertido]")
+    precio.fill("14100")
+    # Control: escribir el precio no avisa nada.
+    expect(aviso).to_be_hidden()
+
+    de_la_arena.locator("select").select_option(str(millar.pk))
+
+    expect(precio).to_have_value("14100000")
+    expect(aviso).to_contain_text("Convertimos $14,100.00 por m3 a $14,100,000.00 por millar.")
+    # El del cemento, que nadie cambió, no avisa.
+    expect(_renglon(pagina, f"i{cemento.pk}").locator("[data-precio-convertido]")).to_be_hidden()
+
+    aviso.get_by_role("button", name="Dejar $14,100.00").click()
+
+    expect(precio).to_have_value("14100")
+    expect(precio).to_be_focused()
+    expect(aviso).to_be_hidden()
+    pagina.get_by_role("button", name="Guardar cotización").click()
+    pagina.wait_for_url(f"**{reverse('compras:cotizaciones', args=[g.obra.pk])}")
+    renglon = Cotizacion.objects.get().renglones.get()
+    assert (renglon.unidad, renglon.precio) == ("millar", D("14100"))
+
+
+def test_escribir_otro_precio_quita_el_aviso_de_la_conversion(
+    navegador, g, arena, cemex, por_pedir
+):
+    pza = unidades.definir(g.compras, arena, "PZA", D("0.00672"))
+    pagina = navegador(g.compras)
+    pagina.goto(reverse("compras:nueva_cotizacion", args=[g.obra.pk]))
+    de_la_arena = _renglon(pagina, f"i{arena.pk}")
+    precio = de_la_arena.locator("input[name^=precio]")
+    aviso = de_la_arena.locator("[data-precio-convertido]")
+    precio.fill("3500")
+    de_la_arena.locator("select").select_option(str(pza.pk))
+    expect(aviso).to_be_visible()
+
+    precio.fill("24")
+
+    expect(aviso).to_be_hidden()
+
+
 def test_al_corregir_cambiar_de_unidad_convierte_el_precio(
     navegador, g, cemento, arena, kilo, cemex, por_pedir
 ):

@@ -480,6 +480,11 @@ def _ya_vencio(vigencia) -> bool:
     return vigencia is not None and vigencia < timezone.localdate()
 
 
+def credito_en_palabras(dias: int) -> str:
+    """Los días de crédito como se leen: «Crédito a 15 días» o, sin días, «De contado»."""
+    return f"Crédito a {dias} día{'s' * (dias != 1)}" if dias else "De contado"
+
+
 class Flete(models.TextChoices):
     INCLUIDO = "incluido", "Flete incluido"
     APARTE = "aparte", "Flete aparte"
@@ -552,7 +557,7 @@ class Cotizacion(models.Model):
         if self.flete:
             dichas.append(self.get_flete_display())
         if self.dias_de_credito:
-            dichas.append(f"Crédito a {self.dias_de_credito} días")
+            dichas.append(credito_en_palabras(self.dias_de_credito))
         elif self.forma_de_pago:
             dichas.append(self.get_forma_de_pago_display())
         return dichas
@@ -1104,6 +1109,11 @@ class Pedido(models.Model):
         (`RenglonDePedido.cantidad`, que no cambia): lo que valía antes de que algo dejara de
         contar. `total` no lo rebasa."""
         return self.con_iva_de({r.pk: r.cantidad for r in self.renglones.all()})
+
+    @property
+    def credito(self) -> str:
+        """Sus días de crédito como se leen (`credito_en_palabras`)."""
+        return credito_en_palabras(self.dias_de_credito)
 
     @property
     def rotulo_del_motivo(self) -> str:

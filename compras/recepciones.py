@@ -70,6 +70,7 @@ from django.utils import timezone
 
 import archivos
 from almacen import libro, unidades
+from almacen.cifras import cifra
 from almacen.models import TipoDeDocumento
 from compras import comprometido, reparto
 from compras.acceso import PEDIDOS
@@ -169,7 +170,7 @@ def recibir(
                     quien=quien,
                 )
             if cantidad > faltaban[renglon.pk]:
-                de_mas.append(renglon.descripcion)
+                de_mas.append(renglon)
 
     _avisar_si_difiere(quien, recepcion, de_mas)
     for revisar in TRAS_RECIBIR.values():
@@ -594,11 +595,30 @@ def _con_lo_que_falta(pedido: Pedido) -> list[tuple[RenglonDePedido, Decimal]]:
     return [(renglon, faltan[renglon.pk]) for renglon in renglones]
 
 
-def _avisar_si_difiere(quien, recepcion: Recepcion, de_mas: list[str]) -> None:
+def _lo_que_va(pedido: Pedido, de_mas: list[RenglonDePedido]) -> list[str]:
+    """De cada insumo del pedido de `de_mas`, lo pedido y lo que va recibido entre todos sus
+    renglones: «Cemento gris» (se pidieron 15 bulto, van 17)."""
+    por_insumo: dict[tuple, list[RenglonDePedido]] = defaultdict(list)
+    for renglon in pedido.renglones.select_related("renglon_de_requisicion", "articulo"):
+        por_insumo[comprometido.llave_del_insumo(renglon)].append(renglon)
+    llegado = recibido(pedido)
+    textos = []
+    for llave in dict.fromkeys(comprometido.llave_del_insumo(r) for r in de_mas):
+        suyos = por_insumo[llave]
+        pedidos = sum((r.comprometida for r in suyos), CERO)
+        van = sum((llegado.get(r.pk, CERO) for r in suyos), CERO)
+        textos.append(
+            f"«{suyos[0].descripcion}» (se pidieron {cifra(pedidos)} {suyos[0].unidad}, "
+            f"van {cifra(van)})"
+        )
+    return textos
+
+
+def _avisar_si_difiere(quien, recepcion: Recepcion, de_mas: list[RenglonDePedido]) -> None:
     pedido = recepcion.pedido
     partes = []
     if de_mas:
-        partes.append(f"llegó más de lo pedido de {', '.join(f'«{d}»' for d in de_mas)}")
+        partes.append(f"llegó más de lo pedido de {', '.join(_lo_que_va(pedido, de_mas))}")
     if recepcion.nota:
         partes.append(f"llegó distinto: {recepcion.nota}")
     if partes:

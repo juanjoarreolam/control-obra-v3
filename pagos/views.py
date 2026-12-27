@@ -53,7 +53,8 @@ Y la de registrar un pago a un proveedor:
                       (`compras.pagos.registrar_transferencia`) y lleva a lo por pagar (a quien no
                       abre Pagos, a la misma pantalla) con la referencia, el monto y cuántos
                       renglones aplicó; un rechazo va junto al renglón de su documento, o arriba si
-                      ya no está en la lista
+                      ya no está en la lista. La empresa y la obra con que se filtró lo por pagar
+                      llegan en la liga de su renglón, y con ellas regresan la miga y el registro
 
 El registro de un pago se registra una sola vez (ADR 0032): su formulario lleva el token del
 registro común y es el de esa empresa a ese proveedor (`compras.pagos.formulario_de_registrar`).
@@ -69,6 +70,7 @@ Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 """
 
 import datetime
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.http import Http404
@@ -147,6 +149,7 @@ def lo_por_pagar(request):
         {
             "lectura": consulta.de(request.user, empresa=empresa, obra=obra),
             "registra_en": set(acceso.REGISTRA.obras(request.user).values_list("pk", flat=True)),
+            "filtro": urlencode(_como_se_piden(empresa, obra)),
             **_opciones(request, empresa, obra),
         },
     )
@@ -423,9 +426,10 @@ def registrar_pago(request, empresa_pk: int, proveedor_pk: int):
             "form": form,
             "suma": form.suma(),
             # Las migas vuelven a lo por pagar a quien lo abre; Pagos exige ver costos.
-            "lo_por_pagar": reverse("pagos:lo_por_pagar")
+            "lo_por_pagar": _lo_por_pagar_filtrado(request)
             if acceso.PAGOS.abre_en_alguna(request.user)
             else None,
+            "filtro": _filtro_con_que_se_vino(request),
         },
     )
 
@@ -491,11 +495,36 @@ def _ya_se_registro(request):
 
 
 def _despues_de_registrar(request) -> str:
-    """A donde lleva un registro: lo por pagar, a quien abre Pagos (exige ver costos); a quien no,
-    la misma pantalla, para registrar otro."""
+    """A donde lleva un registro: lo por pagar con el filtro con que se vino, a quien abre Pagos
+    (exige ver costos); a quien no, la misma pantalla, para registrar otro."""
     if acceso.PAGOS.abre_en_alguna(request.user):
-        return reverse("pagos:lo_por_pagar")
+        return _lo_por_pagar_filtrado(request)
     return request.path
+
+
+def _lo_por_pagar_filtrado(request) -> str:
+    """Lo por pagar con el filtro con que se vino a «Registrar pago»."""
+    filtro_elegido = urlencode(_filtro_con_que_se_vino(request))
+    return reverse("pagos:lo_por_pagar") + (f"?{filtro_elegido}" if filtro_elegido else "")
+
+
+def _filtro_con_que_se_vino(request) -> dict:
+    """La empresa y la obra del filtro de lo por pagar que trae la liga de su renglón o, al
+    enviar, los campos ocultos del formulario: `{nombre: valor}`, solo las que el filtro le
+    ofrece, para no regresarlo a un 404."""
+    datos = request.POST if request.method == "POST" else request.GET
+    obra = enviados.elegido(consulta.obras(request.user), datos.get("obra"))
+    if (pedida := datos.get("empresa")) == filtro.SIN_EMPRESA.pk:
+        empresa = filtro.SIN_EMPRESA
+    else:
+        empresa = enviados.elegido(consulta.con_algo(request.user), pedida)
+    return _como_se_piden(empresa, obra)
+
+
+def _como_se_piden(empresa, obra) -> dict:
+    """Los filtros elegidos, como los pide la dirección."""
+    elegidos = {"empresa": empresa, "obra": obra}
+    return {nombre: elegido.pk for nombre, elegido in elegidos.items() if elegido is not None}
 
 
 def fechas(request, tipo: str, pk: int):
@@ -506,9 +535,10 @@ def fechas(request, tipo: str, pk: int):
     mueve = acceso.FECHAS.exigir(request.user, obra, envia=request.method == "POST")
     if request.method == "POST":
         return _mover(request, documento)
+    # Primero la de todos los días: cuándo se paga. El vencimiento es lo pactado con el proveedor.
     ques = [FormularioDeFecha.PROGRAMADA]
     if tipo != "por-facturar":
-        ques.insert(0, FormularioDeFecha.VENCIMIENTO)
+        ques.append(FormularioDeFecha.VENCIMIENTO)
     las_fechas = de_las_fechas.de(documento)
     actuales = {
         FormularioDeFecha.VENCIMIENTO: las_fechas.vence,

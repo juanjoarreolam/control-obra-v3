@@ -1347,6 +1347,7 @@ progress::-moz-progress-bar { background: var(--primary); }
 .historial { display: flex; flex-direction: column; gap: 0.25rem; padding: 0; margin: 0; list-style: none; font-size: var(--t-chico); color: var(--text-muted); }
 .historial li { padding-left: 0.75rem; border-left: 1px solid var(--border-strong); }
 .listo { font-size: var(--t-chico); font-weight: 550; color: var(--success-text); }
+.listo a, .tabla--ligada .listo .sobre-renglon { color: inherit; }
 
 /* Una acción que se despliega en su lugar (cancelar, rechazar con motivo…). */
 .accion { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -1829,6 +1830,7 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__motivo[data-motivo-de] { display: flex; flex-direction: column; gap: 0.25rem; }
 .por-insumo__motivo[data-motivo-de] .error-de-campo { margin-top: 0; text-align: left; }
 .por-insumo__cab .por-insumo__no-llega { flex-basis: 100%; margin-top: 0; text-align: left; }
+.por-insumo__cab .por-insumo__vencida { flex-basis: 100%; margin: 0; }
 /* El saldo de la obra del insumo y el aviso de rebasarlo, cada uno en su línea. */
 .por-insumo__cab .por-insumo__de-la-obra { flex-basis: 100%; margin: 0; }
 .por-insumo__otra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
@@ -1854,6 +1856,12 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__llenar:hover { text-decoration: underline; }
 .por-insumo__llenar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .por-insumo__a-cada-lote { display: block; margin-bottom: 0.25rem; }
+/* El aviso de que se convirtió el precio al cambiar de unidad (static/js/capturas.js), bajo su
+   campo, con «Dejar …» como botón de texto. No ensancha su columna: se parte en la que hay. */
+.precio-convertido { contain: inline-size; margin: 0.25rem 0 0; font-size: var(--t-chico); white-space: normal; color: var(--warning-text); }
+.precio-convertido button { all: unset; display: inline-flex; align-items: center; min-height: var(--tactil); font-weight: 600; color: var(--primary); cursor: pointer; }
+.precio-convertido button:hover { text-decoration: underline; }
+.precio-convertido button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .por-insumo__a-cada-lote input { width: 7rem; text-align: right; }
 .por-insumo__capturado { grid-column: 2; font-size: var(--t-chico); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .por-insumo__campo input[data-rebasa] { border-color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }

@@ -309,7 +309,8 @@ revisa a qué presupuesto va y qué cambia, y publica: la versión queda vigente
   `presupuesto` sabe, sin importarla, que el nivel ya no se puede cambiar.
 - Partidas de control ([ADR 0001](docs/adr/0001-avance-por-partida-de-control.md)): control de
   obra las elige en **Partidas de control** del presupuesto, una vez sobre la rama modelo; la app
-  las replica en los demás lotes por su posición (`presupuesto.partidas`). Compras las lee con
+  las replica en los demás lotes por su posición (`presupuesto.partidas`). Ver presupuesto las
+  cuenta y dice cuántos conceptos están sin partida, como «Por revisar». Compras las lee con
   `vigente.partidas(presupuesto)` (cada una con su `lote`) y
   `vigente.explosion_por_partida(partidas)` (la explosión de cada una, sin lo de las partidas
   que una versión dejó dentro de ella, de uno o varios presupuestos). Lo demás que compras y el
@@ -472,7 +473,10 @@ compra (los artículos de la bolsa, en su unidad). Cada renglón guarda unidad y
 unidad más usada en lo por pedir (contadas juntas las del mismo nombre; de un nombre con varios
 factores, con el de hoy de su unidad de compra), contra el **costo de Opus convertido** a esa
 unidad (solo referencia; los artículos de la bolsa no tienen). Compras elige el proveedor; con una sola
-cotización ya queda elegido. Precios y costo de Opus solo llegan a la plantilla de quien puede
+cotización ya queda elegido. «Listo para pedir a …», en la lista de Cotizaciones y en el
+comparativo, lleva a quien edita pedidos al pedido nuevo de ese proveedor; si la cotización elegida
+ya venció, la lista lo dice en su lugar («Elegido: … · venció el …»), y el pedido nuevo, en el
+insumo: se pide igual. Precios y costo de Opus solo llegan a la plantilla de quien puede
 `VER_COSTOS`. Quien ve costos ve las ofertas de la más barata a la más cara; a quien no, la pantalla
 (`compras.views_cotizaciones._vista`) se las ordena por nombre del proveedor, sin distinguir
 mayúsculas ni acentos, porque el orden también diría cuál cotizó más barato (ADR 0002).
@@ -521,7 +525,9 @@ pedido** (spec #78), que pide un motivo por insumo y se divide entre esos renglo
 lo por pedir de cada uno, con el residuo de decimales al último; los campos de cada partida siguen
 topados en lo suyo. El excedente no cambia lo requisitado ni el saldo por requisitar, no vuelve a
 quedar por pedir y sale en el detalle del pedido con su motivo, no en el PDF. El precio sin IVA, la
-unidad y el factor se copian de la cotización. En la base sigue un renglón de pedido por renglón de
+unidad y el factor se copian de la cotización. El pedido nuevo dice con qué crédito quedaría y, si
+queda de contado por un insumo aunque otra de sus cotizaciones dé crédito, por cuál; el creado,
+«Crédito a 15 días» o «De contado». En la base sigue un renglón de pedido por renglón de
 requisición; la pantalla del pedido y su PDF lo leen por insumo (el PDF, un renglón por insumo con
 los folios de sus requisiciones). Como la requisición, el pedido nuevo y el creado llevan en cada
 insumo los folios de sus requisiciones y dos tablas: la de lotes y la de partidas, agrupada por
@@ -805,8 +811,12 @@ pestaña pedida (la liga del menú y el selector de empresas llevan ahí), es de
 comprobantes (`bandeja.pedidos_por_facturar`): los emitidos o cerrados de la empresa, de las obras
 donde quien mira liga (de todas, el administrador), con más de $1 por facturar y alguna factura
 candidata, por el número del folio; cada uno con su obra y su falta por facturar (solo a quien ve
-costos en su obra). Cada renglón elige el pedido, que sale a la derecha: ahí se liga (ver «Ligar
-facturas a un pedido»). Los regresos a «Por ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
+costos en su obra). Una línea arriba de la lista dice que solo trae esos y que los demás están en el
+cuadre de los pedidos de cada obra. Cada renglón elige el pedido, que sale a la derecha: ahí se liga
+(ver «Ligar facturas a un pedido»). Uno elegido que no está en la lista sale arriba de ella con su
+nota: «Ya quedó facturado» si, para quien ve su falta, lo facturado queda igual a lo pedido (a lo
+más $1 de diferencia), o «Abierto desde el pedido · no está por facturar». Los regresos a «Por
+ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
 donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
 no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
 enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
@@ -952,7 +962,9 @@ del pedido, en la unidad del pedido (`compras.recepciones`): se acredita en orde
 con algo por recibir (`compras.reparto`) y lo de más, al último.
 
 - Se puede recibir **parcial**; recibir **más** de lo pedido, o anotar que llegó algo distinto, se
-  permite y avisa a quienes emiten pedidos. Cuando llega todo, el pedido queda **cerrado**.
+  permite y avisa a quienes emiten pedidos, con lo pedido y lo que va recibido del insumo. Lo que
+  pasa de lo que falta se confirma antes de registrar, en la misma pantalla de Recibir, que dice lo
+  escrito en la unidad del pedido y en la de Opus. Cuando llega todo, el pedido queda **cerrado**.
 - Mandar otra vez el mismo formulario de Recibir (doble toque, reintento del celular, «Atrás»),
   aunque lleve otra foto u otras cantidades, no registra otra recepción: lleva a la que quedó, con
   un mensaje informativo (el registro común de `cuentas.doble_envio`, ADR 0032). Para registrar
@@ -1382,10 +1394,12 @@ al cierre de un día muestran todo lo que se debía.
   semanas de lunes a domingo (`cuentas.periodos`): vencido, esta semana, la próxima o después.
 - **Mover fechas** (`pagos:fechas`, desde el renglón): quien tiene «Registrar pagos» en la obra
   del documento le pone otra fecha de vencimiento o programada, con quién y cuándo, y va al
-  historial de cambios; a lo por facturar, solo la programada. Las fechas son del documento:
-  desligar una factura las borra (`pagos.fechas`).
+  historial de cambios; a lo por facturar, solo la programada. La lista dice, bajo un vencimiento
+  puesto, cuál era el calculado. Las fechas son del documento: desligar una factura las borra
+  (`pagos.fechas`).
 - Donde registra pagos, el documento de cada renglón liga a la página para registrar su pago, con
-  el monto que esa página propone.
+  el monto que esa página propone. «Registrar pago» regresa a la lista con los filtros de empresa y
+  de obra con que se vino.
 - El **reporte de pagos** (`pagos:reporte`): de una semana o una quincena, por empresa y obra, lo
   pagado en el periodo, lo programado para él y el pasivo al cierre (vencido, por vencer y lo
   retenido por devolver), recalculado con lo que la app sabe hoy, y su Excel (`pagos.reporte`,
