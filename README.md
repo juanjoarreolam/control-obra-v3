@@ -1376,10 +1376,12 @@ al cierre de un día muestran todo lo que se debía.
   semanas de lunes a domingo (`cuentas.periodos`): vencido, esta semana, la próxima o después.
 - **Mover fechas** (`pagos:fechas`, desde el renglón): quien tiene «Registrar pagos» en la obra
   del documento le pone otra fecha de vencimiento o programada, con quién y cuándo, y va al
-  historial de cambios; a lo por facturar, solo la programada. Las fechas son del documento:
-  desligar una factura las borra (`pagos.fechas`).
+  historial de cambios; a lo por facturar, solo la programada. La lista dice, bajo un vencimiento
+  puesto, cuál era el calculado. Las fechas son del documento: desligar una factura las borra
+  (`pagos.fechas`).
 - Donde registra pagos, el documento de cada renglón liga a la página para registrar su pago, con
-  el monto que esa página propone.
+  el monto que esa página propone. «Registrar pago» regresa a la lista con los filtros de empresa y
+  de obra con que se vino.
 - El **reporte de pagos** (`pagos:reporte`): de una semana o una quincena, por empresa y obra, lo
   pagado en el periodo, lo programado para él y el pasivo al cierre (vencido, por vencer y lo
   retenido por devolver), recalculado con lo que la app sabe hoy, y su Excel (`pagos.reporte`,

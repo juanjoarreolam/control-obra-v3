@@ -189,6 +189,13 @@ class Renglon(_DeUnPedidoOUnContrato):
         return fechas.vence(self.documento)
 
     @property
+    def vencia(self) -> datetime.date | None:
+        """Su vencimiento calculado, si contabilidad le puso otro: lo que la lista dice bajo el
+        vigente para que se vea que se movió."""
+        calculado = fechas.calculado(self.documento)
+        return calculado if calculado != self.vence else None
+
+    @property
     def programada(self) -> datetime.date | None:
         """Cuándo piensa pagarlo contabilidad: la que puso o, si no puso ninguna, su vencimiento
         vigente; en lo por facturar, solo la que puso."""
