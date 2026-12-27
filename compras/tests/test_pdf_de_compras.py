@@ -27,6 +27,7 @@ from compras import (
     requisiciones,
 )
 from compras.models import FirmaDeAutorizacion, Pedido
+from compras.tests.hojas_del_pdf import trozos
 from compras.tests.logos_y_firmas import con_firma, con_logo
 from compras.tests.utiles import (
     arboleda,
@@ -35,6 +36,7 @@ from compras.tests.utiles import (
     imagenes_del_pdf,
     pedido_de_cemento,
     texto_del_pdf,
+    totales_del_pdf,
 )
 from obras.tests.utiles import crear_administrador, crear_obra, nombrar
 from tests.elementos import elemento
@@ -84,11 +86,6 @@ def cemex(g):
     return cemex
 
 
-def _renglones(pdf: bytes) -> list[str]:
-    """Los renglones de texto de todas las hojas, sin espacios de más."""
-    return [" ".join(r.split()) for r in texto_del_pdf(pdf).splitlines() if r.strip()]
-
-
 # El pedido.
 
 
@@ -96,11 +93,11 @@ def test_el_pedido_dice_su_subtotal_su_iva_y_su_total_en_pesos(g, robledo, cemex
     # El mismo total que «Lo por pagar» en Pendientes: los dos con `cuentas.pesos`.
     pedido = autorizado(g, robledo, cemex)
 
-    renglones = _renglones(pedidos.pdf(pedido))
-
-    # Cada rótulo y su cifra salen en renglones seguidos.
-    pie = renglones[renglones.index("Subtotal") :]
-    assert pie[:6] == ["Subtotal", "$585.00", "IVA", "$93.60", "Total", "$678.60"]
+    assert totales_del_pdf(pedidos.pdf(pedido)) == [
+        ("Subtotal", "$585.00"),
+        ("IVA", "$93.60"),
+        ("Total", "$678.60"),
+    ]
 
 
 def test_el_pedido_lleva_su_folio_en_la_banda_y_facturar_a_junto_al_proveedor(
@@ -111,7 +108,7 @@ def test_el_pedido_lleva_su_folio_en_la_banda_y_facturar_a_junto_al_proveedor(
 
     pdf = pedidos.pdf(pedido)
 
-    renglones = _renglones(pdf)
+    renglones = trozos(pdf)
     assert PdfReader(io.BytesIO(pdf)).metadata.title == "Pedido CA-1"
     for esperado in (
         "PEDIDO",
@@ -154,6 +151,10 @@ def _por_cotizar(g):
     return g.insumo("MAT-CEM")
 
 
+# La fecha va en negritas: son dos trozos, un solo renglón de `texto_del_pdf`.
+FECHA_LIMITE = "Cotizar a más tardar el 26/11/2026"
+
+
 def _solicitud(client, g, empresa, **campos) -> bytes:
     cemento = _por_cotizar(g)
     client.force_login(g.compras)
@@ -178,7 +179,7 @@ def test_la_solicitud_lleva_su_banda_facturar_a_y_al_proveedor_con_la_fecha_limi
 ):
     pdf = _solicitud(client, g, robledo, proveedor=cemex.pk)
 
-    renglones = _renglones(pdf)
+    renglones = trozos(pdf)
     for esperado in (
         "Solicitud de cotización",
         "FACTURAR A",
@@ -186,22 +187,22 @@ def test_la_solicitud_lleva_su_banda_facturar_a_y_al_proveedor_con_la_fecha_limi
         DOMICILIO,
         "PROVEEDOR",
         "Cemex",
-        "Cotizar a más tardar el 26/11/2026",
         "Precio unitario sin IVA",
     ):
         assert esperado in renglones, esperado
     assert renglones.count(ROBLEDO) == 2
     texto = texto_del_pdf(pdf)
+    assert FECHA_LIMITE in texto.splitlines()
     assert "Le pedimos" not in texto
     assert "A quien corresponda" not in texto
     assert "Elaboró" not in texto and "Autorizó" not in texto
 
 
 def test_la_solicitud_para_varios_proveedores_va_a_quien_corresponda(client, g, robledo):
-    renglones = _renglones(_solicitud(client, g, robledo))
+    renglones = texto_del_pdf(_solicitud(client, g, robledo)).splitlines()
 
     assert "A quien corresponda" in renglones
-    assert "Cotizar a más tardar el 26/11/2026" in renglones
+    assert FECHA_LIMITE in renglones
 
 
 # El logo: el PDF imprime la copia reducida a su caja de 6.5 × 2.2 cm a 300 dpi (768 × 260 px).
@@ -234,7 +235,7 @@ def test_el_pedido_lleva_el_logo_de_su_empresa_en_lugar_de_la_razon_social(
     assert tamanos_de_imagenes(de_robledo) == [[(768, 192)]]
     assert tamanos_de_imagenes(de_norte) == [[(300, 120)]]
     # La razón social ya no va en la banda: solo en «Facturar a».
-    assert _renglones(de_robledo).count(ROBLEDO) == 1
+    assert trozos(de_robledo).count(ROBLEDO) == 1
 
 
 def test_el_logo_es_siempre_el_actual_tambien_en_un_pedido_ya_emitido(
@@ -377,7 +378,7 @@ def test_quitado_el_logo_vuelve_la_razon_social(g, admin, robledo, cemex, archiv
 
     pdf = pedidos.pdf(pedido)
     assert tamanos_de_imagenes(pdf) == [[]]
-    assert _renglones(pdf).count(ROBLEDO) == 2
+    assert trozos(pdf).count(ROBLEDO) == 2
 
 
 def test_la_solicitud_lleva_el_logo_de_la_empresa(
@@ -388,7 +389,7 @@ def test_la_solicitud_lleva_el_logo_de_la_empresa(
     pdf = _solicitud(client, g, robledo, proveedor=cemex.pk)
 
     assert tamanos_de_imagenes(pdf) == [[(768, 192)]]
-    assert _renglones(pdf).count(ROBLEDO) == 1
+    assert trozos(pdf).count(ROBLEDO) == 1
 
 
 # Sin el logo que le toca, no hay PDF.

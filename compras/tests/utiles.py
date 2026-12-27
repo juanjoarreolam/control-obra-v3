@@ -11,6 +11,7 @@ import io
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal as D
+from itertools import pairwise
 
 from django.urls import reverse
 from pypdf import PdfReader
@@ -29,6 +30,7 @@ from compras import (
 )
 from compras.cotizaciones import Precio
 from compras.models import ArticuloDeLaBolsa, EstadoDePedido, RenglonDeRequisicion
+from compras.tests.hojas_del_pdf import hojas
 from cuentas.acciones import Accion
 from obras.asignaciones import quitar_rol
 from obras.models import Asignacion
@@ -897,7 +899,7 @@ def texto_del_pdf(pdf: bytes) -> str:
     return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
 
 
-# El encabezado de la tabla de insumos del PDF del pedido (`compras.pdf`), una celda por línea.
+# El encabezado de la tabla de insumos del PDF del pedido (`compras.pdf`), de izquierda a derecha.
 _ENCABEZADO_DEL_PDF = [
     "#",
     "SKU",
@@ -912,23 +914,37 @@ _ENCABEZADO_DEL_PDF = [
 
 def tabla_del_pdf(pdf: bytes) -> list[tuple[str, ...]]:
     """Los renglones de la tabla de insumos del PDF del pedido, entre su encabezado y el subtotal,
-    cada uno con sus celdas. pypdf lee cada celda en su propia línea: el número, el SKU (spec #86),
-    la descripción (una línea por renglón suyo), lo que va bajo ella (los folios), la cantidad, la
-    unidad, el precio, la tasa de IVA y el importe; cada renglón termina en su importe, la celda
-    que sigue a la tasa de IVA. Una celda vacía no da línea: un renglón sin SKU lleva una celda
+    cada uno con sus celdas de izquierda a derecha, leídas por su lugar en la hoja: el número, el
+    SKU (spec #86), la descripción (un texto por renglón suyo), lo que va bajo ella (los folios),
+    la cantidad, la unidad, el precio, la tasa de IVA y el importe. Un renglón va de la altura de
+    su número a la del siguiente. Una celda vacía no da texto: un renglón sin SKU lleva una celda
     menos."""
-    lineas = [" ".join(linea.split()) for linea in texto_del_pdf(pdf).splitlines() if linea.strip()]
-    largo = len(_ENCABEZADO_DEL_PDF)
-    inicio = next(i for i in range(len(lineas)) if lineas[i : i + largo] == _ENCABEZADO_DEL_PDF)
-    inicio += largo
-    renglones, renglon = [], []
-    for celda in lineas[inicio : lineas.index("Subtotal", inicio)]:
-        renglon.append(celda)
-        if len(renglon) >= 2 and re.fullmatch(r"\d+ %", renglon[-2]):
-            renglones.append(tuple(renglon))
-            renglon = []
-    assert not renglon, f"celdas sueltas al final de la tabla: {renglon}"
+    [(hoja, izquierda, arriba)] = [
+        (hoja, x, y)
+        for hoja in hojas(pdf)
+        for x, y, texto in hoja.textos
+        if texto == "#" and hoja.a_la_altura(y) == _ENCABEZADO_DEL_PDF
+    ]
+    _, abajo = hoja.donde("Subtotal")
+    celdas = hoja.en_la_franja(abajo + 1, arriba - 1)
+    alturas = sorted((y for x, y, _ in celdas if abs(x - izquierda) < 0.1), reverse=True)
+    renglones = [
+        tuple(texto for _x, _y, texto in hoja.en_la_franja(siguiente + 1, y))
+        for y, siguiente in pairwise([*alturas, abajo])
+    ]
+    assert sum(map(len, renglones)) == len(celdas), f"celdas fuera de un renglón: {celdas}"
     return renglones
+
+
+def totales_del_pdf(pdf: bytes) -> list[tuple[str, ...]]:
+    """El cierre del PDF del pedido, de arriba abajo: el subtotal, el IVA y el total, cada rótulo
+    con la cifra a su derecha."""
+    [hoja] = [h for h in hojas(pdf) if any(texto == "Subtotal" for *_, texto in h.textos)]
+    izquierda, arriba = hoja.donde("Subtotal")
+    # Lo de su izquierda, a la misma altura, son las condiciones y la firma.
+    cierre = [(y, texto) for x, y, texto in hoja.en_la_franja(0, arriba) if x >= izquierda]
+    alturas = sorted({y for y, _ in cierre}, reverse=True)
+    return [tuple(texto for suya, texto in cierre if suya == y) for y in alturas]
 
 
 def imagenes_del_pdf(pdf: bytes) -> list[tuple[int, int]]:

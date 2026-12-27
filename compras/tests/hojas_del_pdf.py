@@ -50,6 +50,18 @@ class Hoja:
         assert len(lugares) == 1, f"«{texto}» sale {len(lugares)} veces en la hoja"
         return lugares[0]
 
+    def a_la_altura(self, y: float) -> list[str]:
+        """Los textos de la hoja a la altura `y`, de izquierda a derecha."""
+        return [t for _x, suya, t in sorted(self.textos) if abs(suya - y) < 0.01]
+
+    def en_la_franja(self, abajo: float, arriba: float) -> list[tuple[float, float, str]]:
+        """Los textos entre las dos alturas, ellas incluidas, de izquierda a derecha y, en la misma
+        columna, de arriba abajo."""
+        return sorted(
+            (t for t in self.textos if abajo - 0.01 < t[1] < arriba + 0.01),
+            key=lambda t: (round(t[0], 1), -t[1]),
+        )
+
     def raya_sobre(self, texto: str) -> Raya:
         """La raya más cercana encima de `texto` que pasa por donde empieza."""
         x, y = self.donde(texto)
@@ -70,6 +82,20 @@ class Hoja:
 
 def hojas(pdf: bytes) -> list[Hoja]:
     return [_leer(pagina) for pagina in PdfReader(io.BytesIO(pdf)).pages]
+
+
+def trozos(pdf: bytes) -> list[str]:
+    """Cada texto de todas las hojas por separado (una celda de una tabla, o un renglón de un
+    párrafo), con sus espacios juntos. `extract_text` junta en un renglón las celdas que van a la
+    misma altura; aquí cada una es la suya."""
+    return [texto for hoja in hojas(pdf) for _x, _y, texto in hoja.textos]
+
+
+def a_la_derecha_de(pdf: bytes, texto: str) -> list[str]:
+    """Las celdas a la derecha de `texto`, a su altura, de izquierda a derecha."""
+    [hoja] = [h for h in hojas(pdf) if any(t == texto for *_, t in h.textos)]
+    x, y = hoja.donde(texto)
+    return [t for suya, _y, t in hoja.en_la_franja(y, y) if suya > x]
 
 
 _CON_CIFRAS = {b"w", b"rg", b"m", b"l", b"re"}
