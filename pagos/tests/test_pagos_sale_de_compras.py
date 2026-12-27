@@ -138,7 +138,8 @@ def test_compras_abre_el_cuadre_de_arboleda_con_las_cifras_de_ca1(client, c):
     html = _pantalla(client, c.g.compras, _cuadre(c.arboleda))
 
     renglon = elemento(html, "[data-pedido=CA-1]")
-    assert "importe $11,600.00 · pagado $6,000.00" in texto(renglon)
+    importe_y_pagado = texto(elemento(renglon, "[data-importe-y-pagado]"))
+    assert importe_y_pagado == "importe $11,600.00 pagado $6,000.00"
     assert texto(elemento(renglon, "[data-cifra=recibido]")) == "$0.00"
     assert texto(elemento(renglon, "[data-cifra=facturado]")) == "$8,120.00"
     assert [texto(d) for d in elementos(renglon, "[data-diferencia]")] == DIFERENCIAS_DE_CA1

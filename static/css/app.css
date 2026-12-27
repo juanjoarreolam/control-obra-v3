@@ -978,6 +978,12 @@ a.marca:hover { color: var(--text); }
   .tabla--apilada tfoot td[data-etiqueta]::before { content: none; }
   .tabla--apilada tfoot tr:first-child { padding-top: 0.75rem; }
   .tabla--apilada tfoot tr:last-child { padding-bottom: 0.75rem; }
+  /* Con varias cifras al pie, el total lleva su nombre a lo ancho y debajo cada cifra con su
+     rótulo, como un renglón. */
+  .tabla--apilada :is(tbody, tfoot) tr > th[scope="row"] { grid-column: 1 / -1; }
+  .tabla--pie-apilado tfoot tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1rem; }
+  .tabla--pie-apilado tfoot td[data-etiqueta] { display: flex; }
+  .tabla--pie-apilado tfoot td[data-etiqueta]::before { content: attr(data-etiqueta); }
 }
 
 /* ───────────── Hoja de un registro: el trabajo al centro, sus datos a la derecha ───────────── */
@@ -2209,9 +2215,28 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .hoja__lado .vacio { font-size: var(--t-chico); }
 
 /* ───────────── Pagos: el total por pagar, compacto bajo el título, y la proximidad ───────────── */
+/* Las sumas por proximidad y el total: en el celular, un renglón cada una; desde 40rem, una junto a
+   otra, para que la lista empiece arriba. Cada par va en su `<div>`, que en la rejilla no cuenta. */
 .pagos__total { width: fit-content; max-width: 100%; }
+.pagos__total > div { display: contents; }
 .pagos__total dd { padding-left: 1.5rem; }
-.pagos__fecha { white-space: nowrap; }
+.pagos__total > div:not(:last-child) > :is(dt, dd) { border-bottom: 1px solid var(--border); }
+@media (min-width: 40rem) {
+  .pagos__total { display: flex; flex-wrap: wrap; }
+  .pagos__total > div { display: flex; flex-direction: column; flex: 1 0 auto; padding: 0.4375rem 1rem; }
+  .pagos__total > div + div { border-left: 1px solid var(--border); }
+  .pagos__total > div:not(:last-child) > :is(dt, dd), .pagos__total > div > :is(dt, dd) { padding: 0; border: 0; text-align: left; }
+}
+/* Lo que se lee de un golpe no se parte: el folio de la factura, las fechas y «Mover fechas». */
+.pagos__fecha, .pagos__folio { white-space: nowrap; }
+.pagos__documento { font-weight: 550; }
+/* En una laptop las celdas se juntan y los rótulos se parten, para que el saldo y «Mover fechas»
+   queden dentro de la caja. */
+@media (min-width: 40rem) and (max-width: 89.99rem) {
+  .pagos__tabla :is(th, td) { padding-inline: 0.5rem; }
+  .pagos__tabla thead th { white-space: normal; }
+}
+@media (min-width: 40rem) { .pagos__de-quien > * { display: block; } }
 /* La proximidad de lo por pagar: vencido en rojo, esta semana en ámbar, la próxima en amarillo y
    después sin color, cada una con su punto y su texto. El renglón vencido se tiñe con el velo
    ámbar de lo que espera, como el de la etiqueta «vencido»; en el celular, como el renglón por
@@ -2223,8 +2248,8 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .proximidad--despues::before { display: none; }
 .tabla tbody tr:has(.proximidad--vencido) > * { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
 @media (max-width: 39.99rem) {
-  .tabla--lista tbody tr:has(.proximidad--vencido) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
-  .tabla--lista tbody tr:has(.proximidad--vencido) > * { background: none; }
+  .tabla--apilada tbody tr:has(.proximidad--vencido) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
+  .tabla--apilada tbody tr:has(.proximidad--vencido) > * { background: none; }
 }
 
 /* ───────────── Entregas directas: el total por insumo de cada partida ─────────────
@@ -2732,10 +2757,16 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .filtros { gap: 0.375rem 0.625rem; }
 .filtros label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
 .filtros select { width: auto; min-width: 9rem; }
+/* Con la etiqueta y su campo en un bloque caben más de dos filtros: van de dos en dos, los que sean. */
+.filtros__campo { display: flex; align-items: center; gap: 0.375rem 0.625rem; min-width: 0; }
 @media (max-width: 39.99rem) {
   .filtros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; gap: 0.25rem 0.625rem; width: 100%; }
   .filtros select { width: 100%; min-width: 0; }
   .filtros .boton { grid-column: 1 / -1; grid-row: 3; margin-top: 0.375rem; }
+  .filtros:has(> .filtros__campo) { grid-template-rows: none; grid-auto-flow: row; gap: 0.5rem 0.625rem; }
+  .filtros:has(> .filtros__campo) .boton { grid-row: auto; }
+  .filtros__campo { flex-direction: column; align-items: stretch; }
+  .filtros__campo > input { width: 100%; min-width: 0; }
 }
 
 /* Etiquetas de estado propias: el saldo inicial guardado de un lote (el que falta ya es ámbar). */

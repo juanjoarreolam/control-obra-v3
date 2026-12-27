@@ -18,6 +18,7 @@ URL = reverse("pagos:lo_por_pagar")
 
 C1 = "C-1 Subcontrato Eléctricos Sur Constructora Robledo Arboleda"
 D1 = "C-1 Destajo Albañilería Centro Sin empresa Cumbres"
+D1_SIN_SU_EMPRESA = "C-1 Destajo Albañilería Centro Cumbres"  # con la empresa elegida, no se repite
 # Su vencimiento, su programada y su color: autorizadas el 20 oct sin días de crédito.
 EL_20_OCT = "20 Oct 2026 20 Oct 2026 Vencido"
 
@@ -89,6 +90,17 @@ def test_el_renglon_de_d1_dice_sin_empresa_y_los_de_c1_robledo(client, c):
     assert sorted(empresas) == ["Constructora Robledo"] * 4 + ["Sin empresa"]
 
 
+def test_con_una_sola_empresa_el_renglon_no_la_dice(client, c):
+    solo_robledo = _abrir(client, c.repartido)
+
+    assert _opciones(solo_robledo) == ["Todas", "Constructora Robledo"]
+    assert len(_renglones(solo_robledo)) == 4
+    assert elementos(elemento(solo_robledo, "[data-por-pagar]"), "[data-empresa]") == []
+    # Control: a contabilidad, que también ve el contrato sin empresa, sí se la dice.
+    de_todos = elemento(_abrir(client, c.contabilidad), "[data-por-pagar]")
+    assert len(elementos(de_todos, "[data-empresa]")) == 5
+
+
 def test_el_filtro_ofrece_sin_empresa_y_con_ella_sale_solo_d1(client, c):
     html = _abrir(client, c.contabilidad)
     assert _opciones(html) == ["Todas", "Constructora Robledo", "Sin empresa"]
@@ -96,7 +108,7 @@ def test_el_filtro_ofrece_sin_empresa_y_con_ella_sale_solo_d1(client, c):
     html = _abrir(client, c.contabilidad, empresa="sin")
 
     assert _renglones(html) == [
-        f"Estimación de subcontrato 1 {D1} {EL_20_OCT} $1,500.00 Mover fechas"
+        f"Estimación de subcontrato 1 {D1_SIN_SU_EMPRESA} {EL_20_OCT} $1,500.00 Mover fechas"
     ]
     assert "selected" in elemento(elemento(html, "[data-filtro-de-empresa]"), "[data-opcion=sin]")
 

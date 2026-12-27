@@ -1361,6 +1361,8 @@ el del contrato.
 usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+Arriba de la lista va cuánto hay en cada proximidad y el total; con una sola empresa, o filtrada, el
+renglón no la dice. De dónde sale cada cifra está en «Cómo se calcula», plegado bajo el título.
 Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
 y su saldo, y «Registrar pago» propone de ellos lo que se puede pagar ya. La nota va solo en los que
 detiene, cada uno con lo suyo: «$X espera autorización» en la factura que espera, y «Su pedido tiene

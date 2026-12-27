@@ -47,7 +47,58 @@ def _fechas(renglon: str) -> tuple[str, str, str]:
 def test_la_tabla_dice_vence_programada_y_proximidad(html):
     tabla = elemento(html, "[data-por-pagar]")
 
-    assert columnas(tabla)[5:8] == ["Vence", "Programada", "Proximidad"]
+    assert columnas(tabla)[4:7] == ["Vence", "Programada", "Proximidad"]
+
+
+def _sumas(html: str) -> list[str]:
+    """Lo que dice el recuadro del total: cada proximidad con su suma, de la más urgente a la
+    menos."""
+    recuadro = elemento(html, "[data-por-proximidad]")
+    return [texto(s) for s in elementos(recuadro, "[data-suma]")]
+
+
+def test_el_recuadro_dice_cuanto_hay_en_cada_proximidad_y_el_total(html):
+    # Vencido: Fa 1,160, Ga 580, la estimación 2 por 4,060 y A1 por 11,600. Esta semana: Fb 580,
+    # Gb 1,160, He 116, la estimación 1 por 8,120 y K1 1,160. La próxima: Fc 348, Hf 174, Hg 290,
+    # A2 por 5,800 y K2 580. Después: Fd 232, Hh 406 y lo por facturar de CA-1 (8,294) y CI-1 (580).
+    assert _sumas(html) == [
+        "Vencido $17,400.00",
+        "Esta semana $11,136.00",
+        "La próxima $7,192.00",
+        "Después $9,512.00",
+    ]
+    assert texto(elemento(html, "[data-total]")) == "Total por pagar $45,240.00"
+
+
+def test_con_un_filtro_las_sumas_son_de_lo_que_sale_y_la_que_no_tiene_nada_va_en_cero(
+    client, archivos_en_memoria, time_machine
+):
+    c = Fechas(archivos_en_memoria)
+    a_las(time_machine, HOY)
+    client.force_login(c.contabilidad)
+
+    html = client.get(URL, {"obra": c.cumbres.pk}).text
+
+    assert _sumas(html) == [
+        "Vencido $0.00",
+        "Esta semana $1,160.00",
+        "La próxima $580.00",
+        "Después $580.00",
+    ]
+    assert texto(elemento(html, "[data-total]")) == "Total por pagar $2,320.00"
+
+
+def test_bajo_el_titulo_va_una_linea_y_como_se_calcula_viene_plegado(html):
+    linea = texto(elemento(html, "[data-que-lleva]"))
+    assert linea == "Lo que se debe en tus obras, con IVA, por fecha programada."
+
+    calculo = elemento(html, "[data-como-se-calcula]")
+    assert calculo.startswith("<details") and " open" not in etiqueta(
+        html, "[data-como-se-calcula]"
+    )
+    assert "de la más antigua a la más nueva" in texto(calculo)
+    # Los colores no se explican: cada renglón dice su proximidad con palabras.
+    assert "en rojo" not in texto(elemento(html, "#contenido"))
 
 
 def test_cada_renglon_muestra_su_vencimiento_su_programada_y_su_proximidad(html):
