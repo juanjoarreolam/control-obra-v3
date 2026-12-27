@@ -360,9 +360,14 @@ def _por_partida(renglones):
 
 def agregar(request, pk):
     """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL. La posición es la
-    de la primera partida elegida que siga vigente; si no queda ninguna, se vuelve al paso 1."""
+    de la primera partida elegida que siga vigente; si no queda ninguna, se vuelve al paso 1. Con
+    «Siguiente» del paso 2 sin marcar un lote, solo viene de qué partida son los lotes (`de=`): se
+    queda en ese paso, que lo pide."""
     elegida = _sin_enviar(request, pk)
     partidas = _partidas_elegidas(request, elegida)
+    sin_marcar = not partidas
+    if sin_marcar:
+        partidas = _partidas_elegidas(request, elegida, en="de")
     if not partidas:
         return _paso_partida(request, elegida)
     posicion = next(filter(None, map(vigente.posicion, partidas)), None)
@@ -373,6 +378,9 @@ def agregar(request, pk):
         return redirect("compras:agregar", pk=elegida.pk)
     de_la_posicion = {p.pk for p in posicion.partidas}
     elegidas, partidas = partidas, [p for p in partidas if p.pk in de_la_posicion]
+    if sin_marcar and posicion.con_lotes:
+        messages.info(request, "Marca al menos un lote.")
+        return _paso_lotes(request, elegida, posicion, partidas)
     if request.GET.get("lotes") and posicion.con_lotes:
         return _paso_lotes(request, elegida, posicion, partidas)
     insumos = _insumos_elegidos(request, elegida)
@@ -1221,6 +1229,8 @@ def _paso_lotes(request, elegida, posicion, partidas):
         "elegidas": elegidas,
         "en_sus_lotes": en_sus_lotes,
         "grupos": filtro.grupos(en_sus_lotes),
+        # El que traía la dirección: «Siguiente» sin marcar un lote vuelve con él.
+        "agrupar_elegido": filtro.agrupar if request.GET.get("agrupar") == filtro.agrupar else "",
         "conservar": [("p", p.pk) for p in partidas] + [("lotes", "1")],
     }
     return render(request, "compras/agregar_lotes.html", contexto)
@@ -1576,8 +1586,10 @@ def _renglon_visible(request, pk) -> RenglonDeRequisicion:
     return renglon
 
 
-def _partidas_elegidas(request, elegida) -> list[PartidaDeControl]:
-    pks = enviados.enteros(request.GET.getlist("p"))
+def _partidas_elegidas(request, elegida, *, en: str = "p") -> list[PartidaDeControl]:
+    """Las partidas de la obra que trae la dirección (en `p=`, las marcadas), en ese orden y una
+    vez cada una."""
+    pks = enviados.enteros(request.GET.getlist(en))
     if not pks:
         return []
     elegidas = vigente.partidas_de_la_obra(elegida.obra).filter(pk__in=pks)
