@@ -42,6 +42,7 @@ from cuentas import doble_envio, enviados
 from cuentas.models import Contratista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo
 
 # Las de «Salidas» por página, como los pedidos de la obra.
@@ -199,9 +200,8 @@ def _paso_insumo(request, obra):
     cantidades = libro.existencias(obra)
     q = enviados.texto(request.GET.get("q")).strip()
     insumos = Insumo.objects.filter(pk__in=[pk for pk, c in cantidades.items() if c > 0])
-    if q:
-        insumos = insumos.filter(Q(descripcion__icontains=q) | Q(clave__icontains=q))
-    opciones = [_Opcion(i, cantidades[i.pk]) for i in insumos.order_by("descripcion", "clave")]
+    casan = que_casan(insumos, q).order_by("descripcion", "clave")
+    opciones = [_Opcion(i, cantidades[i.pk]) for i in casan]
     contexto = {"obra": obra, "opciones": opciones, "q": q}
     return render(request, "almacen/salida_insumo.html", contexto)
 

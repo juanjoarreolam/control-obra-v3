@@ -981,7 +981,11 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   ninguna, solo en la de Opus). «Ver en» la cambia, renglón por renglón, a la de Opus o a
   cualquiera de las que le aplican, y «Otra unidad…» da de alta una nueva en la ventana (quien
   edita el almacén, los pedidos o las requisiciones). Dar de alta no cambia en cuál arranca. El
-  costo promedio y el importe solo los ve quien ve costos.
+  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan.
+- **Buscar un insumo** es la misma búsqueda en Existencias, la salida, el ajuste, el conteo y «¿Otro
+  insumo de la obra?» de la requisición (`presupuesto.buscar_insumos.que_casan`): salen los que
+  llevan todas las palabras escritas, en cualquier orden, sin distinguir acentos ni mayúsculas, en
+  su descripción o en su clave («3/8 varilla» halla «Varilla corrugada de 3/8»).
 - `almacen.libro` es el libro de movimientos: el único que escribe y calcula existencias y
   **costo promedio** (`registrar_entrada`, `registrar_salida`, `existencia(es)`,
   `costo(s)_promedio`, `del_origen`). Cada entrada recalcula el promedio ponderado; las salidas
