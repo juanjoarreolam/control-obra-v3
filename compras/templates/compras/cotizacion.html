@@ -53,7 +53,7 @@
 
       {% if form %}
         <section class="seccion zona" aria-label="Corregir">
-          <details class="accion accion--captura"{% if form.errors %} open{% endif %}>
+          <details class="accion accion--captura"{% if corrige %} open{% endif %}>
             <summary class="boton boton--secundario">Corregir</summary>
             <form method="post" class="formulario" data-correccion>
               {% csrf_token %}

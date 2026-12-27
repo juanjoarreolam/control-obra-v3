@@ -148,6 +148,15 @@ def test_si_el_permiso_contesta_otra_cosa_que_json_el_mensaje_sale_en_espanol(pa
     controles.ya_se_puede()
 
 
+def test_si_la_sesion_termino_dice_que_hay_que_entrar(pagina, controles):
+    pagina.context.clear_cookies(name="sessionid")
+
+    controles.elegir(fotos(1))
+
+    controles.dice("Tu sesión terminó. Entra otra vez para subir la foto.")
+    controles.ya_se_puede()
+
+
 def test_si_falla_la_subida_al_bucket_los_dos_vuelven(pagina, controles, subidas):
     controles.elegir(fotos(1))
     subidas.esperar(pagina)

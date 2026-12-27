@@ -1,5 +1,5 @@
 """El barrido de permisos sin sesión (`config.tests.barrido`): toda ruta de la app, con GET y con
-POST vacío, lleva a «Entrar» y regresa a donde se iba (302 a `/entrar/?next=…`). Solo las de
+POST vacío, lleva a «Entrar» y de ahí a donde se estaba (302 a `/entrar/?next=…`). Solo las de
 `ABIERTAS_A_PROPOSITO` contestan sin sesión, cada una por su razón.
 
 Aquí vive también la cobertura del barrido: cada ruta del resolvedor la alcanza el recorrido o está
