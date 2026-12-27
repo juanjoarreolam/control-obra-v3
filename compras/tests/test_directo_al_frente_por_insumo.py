@@ -39,21 +39,29 @@ def _casilla(renglon: str) -> str:
     return nombre
 
 
-def _enviar(client, pedido, archivos_en_memoria, llegan: dict[str, str], *, directo=()):
+def _enviar(
+    client, pedido, archivos_en_memoria, llegan: dict[str, str], *, directo=(), confirma=()
+):
     """Lo que hace el almacenista en Recibir: abre el formulario (con su token,
     `tests.envio.envio_al_abrir`), escribe lo que llegó de cada insumo ({descripción: cantidad}),
-    marca la casilla de los insumos en `directo` y manda la foto."""
+    marca la casilla de los insumos en `directo` y la que confirma lo que llegó de más de los de
+    `confirma`, y manda la foto."""
     url = reverse("compras:recibir", args=[pedido.pk])
     datos = envio_al_abrir(client, url)
     insumos = por_insumo._insumos(por_insumo._pantalla(client, pedido))
     datos |= {por_insumo._campo(insumos[d]): cantidad for d, cantidad in llegan.items()}
     datos |= {_casilla(insumos[d]): "on" for d in directo}
+    datos |= {
+        por_insumo._campo(insumos[d]).replace("cantidad-", "de-mas-"): llegan[d] for d in confirma
+    }
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
     return client.post(url, datos | {"foto": ficha})
 
 
-def _recibir(client, pedido, archivos_en_memoria, llegan, *, directo=()):
-    respuesta = _enviar(client, pedido, archivos_en_memoria, llegan, directo=directo)
+def _recibir(client, pedido, archivos_en_memoria, llegan, *, directo=(), confirma=()):
+    respuesta = _enviar(
+        client, pedido, archivos_en_memoria, llegan, directo=directo, confirma=confirma
+    )
     assert respuesta.status_code == 302, respuesta.content.decode()
     return pedido.recepciones.latest("pk")
 

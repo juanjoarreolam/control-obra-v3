@@ -956,7 +956,9 @@ del pedido, en la unidad del pedido (`compras.recepciones`): se acredita en orde
 con algo por recibir (`compras.reparto`) y lo de más, al último.
 
 - Se puede recibir **parcial**; recibir **más** de lo pedido, o anotar que llegó algo distinto, se
-  permite y avisa a quienes emiten pedidos. Cuando llega todo, el pedido queda **cerrado**.
+  permite y avisa a quienes emiten pedidos, con lo pedido y lo que va recibido del insumo. Lo que
+  pasa de lo que falta se confirma antes de registrar, en la misma pantalla de Recibir, que dice lo
+  escrito en la unidad del pedido y en la de Opus. Cuando llega todo, el pedido queda **cerrado**.
 - Mandar otra vez el mismo formulario de Recibir (doble toque, reintento del celular, «Atrás»),
   aunque lleve otra foto u otras cantidades, no registra otra recepción: lleva a la que quedó, con
   un mensaje informativo (el registro común de `cuentas.doble_envio`, ADR 0032). Para registrar

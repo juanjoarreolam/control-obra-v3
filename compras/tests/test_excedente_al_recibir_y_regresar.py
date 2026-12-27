@@ -122,9 +122,18 @@ def _acreditado(recepcion, *origenes) -> list[tuple[D, bool] | None]:
     return [por_origen.get(o.pk) for o in origenes]
 
 
-def _recibir(client, almacenista, pedido, archivos_en_memoria, llegan: str, *, al_frente=False):
+def _recibir(
+    client,
+    almacenista,
+    pedido,
+    archivos_en_memoria,
+    llegan: str,
+    *,
+    al_frente=False,
+    confirma=False,
+):
     """El almacenista recibe `llegan` de cemento en Recibir, por insumo; con `al_frente`, marca
-    «Llegó directo al frente»."""
+    «Llegó directo al frente», y con `confirma`, la casilla de lo que llegó de más."""
     client.force_login(almacenista)
     return directo._recibir(
         client,
@@ -132,6 +141,7 @@ def _recibir(client, almacenista, pedido, archivos_en_memoria, llegan: str, *, a
         archivos_en_memoria,
         {"Cemento gris": llegan},
         directo=["Cemento gris"] if al_frente else (),
+        confirma=["Cemento gris"] if confirma else (),
     )
 
 
@@ -245,7 +255,8 @@ def test_llegan_las_5_sin_aviso_de_mas_de_lo_pedido(
 ):
     pedido = _emitido_de_5(g, cemex, robledo, caso)
 
-    _recibir(client, almacenista, pedido, archivos_en_memoria, llegan)
+    # Las 5, con su excedente, son lo que falta: solo lo que pasa de ahí se confirma.
+    _recibir(client, almacenista, pedido, archivos_en_memoria, llegan, confirma=con_aviso)
 
     assert bool(por_insumo._avisos_de_mas(g)) is con_aviso
 

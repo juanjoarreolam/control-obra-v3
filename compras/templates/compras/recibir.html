@@ -80,10 +80,12 @@
                     <td class="numero celda--cifra"><span class="cantidad"><span data-total-pedido>{{ i.pedido|cifra }}</span> {{ i.insumo.unidad }}</span></td>
                     <td class="recibir__avance">
                       <meter min="0" max="{{ i.pedido|stringformat:'s' }}" value="{{ i.recibido|stringformat:'s' }}" aria-label="Recibido contra lo comprometido"></meter>
-                      <p class="medida__texto" {% include "almacen/_en_unidad.html" with u=i.por_recibir rebasa="Llega más de lo que falta por recibir:" luego="Compras recibirá un aviso." %}><span>Recibido: <span data-total-recibido>{{ i.recibido|cifra }}</span> · faltan <span data-total-falta>{{ i.por_recibir.cifra|cifra }}</span> {{ i.insumo.unidad }}{% if i.por_recibir.opus %} {{ i.por_recibir.opus }}{% endif %}</span></p>
+                      <p class="medida__texto" {% if i.de_mas %}{% include "almacen/_en_unidad.html" with u=i.por_recibir su_aviso="Compras recibirá un aviso." %}{% else %}{% include "almacen/_en_unidad.html" with u=i.por_recibir rebasa="Llega más de lo que falta por recibir:" luego="Te pedirá confirmarlo y compras recibirá un aviso." %}{% endif %}><span>Recibido: <span data-total-recibido>{{ i.recibido|cifra }}</span> · faltan <span data-total-falta>{{ i.por_recibir.cifra|cifra }}</span> {{ i.insumo.unidad }}{% if i.por_recibir.opus %} {{ i.por_recibir.opus }}{% endif %}</span></p>
                     </td>
                     <td class="celda--captura">
                       {% include "almacen/_cantidad_con_maximo.html" with campo=i.campo %}
+                      {% comment %}Más de lo que falta: el error del campo dice lo escrito en las dos unidades y esta casilla lo confirma (compras.forms_recepciones).{% endcomment %}
+                      {% if i.de_mas %}<label class="casilla-directo" data-confirma-de-mas><input type="checkbox" name="{{ i.de_mas.nombre }}" value="{{ i.de_mas.valor }}"{% if i.de_mas.confirmado %} checked{% endif %}{% if i.de_mas.enfocada %} autofocus{% endif %}> <span>Así llegó: {{ i.de_mas.valor|cifra }} {{ i.insumo.unidad }}</span></label>{% endif %}
                       {% comment %}Sin nada por recibir la casilla no se ofrece: no queda lote sin duda (lo de más iría al último).{% endcomment %}
                       {% if i.directo %}
                         {% if i.falta %}<label class="casilla-directo" data-directo-al-frente><input type="checkbox" name="{{ i.directo.html_name }}" id="{{ i.directo.id_for_label }}"{% if i.directo.value %} checked{% endif %}> <span>Llegó directo al frente <span class="tenue">· {% if i.directo_a %}{{ i.directo_a }}{% else %}solo si llega justo lo que falta{% endif %}</span></span></label>{% endif %}
@@ -98,7 +100,7 @@
         </section>
 
         <div class="recibir__campo">{{ form.nota.as_field_group }}</div>
-        <p class="tenue">Se puede recibir una parte; lo que falte se recibe después o compras cierra el pedido con faltante. Si llega más de lo pedido, compras recibe un aviso. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de su requisición.</p>
+        <p class="tenue">Se puede recibir una parte; lo que falte se recibe después o compras cierra el pedido con faltante. Si llega más de lo que falta, lo confirmas aquí mismo y compras recibe un aviso. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de su requisición.</p>
       </div>
     </div>
     <button type="submit" class="boton boton--fijo">Registrar recepción</button>

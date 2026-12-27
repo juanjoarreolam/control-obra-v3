@@ -5,7 +5,6 @@ En el sintético el cemento gris (MAT-CEM) va en bulto; con «1 kilo = 0.02 bult
 10 bultos. La foto se sube al doble del bucket (`archivos_en_memoria`).
 """
 
-import re
 from decimal import Decimal as D
 
 import pytest
@@ -222,7 +221,7 @@ def test_el_aviso_de_lo_que_llego_de_mas_y_distinto_termina_con_la_nota(
 
     (aviso,) = _avisos_de_recepcion(g.compras)
     assert "más de lo pedido de «" in aviso
-    assert aviso.endswith("»; llegó distinto: Sobraron 20 kilos, se quedan.")
+    assert aviso.endswith("van 520); llegó distinto: Sobraron 20 kilos, se quedan.")
 
 
 def test_el_aviso_de_lo_que_solo_llego_de_mas_termina_en_punto(
@@ -234,7 +233,9 @@ def test_el_aviso_de_lo_que_solo_llego_de_mas_termina_en_punto(
     recepciones.recibir(almacenista, pedido, {kilos: D("520")}, ficha_de_la_foto=foto(pedido))
 
     (aviso,) = _avisos_de_recepcion(g.compras)
-    assert re.search(r"llegó más de lo pedido de «[^«»]+»\.$", aviso), aviso
+    assert aviso.endswith(
+        "llegó más de lo pedido de «Cemento gris» (se pidieron 500 kilo, van 520)."
+    )
 
 
 def test_cuando_llega_todo_el_pedido_queda_cerrado(g, almacenista, cemex, robledo, foto):
