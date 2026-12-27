@@ -100,7 +100,36 @@ def test_volver_desde_proveedores_a_la_cotizacion_sigue_funcionando(client, g):
     respuesta = client.post(url, {"nombre": "Cemex"})
 
     assert f'<a href="{cotizacion}">Volver</a>' in pagina
-    assert respuesta.url == cotizacion
+    assert respuesta.url == f"{cotizacion}?proveedor={Proveedor.objects.get().pk}"
+
+
+def test_tras_darlo_de_alta_la_cotizacion_lo_trae_elegido(client, g, cemento):
+    _requisitar(g, cemento, "3")
+    cemex = proveedores.dar_de_alta(g.compras, "Cemex")
+    elegida = _cotizar(g, "Cemex", Precio(cemento, D("285")))
+    client.force_login(g.compras)
+
+    def elegido(html: str) -> list[str]:
+        campo = re.search(r'<select name="proveedor".*?</select>', html, re.DOTALL)[0]
+        return re.findall(r"<option value=\"\d+\" selected>([^<]*)</option>", campo)
+
+    for numero, captura in enumerate(
+        [
+            reverse("compras:nueva_cotizacion", args=[g.obra.pk]),
+            # La que ya traía otro en la dirección lo cambia por el nuevo.
+            f"{reverse('compras:nueva_cotizacion', args=[g.obra.pk])}?proveedor={cemex.pk}",
+            reverse("compras:cotizacion", args=[elegida.pk]),
+        ]
+    ):
+        url = f"{reverse('compras:proveedores')}?{urlencode({'siguiente': captura})}"
+        nombre = f"Aceros del Norte {numero}"
+        assert elegido(client.get(captura).text) != [nombre]
+
+        regreso = client.post(url, {"nombre": nombre}, follow=True)
+
+        assert regreso.status_code == 200
+        assert elegido(regreso.text) == [nombre]
+        assert regreso.request["QUERY_STRING"].count("proveedor=") == 1
 
 
 def test_un_proveedor_repetido_no_se_da_de_alta(client, g):
