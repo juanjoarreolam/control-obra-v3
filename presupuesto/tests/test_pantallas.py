@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from decimal import Decimal as D
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -148,6 +149,108 @@ def test_la_revision_cuenta_los_renglones_nuevos_y_retirados_en_singular_y_en_pl
     cambios = texto(elemento(como_admin.get(respuesta.url).text, "[data-cambios]"))
     assert cambios.startswith("2 renglones nuevos (")
     assert ") y 1 retirado respecto de la versión vigente." in cambios
+
+
+def _revision(client, obra, contenido) -> str:
+    return client.get(_subir(client, obra, contenido).url).text
+
+
+def _que_cambian(revision: str, marca: str) -> list[str]:
+    """Lo que dice cada renglón nuevo (`data-nuevo`) o retirado de la revisión."""
+    detalle = elemento(revision, "[data-que-renglones]")
+    return [texto(fila) for fila in elementos(detalle, f"[{marca}]")]
+
+
+def test_la_revision_nombra_los_renglones_nuevos_y_los_retirados_con_su_lote(como_admin, obra):
+    publicar_sintetico(obra, nivel_de_lotificacion=2)
+
+    revision = _revision(como_admin, obra, modificado_en_opus())
+
+    assert _que_cambian(revision, "data-nuevo") == [
+        "C-MURO Muro de block Entrega de Edificio 1 Nuevo"
+    ]
+    assert _que_cambian(revision, "data-retirado") == [
+        "Muros Entrega de Edificio 3 Retirado",
+        "C-MURO Muro de block Entrega de Edificio 3 Retirado",
+    ]
+    # Sin montos: el del muro nuevo, 10 m2 a $113.40, no sale.
+    la_version = elemento(revision, "[data-la-version]")
+    assert "$" not in la_version
+    assert not muestra_monto(la_version, "1134.00")
+
+
+def test_la_revision_de_un_presupuesto_sin_lotes_los_nombra_sin_lote(como_admin, obra):
+    publicar_sintetico(obra)
+
+    revision = _revision(como_admin, obra, modificado_en_opus())
+
+    assert _que_cambian(revision, "data-nuevo") == ["C-MURO Muro de block — Nuevo"]
+
+
+# El muro del Edificio 1, de 40 m2 a 41.
+UN_M2_MAS = {"Cantidad": D("41"), "Total": D("4649.40")}
+
+
+def _con_otras_cifras(importe: str = "53690.40", **de_cada_renglon) -> bytes:
+    """El sintético con los campos dados en cada renglón («r22» → {"Cantidad": D("41")}) y el
+    `importe` del proyecto."""
+    proyecto = {**opus_sintetico.tablas().proyecto, "ImporteTotal": D(importe)}
+    renglones = [
+        {**r, **de_cada_renglon.get(f"r{r['RenglonDePresupuestoId']}", {})}
+        for r in opus_sintetico.renglones()
+    ]
+    return archivo_sintetico(renglones=renglones, proyecto=proyecto)
+
+
+@pytest.mark.parametrize(
+    ("cambia", "dice"),
+    [
+        (
+            {"importe": "53803.80", "r22": UN_M2_MAS},
+            "Además, 1 concepto cambia de cantidad o de precio.",
+        ),
+        (
+            {"importe": "53803.80", "r22": UN_M2_MAS, "r32": {"PrecioUnitario": D("113.41")}},
+            "Además, 2 conceptos cambian de cantidad o de precio.",
+        ),
+        # La base guarda seis decimales: el séptimo no es un cambio. Tampoco el nombre, pero ya no
+        # es el mismo archivo.
+        (
+            {"r22": {"Cantidad": D("40.0000001"), "Descripcion": "Muro de block"}},
+            "Los conceptos que siguen no cambian de cantidad ni de precio.",
+        ),
+        ({}, "Este archivo es igual a la versión vigente."),
+    ],
+    ids=["cantidad", "cantidad_y_precio", "solo_el_nombre", "igual"],
+)
+def test_la_revision_dice_cuantos_conceptos_cambian_de_cantidad_o_de_precio(
+    como_admin, obra, cambia, dice
+):
+    publicar_sintetico(obra)
+
+    revision = _revision(como_admin, obra, _con_otras_cifras(**cambia))
+
+    assert texto(elemento(revision, "[data-cambios]")).startswith("0 renglones nuevos")
+    assert texto(elemento(revision, "[data-cantidad-o-precio]")) == dice
+    assert not elementos(revision, "[data-que-renglones]")
+
+
+def test_un_respaldo_de_otra_fecha_sin_cambios_no_es_el_mismo_archivo(como_admin, obra):
+    publicar_sintetico(obra)
+    respaldo = {**opus_sintetico.tablas().respaldo, "BackupFinishDate": "2026-11-19T23:30:00"}
+
+    revision = _revision(como_admin, obra, archivo_sintetico(respaldo=respaldo))
+
+    assert texto(elemento(revision, "[data-cantidad-o-precio]")) == (
+        "Los conceptos que siguen no cambian de cantidad ni de precio."
+    )
+
+
+def test_la_revision_de_la_version_base_no_compara(como_admin, obra):
+    revision = _revision(como_admin, obra, archivo_sintetico())
+
+    assert "Versión base" in revision
+    assert not elementos(revision, "[data-cantidad-o-precio]")
 
 
 def test_la_revision_muestra_la_fecha_del_respaldo_como_la_escribio_opus(como_admin, obra):

@@ -29,6 +29,7 @@ from presupuesto.models import (
     SalarioDeVersion,
     TipoDeRenglon,
     Version,
+    con_su_clave,
 )
 from presupuesto.opus import archivo
 from presupuesto.opus.archivo import PresupuestoOpus
@@ -514,6 +515,43 @@ def arbol_del_archivo(opus: PresupuestoOpus, renglones: Mapping[int, int] | None
             for r in opus.renglones
         ]
     )
+
+
+@dataclass(frozen=True)
+class RenglonQueCambia:
+    """Un renglón que una versión trae de nuevo o retira, y el agrupador que es su lote (None:
+    fuera de los lotes, o en un presupuesto sin ellos)."""
+
+    renglon: Nodo
+    lote: Nodo | None
+
+    def __str__(self) -> str:
+        return con_su_clave(self.renglon)
+
+
+@dataclass(frozen=True)
+class Cambios:
+    """Lo que cambia de una versión a la que le sigue (`cambios_entre`), sin montos."""
+
+    nuevos: list[RenglonQueCambia]
+    retirados: list[RenglonQueCambia]  # Con su nombre y su lote en la anterior.
+    conceptos: int  # Los que siguen con otra cantidad u otro precio unitario.
+
+
+def cambios_entre(anterior: Arbol, nueva: Arbol, nivel: int | None) -> Cambios:
+    """Los renglones que `nueva` (el árbol del archivo en revisión) trae y `anterior` no, los que
+    ya no trae, cada uno con su lote en el nivel de lotificación `nivel`, y cuántos conceptos de
+    las dos cambian de cantidad o de precio unitario, comparados como los guarda la base."""
+
+    def de(arbol: Arbol, otro: Arbol) -> list[RenglonQueCambia]:
+        return [RenglonQueCambia(n, arbol.lote_de(n, nivel)) for n in arbol if n not in otro]
+
+    def cifras(nodo: Nodo) -> tuple:
+        return _como_en_la_base(nodo.cantidad), _como_en_la_base(nodo.precio_unitario)
+
+    siguen = [n for n in nueva if n.es_concepto and n in anterior]
+    cambian = [n for n in siguen if cifras(n) != cifras(anterior.nodo(n))]
+    return Cambios(de(nueva, anterior), de(anterior, nueva), len(cambian))
 
 
 def raices(de: Iterable[Version]) -> dict[int, int]:

@@ -3,8 +3,9 @@
     subir(quien, obra, nombre, contenido)  -> ArchivoSubido (o ArchivoInvalido)
     revisar(archivo, presupuesto=None, nombre="", con_avisos=True)
                                            -> Revision: a dónde va y qué cambia, sin escribir nada
-    completar_los_avisos(revision)         -> None: los avisos de las partidas de una revisión
-                                              hecha sin ellos, sin leer otra vez el archivo
+    completar_los_avisos(revision)         -> None: qué renglones cambian y los avisos de las
+                                              partidas de una revisión hecha sin ellos, sin leer
+                                              otra vez el archivo
     publicar(quien, archivo, ..., revision=None)
                                            -> Publicacion: la versión, vigente desde ya, y lo que
                                               la réplica en los lotes nuevos no pudo hacer
@@ -171,6 +172,10 @@ class Revision:
     numero: int
     nuevos: int = 0  # Renglones que no están en la vigente: pendientes si no caen en una partida.
     retirados: int = 0  # Renglones de la vigente que el archivo ya no trae.
+    # Cuáles son, con su lote, y cuántos conceptos de los que siguen cambian de cantidad o de
+    # precio; None en la versión base y, como los avisos de las partidas, en la revisión sin ellos.
+    cambios: versiones.Cambios | None = None
+    igual_a_la_vigente: bool = False  # Es, byte por byte, el archivo de la vigente.
     mismo_archivo: bool = False  # El archivo de Opus ya es el origen de `presupuesto`.
     cambio_de_archivo: bool = False  # Otro archivo de Opus que conserva la mayoría de los IDs.
     conflictos: list[ConflictoDeInsumo] = field(default_factory=list)
@@ -474,7 +479,11 @@ def revisar(
         revision.nuevos = len(en_archivo - en_vigente)
         revision.retirados = len(en_vigente - en_archivo)
         revision.cambio_de_archivo = mismo_archivo is None
+        revision.igual_a_la_vigente = ArchivoSubido.objects.filter(
+            pk=anterior.archivo_id, sha256=archivo.sha256
+        ).exists()
         if con_avisos:
+            _lo_que_cambia(revision, arbol)
             _avisos_de_las_partidas(revision, arbol)
         else:
             revision.arbol_para_los_avisos = arbol
@@ -490,13 +499,24 @@ def revisar(
 
 
 def completar_los_avisos(revision: Revision) -> None:
-    """Los avisos de las partidas (`_avisos_de_las_partidas`) de una revisión hecha sin ellos
-    (`con_avisos=False`), sobre el árbol del archivo que ella guardó: no lo vuelve a leer. Sin
-    versión anterior no hay avisos, y una revisión que ya los tiene no cambia."""
+    """Qué renglones cambian (`_lo_que_cambia`) y los avisos de las partidas
+    (`_avisos_de_las_partidas`) de una revisión hecha sin ellos (`con_avisos=False`), sobre el
+    árbol del archivo que ella guardó: no lo vuelve a leer. Sin versión anterior no hay avisos, y
+    una revisión que ya los tiene no cambia."""
     if revision.arbol_para_los_avisos is None:
         return
     arbol, revision.arbol_para_los_avisos = revision.arbol_para_los_avisos, None
+    _lo_que_cambia(revision, arbol)
     _avisos_de_las_partidas(revision, arbol)
+
+
+def _lo_que_cambia(revision: Revision, arbol: versiones.Arbol) -> None:
+    """Los renglones nuevos y los retirados respecto de la vigente, por su nombre, y cuántos
+    conceptos de los que siguen cambian de cantidad o de precio."""
+    presupuesto = revision.presupuesto
+    revision.cambios = versiones.cambios_entre(
+        versiones.arbol_de(vigente_de(presupuesto)), arbol, presupuesto.nivel_de_lotificacion
+    )
 
 
 def _avisos_de_las_partidas(revision: Revision, arbol: versiones.Arbol) -> None:
