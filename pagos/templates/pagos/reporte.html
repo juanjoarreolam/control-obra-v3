@@ -13,7 +13,9 @@
       </ol>
     </nav>
     <div class="cabecera__acciones">
-      <a class="boton boton--secundario" href="{{ liga_al_excel }}" data-descargar-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</a>
+      {% comment %}«Descargar Excel» envía los filtros, así baja lo que dicen los campos aunque no se haya pulsado «Ver». Va antes que el formulario en la página: el botón escondido es el primero suyo, para que Enter en el día siga siendo «Ver».{% endcomment %}
+      <button type="submit" form="filtros-de-pagos" hidden></button>
+      <button type="submit" form="filtros-de-pagos" formaction="{% url 'pagos:reporte_excel' %}" formmethod="get" class="boton boton--secundario" data-descargar-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</button>
     </div>
   </header>
 
@@ -37,8 +39,8 @@
               <th scope="col">Empresa</th>
               <th scope="col" class="numero">Pagado</th>
               <th scope="col" class="numero">Programado</th>
-              <th scope="col" class="numero">Vencido</th>
-              <th scope="col" class="numero">Por vencer</th>
+              <th scope="col" class="numero">Vencido {{ reporte.al_cierre }}</th>
+              <th scope="col" class="numero">Por vencer {{ reporte.al_cierre }}</th>
               <th scope="col" class="numero">Retenido por devolver</th>
             </tr>
           </thead>

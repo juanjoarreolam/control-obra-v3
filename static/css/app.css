@@ -2380,21 +2380,26 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 /* El resumen por veredicto (ticket #158): entre lo marcado y los botones; en el celular, solo con
    la barra desplegada, para que plegada siga en dos renglones. */
 .barra-comparar__resumen { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-/* Los avisos van juntos en un bloque con tope: cuatro renglones y pico (el que queda a medias dice
-   que hay más), que se recorren por dentro si no caben. */
+/* Los avisos y lo que empezaría a restar con otra van juntos en un bloque con tope: cuatro renglones
+   y pico (el que queda a medias dice que hay más), que se recorren por dentro si no caben. En el
+   celular, donde lo tenue no sale, solo si hay algún aviso. */
 html:has(.barra-comparar__avisos) { --alto-de-los-avisos: calc(4.75 * 1.45 * var(--t-chico)); }
 .barra-comparar__avisos { display: flex; flex-direction: column; gap: 0.125rem; max-height: var(--alto-de-los-avisos); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* Lo que la barra plegada tapa al pie de la ventana, a lo más: con los botones en dos renglones,
-   como cuando Ligar dice por cuánto rebasa, y con los avisos en su tope. El panel lo deja abajo,
+   como cuando Ligar dice por cuánto rebasa (en el celular más angosto, su texto se parte en tres), y
+   con los avisos en su tope. El panel lo deja abajo,
    para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre; en una ventana
    muy baja (el celular acostado), sin comerse el lugar de lo que toma el foco entre las barras. */
-html:has(.barra-comparar) { --bajo-la-barra: calc(var(--alto-navinf) + 10.25rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); scroll-padding-bottom: min(var(--bajo-la-barra), 100dvh - var(--alto-barra) - 5.5rem); }
+html:has(.barra-comparar) { --bajo-la-barra: calc(var(--alto-navinf) + 11.25rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); scroll-padding-bottom: min(var(--bajo-la-barra), 100dvh - var(--alto-barra) - 5.5rem); }
 .contenido:has(.barra-comparar) { padding-bottom: var(--bajo-la-barra); }
 @media (max-width: 63.99rem) {
-  .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
+  .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas], .barra-comparar__avisos:not(:has(.aviso-exceso)) { display: none; }
+  html:has(.barra-comparar__avisos):not(:has(.barra-comparar__avisos .aviso-exceso)) { --alto-de-los-avisos: 0rem; }
   .barra-comparar__acciones { width: 100%; }
   .barra-comparar__acciones .boton, .barra-comparar__comparacion { flex: 1; }
   .barra-comparar__comparacion > summary { width: 100%; }
+  /* Si no cabe en un renglón, Ligar baja al suyo y su texto se parte, sin salirse de la barra. */
+  .barra-comparar__acciones [data-ligar-marcadas] { min-width: fit-content; white-space: normal; }
 }
 @media (min-width: 64rem) {
   .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
@@ -2712,6 +2717,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .filtros { gap: 0.375rem 0.625rem; }
 .filtros label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
 .filtros select { width: auto; min-width: 9rem; }
+@media (min-width: 40rem) { .filtros input[type="date"] { width: auto; } }
 @media (max-width: 39.99rem) {
   .filtros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; gap: 0.25rem 0.625rem; width: 100%; }
   .filtros select { width: 100%; min-width: 0; }

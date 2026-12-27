@@ -193,6 +193,105 @@ def test_con_muchos_avisos_la_barra_no_tapa_lo_ultimo_de_la_pantalla(
     expect(pagina.locator("[data-aviso-de-desligar]")).to_be_visible()
 
 
+def _con_egresos_incompletos(archivos_en_memoria, cuantos: int) -> tuple[DatosComunes, str]:
+    """Los datos comunes y la ruta del PE-11 con una marcada de $6,500.00, que lo rebasa, y
+    `cuantos` egresos que la acreditan a ella y a otra sin marcar."""
+    c = DatosComunes(archivos_en_memoria)
+    marcada = c.otra_factura("601", "6500.00", dia=9)
+    sin_marcar = c.otra_factura("602", "700.00", dia=9)
+    for n in range(cuantos):
+        c.egreso(901 + n, f"{100 + n}.00", marcada, sin_marcar, dia=10)
+    return c, pestana_del_pedido(c["PE-11"], [("marcada", marcada.pk)])
+
+
+@pytest.mark.parametrize("ancho", [ESCRITORIO_CHICO, LAPTOP])
+def test_con_varios_egresos_incompletos_la_barra_no_tapa_lo_ultimo_de_la_pantalla(
+    navegador, archivos_en_memoria, ancho
+):
+    """Los egresos que empezarían a restar con otra van en el bloque con tope de los avisos, en
+    tenue: con cinco, «Desligar» de la última ligada queda arriba de la barra."""
+    c, ruta = _con_egresos_incompletos(archivos_en_memoria, 5)
+    pagina = abrir(navegador, c.tomas, ruta, ancho, ALTO_DEL_PISO)
+    barra = pagina.locator("[data-barra]")
+    avisos = barra.locator("[data-avisos-de-la-barra]")
+    incompletos = avisos.locator("[data-egreso-incompleto]")
+    expect(incompletos).to_have_count(5)
+    expect(incompletos.first).to_contain_text("empezaría a restar si se liga también")
+    assert se_desplaza_por_dentro(avisos)
+    # Con el aspecto del renglón tenue de arriba, no el ámbar de un aviso.
+    color = "e => getComputedStyle(e).color"
+    del_tenue = barra.locator("p:has([data-cuantas])").evaluate(color)
+    assert incompletos.first.evaluate(color) == del_tenue
+    desligar = pagina.get_by_text("Desligar", exact=True)
+
+    pagina.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    pagina.wait_for_function("() => scrollY > 0")
+
+    assert en_la_ventana(desligar).asoma
+    assert en_la_ventana(desligar).abajo <= en_la_ventana(barra).arriba
+    desligar.click()
+    expect(pagina.locator("[data-aviso-de-desligar]")).to_be_visible()
+
+
+def test_en_el_celular_los_egresos_incompletos_no_salen_ni_dejan_lugar(
+    navegador, archivos_en_memoria
+):
+    """Lo tenue no sale en el celular: sin avisos, el bloque tampoco, ni el lugar que se le deja al
+    pie. Con uno, el bloque sale solo con él."""
+    c, ruta = _con_egresos_incompletos(archivos_en_memoria, 5)
+    pagina = abrir(navegador, c.tomas, ruta, CELULAR)
+    barra = pagina.locator("[data-barra]")
+    expect(barra).to_be_visible()
+    expect(barra.locator("[data-egreso-incompleto]")).to_have_count(5)
+    expect(barra.locator("[data-avisos-de-la-barra]")).to_be_hidden()
+    lugar = "() => parseFloat(getComputedStyle(document.querySelector('.contenido')).paddingBottom)"
+    sin_avisos = pagina.evaluate(lugar)
+
+    f502 = c.otra_factura("502", "3200.00", dia=8, sustituye=c["F-501"])
+    pagina = abrir(navegador, c.tomas, f"{ruta}&marcada={f502.pk}", CELULAR)
+    avisos = pagina.locator("[data-avisos-de-la-barra]")
+    expect(avisos.locator("[data-deja-de-contar]")).to_be_visible()
+    expect(avisos.locator("[data-egreso-incompleto]").first).to_be_hidden()
+    assert pagina.evaluate(lugar) > sin_avisos
+
+
+@pytest.mark.parametrize("cuantos", [0, 4], ids=["sin_avisos", "con_cuatro_avisos"])
+@pytest.mark.parametrize("ancho", [320, CELULAR])
+def test_en_el_celular_el_texto_de_ligar_se_parte_sin_salirse_de_la_barra(
+    navegador, archivos_en_memoria, ancho, cuantos
+):
+    """El texto más largo de Ligar, cuando rebasan y una va en dólares, se parte y se lee
+    entero dentro de la barra, y ella no tapa lo último de la pantalla."""
+    if cuantos:
+        c, ruta = _con_avisos_largos(archivos_en_memoria, cuantos, y_una_en_dolares=True)
+    else:
+        c = DatosComunes(archivos_en_memoria)
+        marcadas = [c.otra_factura(f"60{n}", "6500.00", dia=9) for n in range(4)]
+        marcadas.append(c.otra_factura("701", "580.00", dia=9, moneda="USD"))
+        ruta = pestana_del_pedido(c["PE-11"], [("marcada", f.pk) for f in marcadas])
+    pagina = abrir(navegador, c.tomas, ruta, ancho, ALTO_DEL_PISO)
+    barra = pagina.locator("[data-barra]")
+    ligar = barra.locator("[data-ligar-marcadas]")
+    expect(ligar).to_contain_text("Ligar 5 facturas (rebasan por $")
+    expect(ligar).to_contain_text("; 1 en USD, que no se suma)")
+
+    assert ligar.evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
+    caja, de_la_barra = ligar.bounding_box(), barra.bounding_box()
+    assert de_la_barra["x"] <= caja["x"]
+    assert caja["x"] + caja["width"] <= de_la_barra["x"] + de_la_barra["width"]
+    assert caja["y"] + caja["height"] <= de_la_barra["y"] + de_la_barra["height"]
+    # Va en su renglón, bajo «Ver comparación».
+    assert (
+        en_la_ventana(barra.locator("[data-ver-comparacion]")).abajo <= en_la_ventana(ligar).arriba
+    )
+
+    pagina.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    pagina.wait_for_function("() => scrollY > 0")
+    desligar = pagina.get_by_text("Desligar", exact=True)
+    assert en_la_ventana(desligar).asoma
+    assert en_la_ventana(desligar).abajo <= en_la_ventana(barra).arriba
+
+
 @pytest.mark.parametrize(
     ("ancho", "alto", "de_arriba"),
     [
