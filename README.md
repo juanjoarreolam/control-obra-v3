@@ -933,7 +933,8 @@ cuadra contra lo pedido. Quien abre el pedido sin ver costos ve sus facturas sin
 informa: no bloquea recibir ni pagar, ni avisa.
 
 **Cuadre de los pedidos** (**Compras → Cuadre de los pedidos**, `compras:cuadre`). Lista cada
-pedido emitido de la obra (también los cancelados con pagos) con su importe con IVA y lo pagado, las
+pedido emitido de la obra (también los cancelados con pagos) con su proveedor y, bajo él, su empresa,
+su importe con IVA y lo pagado, las
 columnas **Recibido**, **Facturado** y **Diferencias** de su cuadre y su saldo, y se filtra
 (`?cuadre=`) por los que tienen alguna diferencia, por tipo de diferencia o por los que están sin
 factura; el cuadre de todos sale en un número fijo de consultas (`cuadre.de_varios`). Todo en ella
