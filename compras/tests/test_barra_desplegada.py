@@ -116,6 +116,28 @@ def test_la_linea_5_sin_sku_lo_dice(client, e):
     assert _de_la_linea(linea, "pedido") == "sin SKU · 12 pza × $210.00"
 
 
+def test_la_linea_dice_las_milesimas_de_su_precio_y_sin_ellas_sus_dos_decimales(client, e):
+    e.pedido(
+        "PE-440",
+        e.torre_arce,
+        (
+            Linea("Taquete ¼ pulg", "40", "pza", "0.1249", sku="TAQ-14"),
+            Linea("Niple 2 pulg", "6", "pza", "45.50", sku="NIP-2"),
+        ),
+    )
+    e.factura(
+        "BV-2027",
+        en_diciembre(14),
+        Concepto("TAQ-14", "TAQUETE 1/4", "40", "pza", "0.1249"),
+        Concepto("NIP-2", "NIPLE 2", "6", "pza", "45.50"),
+    )
+
+    pares = _pares(client, e.tomas, e, "BV-2027", folio="PE-440")
+
+    assert _de_la_linea(_linea(pares, 1), "pedido") == "SKU TAQ-14 · 40 pza × $0.1249"
+    assert _de_la_linea(_linea(pares, 2), "pedido") == "SKU NIP-2 · 6 pza × $45.50"
+
+
 # Cuando no se sabe cuánto queda, «con estas…» lo dice en lugar de una cifra: en la página y en la
 # respuesta parcial.
 _DONDE = pytest.mark.parametrize(
