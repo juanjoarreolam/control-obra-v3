@@ -920,7 +920,7 @@ a.marca:hover { color: var(--text); }
     border-bottom: 1px solid var(--border);
   }
   .tabla--lista tbody tr:last-child { border-bottom: 0; }
-  .tabla--lista tbody td { display: block; padding: 0; border: 0; min-width: 0; }
+  .tabla--lista tbody :is(td, th) { display: block; padding: 0; border: 0; min-width: 0; }
   .tabla--lista tbody tr:hover > * { background: none; }
   .tabla--lista tbody tr:has(.etiqueta--por_autorizar) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
   .tabla--lista tbody tr:has(.etiqueta--por_autorizar) > * { background: none; }
@@ -2554,7 +2554,7 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   .tabla--insumos .celda--cifra { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; font-weight: 650; }
   .tabla--insumos .celda--cifra .tenue { font-weight: 450; }
   .tabla--insumos .celda--boton { width: auto; align-self: center; }
-  .tabla--insumos td[data-etiqueta] { font-size: var(--t-chico); }
+  .tabla--insumos td[data-etiqueta] { font-size: var(--t-chico); white-space: normal; }
   .tabla--insumos td[data-etiqueta]::before { content: attr(data-etiqueta); margin-right: 0.5rem; font-weight: 500; color: var(--text-muted); }
   .tabla--insumos td[data-etiqueta] { text-align: left; }
   .tabla--insumos td[data-etiqueta] .tenue { display: inline; margin-left: 0.375rem; }
@@ -2574,6 +2574,17 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   .tabla--elegir .celda--titulo .tenue { font-weight: 450; }
   .tabla--elegir .celda--monto { align-self: start; font-weight: 600; }
   .tabla--elegir tbody tr { min-height: var(--tactil); }
+}
+
+/* La salida a varias partidas: en el celular el nombre va entero y a lo ancho, y debajo lo que le
+   toca, tenue, y el campo de lo que sale, cada uno con su rótulo. */
+@media (max-width: 39.99rem) {
+  .tabla--por-concepto tbody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 10rem); align-items: end; }
+  .tabla--por-concepto .celda--titulo { grid-column: 1 / -1; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .tabla--por-concepto td[data-etiqueta] { grid-row: 2; text-align: left; white-space: normal; }
+  .tabla--por-concepto td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; font-size: var(--t-chico); font-weight: 500; color: var(--text-muted); }
+  .tabla--por-concepto td[data-referencia] { min-height: var(--tactil); }
+  .tabla--por-concepto td[data-campo] input { width: 100%; }
 }
 
 /* ───────────── Salidas: lista ─────────────
@@ -2623,6 +2634,11 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 .existencias__ver select { flex: 1 1 auto; width: auto; min-width: 0; }
 .existencias__ver .boton { flex: none; }
 .existencias__ver > div > a { order: 1; font-size: var(--t-chico); white-space: nowrap; }
+/* Las ligas sueltas de la captura se tocan con el dedo como un botón: 44 px en el celular. */
+[data-otra-unidad], [data-otro-concepto] { display: inline-flex; align-items: center; min-height: var(--tactil); }
+@media (min-width: 64rem) and (max-width: 89.99rem) {
+  .tabla--insumos :is(th, td) { padding-inline: 0.5rem; }
+}
 @media (min-width: 64rem) {
   /* «Ver en» y «Otra unidad…» en una sola línea del renglón. */
   .tabla--insumos td.celda--accion { white-space: nowrap; }

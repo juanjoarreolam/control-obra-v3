@@ -29,7 +29,7 @@
       <aside class="hoja__lado" aria-label="Remisión">
         <div class="foto-de-remision" data-foto-de-remision>
           <label for="foto-de-remision"><strong>Foto de la remisión</strong></label>
-          <input type="file" id="foto-de-remision" accept="image/*" data-foto>
+          <input type="file" id="foto-de-remision" accept="image/*" data-foto{% if form.foto.errors %} aria-invalid="true" aria-describedby="{{ form.foto.auto_id }}_error"{% endif %}>
           {{ form.foto }}
           {{ form.foto.errors }}
           <p class="tenue" data-estado-foto aria-live="polite">{% if foto %}Foto lista.{% else %}Tómala con la cámara o elígela de la galería.{% endif %}</p>

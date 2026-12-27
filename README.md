@@ -1049,9 +1049,14 @@ partida, con una sola unidad y un solo «quién recibe», todo o nada), con «le
 guía (lo recibido ahí menos lo que ya salió ahí y no regresó por devolución al almacén; no es un
 tope). Con «Agregar otra partida», o si no llegó
 con requisiciones, a qué **partida de control** y en qué lote, cuánto (en la unidad de Opus o en
-cualquier unidad de compra) y **quién recibe**: un usuario de la obra, un contratista o un nombre
-escrito (`almacen.salidas`).
+cualquier unidad de compra) y **quién recibe**: un usuario de la obra, un contratista o «Otra
+persona», con su nombre escrito; el selector abre en «Elige quién recibe» (`almacen.salidas`).
+Con una cantidad ya escrita, «Agregar otra partida» pregunta antes de irse: lo escrito aún no se
+registra.
 
+- Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
+  campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
+  También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.
 - Una salida **nunca rebasa la existencia**: se rechaza. La que va en una unidad de compra y la
   cubre salvo el residuo de convertir, que nunca pasa de 0.00005 de esa unidad ni de la de Opus
   (60 PZA de «1 PZA = 0.1666666667 M2», 10.000000002 M2, con 10 M2; 60.0001 PZA se rechazan), se
@@ -1061,7 +1066,8 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
+  **«fuera de explosión»**: el aviso dice cuánto lleva cargado la partida y cuánto trae en la
+  explosión, y que, si no era esa partida, se devuelva al almacén desde la salida. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
   (el mismo tope del resto), venga de donde venga: con 10 M2 en la explosión, 60 de esas PZA no
   la rebasan, ni 30, de una salida o directo al frente, y luego 5 M2; un insumo que no está en
   ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que

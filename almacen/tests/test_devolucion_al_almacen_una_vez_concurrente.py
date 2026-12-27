@@ -97,10 +97,11 @@ def test_dos_formularios_distintos_a_la_vez_se_juzgan_como_hoy(
         lambda: clientes[1].post(url, envios[1]),
     )
 
-    assert primera.resultado().status_code == segunda.resultado().status_code == 302
+    # La segunda se rechaza: la salida se vuelve a pintar ahí mismo, con lo que aún se devuelve.
+    assert (primera.resultado().status_code, segunda.resultado().status_code) == (302, 200)
     assert salida.devoluciones.count() == 1
     assert (libro.existencia(cemento), salidas.por_devolver(salida)) == (D("9"), D("1"))
-    assert _mensajes_al_volver(clientes[1], salida) == [
+    assert mensajes_con_su_nivel(segunda.resultado().content.decode()) == [
         ("No se devuelve más de lo que salió. Quedan 1 bulto por devolver.", "error")
     ]
 
