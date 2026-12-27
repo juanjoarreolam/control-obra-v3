@@ -1504,7 +1504,9 @@ definida abajo), nunca al revés.
 
 ### Convenciones
 
-- Toda vista pide sesión (`LoginRequiredMiddleware`); las públicas llevan `@login_not_required`.
+- Toda vista pide sesión (`cuentas.middleware.SesionObligatoria`); las públicas llevan
+  `@login_not_required`. Si la sesión terminó, al entrar se regresa a la página donde se estaba, no a
+  la ruta del botón; a lo que pide HTMX le contesta `HX-Redirect`.
 - Permisos ([ADR 0002](docs/adr/0002-permisos-configurables-con-tope-para-externos.md)): toda vista
   pregunta a `cuentas.permisos` con una acción de `cuentas.acciones.Accion`:
   `exigir(request.user, accion, obra)` (403 sin permiso), `puede(...)` para decidir qué se
