@@ -105,3 +105,24 @@ def test_el_borrador_avisa_si_las_guardadas_no_son_las_que_propone(
     nuevo.refresh_from_db()
     assert nuevo.viviendas is None
     assert _propuesta_y_aviso(client, nuevo) == (2, [])
+
+
+@pytest.mark.parametrize(
+    ("guardadas", "aviso"),
+    [
+        (3, "Este borrador tiene guardadas 3 viviendas, no las 4 de la propuesta."),
+        (1, "Este borrador tiene guardada 1 vivienda, no las 4 de la propuesta."),
+        (4, None),  # control: las mismas que propone
+    ],
+)
+def test_el_borrador_avisa_tambien_si_guardo_menos_de_las_que_propone(
+    client, control, borrador, guardadas, aviso
+):
+    borradores.cambiar(borrador, inicio=borrador.inicio, fin=borrador.fin, viviendas=guardadas)
+    client.force_login(control)
+
+    propuesta, avisos = _propuesta_y_aviso(client, borrador)
+
+    assert propuesta == 4
+    que_hacer = "Si no es a propósito, corrige el número o déjalo vacío para usar la propuesta."
+    assert avisos == ([] if aviso is None else [f"{aviso} {que_hacer}"])
