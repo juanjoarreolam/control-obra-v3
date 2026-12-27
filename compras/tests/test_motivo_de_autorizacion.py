@@ -15,6 +15,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from almacen import unidades
 from compras import cotizaciones, pedidos, proveedores, recepciones
 from compras.cotizaciones import Condiciones, Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, Pedido, RenglonDeRequisicion
@@ -351,6 +352,25 @@ def test_la_senal_compara_en_la_unidad_en_que_se_pidio(client, g, cemex, robledo
     assert senales == (
         "Cemento gris: +2.5 % sobre el costo de Opus, $0.10 más por kilo ($4.10 contra $4.00)"
     )
+
+
+def test_la_senal_dice_los_precios_unitarios_con_sus_cuatro_decimales(client, g, cemex, robledo):
+    """El cemento en kilos de 0.02001 bulto a $4.1049: los $200.00 por bulto de Opus son $4.002 por
+    kilo. A centavos se leería «$0.10 más por kilo ($4.10 contra $4.00)». Lo que rebasa el umbral es
+    un importe: sigue a centavos."""
+    cemento = g.insumo("MAT-CEM")
+    kilo = unidades.definir(g.compras, cemento, "kilo", D("0.02001"))
+    requisitar(g, (g.muros(1), "MAT-CEM", "300"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(cemento, D("4.1049"), kilo)])
+    pedido = _crear(g, cemex, robledo, motivo_de_autorizacion=URGENTE)
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    assert texto(elemento(seccion, "[data-senales]")) == (
+        "Cemento gris: +2.6 % sobre el costo de Opus, $0.1029 más por kilo ($4.1049 contra $4.002)"
+    )
+    rebasa = texto(elemento(seccion, "[data-rebasa]"))
+    assert re.fullmatch(r"rebasa por \$[\d,]+\.\d\d", rebasa), rebasa
 
 
 def test_lo_que_no_llega_a_la_decima_no_se_lee_cero_por_ciento(client, g, cemex, robledo):

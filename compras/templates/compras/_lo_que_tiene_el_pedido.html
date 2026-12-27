@@ -5,7 +5,7 @@
     {% for linea in lo_que_tiene.lineas %}
       <li data-linea="{{ linea.clave }}">
         <b data-de-linea="descripcion">{{ linea.numero }}. {{ linea.descripcion }}</b>
-        <small><span data-de-linea="sku">{% if linea.sku %}SKU {{ linea.sku }}{% else %}sin SKU{% endif %}</span> · <span data-de-linea="cantidad">{{ linea.sigue_pedido|cifra }} {{ linea.unidad }}</span>{% if linea.precio is not None %} × <span data-de-linea="precio">{{ linea.precio|pesos }}</span>{% endif %}{% if linea.emitido != linea.sigue_pedido %} · <span data-de-linea="emitido">se emitieron {{ linea.emitido|cifra }}</span>{% endif %}</small>
+        <small><span data-de-linea="sku">{% if linea.sku %}SKU {{ linea.sku }}{% else %}sin SKU{% endif %}</span> · <span data-de-linea="cantidad">{{ linea.sigue_pedido|cifra }} {{ linea.unidad }}</span>{% if linea.precio is not None %} × <span data-de-linea="precio">{{ linea.precio|precio }}</span>{% endif %}{% if linea.emitido != linea.sigue_pedido %} · <span data-de-linea="emitido">se emitieron {{ linea.emitido|cifra }}</span>{% endif %}</small>
         <small><span data-de-linea="recibido">recibido {{ linea.recibido|cifra }}</span> · <span data-de-linea="ya">ya facturado {{ linea.ya_facturado|cifra }}{% for cantidad, unidad in linea.en_otras_unidades %} y {{ cantidad|cifra }} {{ unidad }}{% endfor %}{% if linea.facturas %} ({{ linea.facturas|join:", " }}){% endif %}</span> · <span data-de-linea="queda">{% if linea.en_empate %}no se sabe cuánto queda{% elif linea.queda is None %}no se sabe cuánto queda: dos cantidades{% elif linea.rebasa is not None %}rebasa por {{ linea.rebasa|cifra }} {{ linea.unidad }}{% else %}queda {{ linea.queda|cifra }} {{ linea.unidad }}{% endif %}</span></small>
       </li>
     {% endfor %}
