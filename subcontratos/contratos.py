@@ -888,6 +888,13 @@ class RenglonEnElAlcance:
         de_las_quitadas = (importe(precio, f.paso_base, f.paso_al_quitar) for f in self.quitadas)
         return sum(de_las_que_estan, CERO) + sum(de_las_quitadas, CERO)
 
+    @property
+    def ya_hecho(self) -> Decimal:
+        """Lo que `monto` no cuenta de lo que sigue en el alcance, a su precio: lo anterior al paso
+        desde el que cuenta cada partida × lote."""
+        cuenta = sum((importe(self.precio, self.desde(f), 100) for f in self.partidas), CERO)
+        return self.precio * len(self.partidas) - cuenta
+
     def desde(self, fila: PartidaDelAlcance) -> int:
         """El paso desde el que cuenta en el monto: su paso base o, mientras el contrato no se
         autoriza, el de hoy, el que le quedaría. El detalle lo dice de cada lote."""

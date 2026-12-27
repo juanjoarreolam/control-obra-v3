@@ -15,6 +15,7 @@ from avance.tests.utiles import el_maistro
 from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_usuario
+from presupuesto import vigente
 from subcontratos import contratos, estimaciones
 from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
 from tests.elementos import elemento, elementos
@@ -267,7 +268,9 @@ def test_el_pie_del_alcance_muestra_lo_ya_estimado_para_que_la_suma_se_pueda_lee
     html = client.get(_url("contrato", que_ya_iba.pk)).text
 
     (renglon,) = elementos(html, "[data-renglon]")
-    assert _texto(elemento(renglon, "[data-monto-del-renglon]")) == "$500.00"
+    assert _texto(elemento(renglon, "[data-monto-del-renglon]")) == (
+        "$500.00 descuenta $500.00 ya hechos en 1 lote"
+    )
     assert _texto(elemento(html, "[data-ya-estimado-en-el-pie]")) == (
         "Ya estimado a la fecha de alta $500.00"
     )
@@ -314,7 +317,9 @@ def test_el_contrato_en_borrador_dice_el_monto_con_el_paso_de_hoy_en_la_lista_y_
 
     assert "$850.00" in elemento(lista, "[data-monto-en-la-lista]")
     assert _texto(elemento(detalle, "[data-monto-del-titulo]")) == "$850.00 monto sin IVA"
-    assert _texto(elemento(detalle, "[data-monto-del-renglon]")) == "$750.00"
+    assert _texto(elemento(detalle, "[data-monto-del-renglon]")) == (
+        "$750.00 descuenta $250.00 ya hechos en 1 lote"
+    )
     assert "Total $850.00" in _texto(elemento(detalle, "[data-total-del-alcance]"))
 
 
@@ -340,7 +345,7 @@ def test_en_borrador_y_por_autorizar_cada_lote_dice_desde_que_paso_cuenta_en_el_
             "Entrega de Edificio 2 · desde 50 % hoy",
             "Entrega de Edificio 3",  # sin avance: cuenta completo
         ],
-        "$2,250.00",  # 750 + 500 + 1,000
+        "$2,250.00 descuenta $750.00 ya hechos en 2 lotes",  # 750 + 500 + 1,000
     )
 
     contratos.enviar(control, elegido)
@@ -352,7 +357,8 @@ def test_en_borrador_y_por_autorizar_cada_lote_dice_desde_que_paso_cuenta_en_el_
             "Entrega de Edificio 2 · desde 50 % hoy",
             "Entrega de Edificio 3",
         ],
-        "$1,750.00",  # el monto bajó con el avance: 250 + 500 + 1,000
+        # El monto bajó con el avance: 250 + 500 + 1,000.
+        "$1,750.00 descuenta $1,250.00 ya hechos en 2 lotes",
     )
 
     contratos.autorizar(direccion, elegido)
@@ -362,5 +368,43 @@ def test_en_borrador_y_por_autorizar_cada_lote_dice_desde_que_paso_cuenta_en_el_
             "Entrega de Edificio 2 · base 50 % desde el 7 Oct 2026",
             "Entrega de Edificio 3 · base 0 % desde el 7 Oct 2026",
         ],
-        "$1,750.00",
+        "$1,750.00 descuenta $1,250.00 ya hechos en 2 lotes",
     )
+
+
+def test_lo_que_descuenta_el_monto_explica_por_que_no_es_el_precio_por_los_lotes(
+    client, obra, control, direccion, muros, accesos, capturar, time_machine
+):
+    """Ocho mil quinientos por lote en dos lotes son $17,000.00: el monto es $14,875.00 porque uno
+    ya va en 25 %. El renglón sin avance no descuenta nada, el de una posición sin lotes no dice
+    en cuántos, y quien no ve costos no lee ninguna cifra."""
+    pb, sin_lotes = muros["Muro PB"], vigente.posiciones(accesos)[0]
+    _hoy(time_machine, 6)
+    capturar(en_lotes(pb, 1), 25)
+    capturar(list(sin_lotes.partidas), 50)
+    elegido = con_alcance(contrato(obra, control), pb, D("8500"), 1, 2)
+    con_alcance(elegido, muros["Muro N3"], D("300"), 1)
+    contratos.editar(
+        control, elegido, contratos.Entra(sin_lotes.clave, sin_lotes.partidas, D("640"))
+    )
+    contratos.enviar(control, elegido)
+    sin_costos = crear_usuario("sin-costos")
+    rol = Rol.objects.create(nombre="Solo contratos", permisos=["subcontratos.ver"])
+    asignar_rol(direccion, sin_costos, rol, obra)
+
+    client.force_login(direccion)
+    html = client.get(_url("contrato", elegido.pk)).text
+    client.force_login(sin_costos)
+    de_quien_no_los_ve = client.get(_url("contrato", elegido.pk)).text
+
+    montos = {
+        _texto(elemento(r, "[data-posicion]")): _texto(elemento(r, "[data-monto-del-renglon]"))
+        for r in elementos(html, "[data-renglon]")
+    }
+    assert montos == {
+        "Muro PB": "$14,875.00 descuenta $2,125.00 ya hechos en 1 lote",
+        "Muro N3": "$300.00",
+        sin_lotes.nombre: "$320.00 descuenta $320.00 ya hechos",
+    }
+    assert "Muro PB" in elemento(de_quien_no_los_ve, "[data-alcance]")  # control
+    assert "ya hechos" not in de_quien_no_los_ve and "2,125.00" not in de_quien_no_los_ve

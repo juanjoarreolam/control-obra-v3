@@ -3757,7 +3757,7 @@ details.cobro-ligadas > summary { width: fit-content; }
 .alcance__lista { padding: 0; margin: 0; list-style: none; font-variant-numeric: tabular-nums; }
 .alcance__lista li + li { margin-top: 0.125rem; }
 .tabla--alcance .alcance__monto { font-weight: 550; }
-/* Lo devengado de lo que salió, bajo el monto del renglón: se parte en su ancho. */
+/* Lo que descuenta y lo devengado de lo que salió, bajo el monto del renglón: se parte en su ancho. */
 .tabla--alcance .alcance__monto .tenue { display: block; max-width: 10rem; margin-left: auto; font-weight: 450; white-space: normal; text-align: right; }
 /* Los lotes de un renglón, plegados por etapa o manzana: «Etapa 2 · 12 lotes». */
 .alcance__plegado > summary { font-variant-numeric: tabular-nums; }
