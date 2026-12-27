@@ -355,7 +355,7 @@ def _leeme(hoja, obra: str, fecha_de_corte: datetime.date) -> None:
         "Después se corrige en pantalla.",
     ]
     for numero, linea in enumerate(lineas, start=1):
-        hoja.cell(numero, 1, linea)
+        hoja.cell(numero, 1, sin_lo_que_no_admite(linea))
     hoja["A1"].font = Font(bold=True, size=13)
 
 
