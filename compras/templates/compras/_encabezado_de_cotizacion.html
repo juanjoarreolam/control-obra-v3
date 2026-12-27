@@ -4,7 +4,7 @@
     {{ form.proveedor.errors }}
     <label for="{{ form.proveedor.id_for_label }}">Proveedor</label>
     {{ form.proveedor }}
-    <a class="tenue" href="{% url 'compras:proveedores' %}?siguiente={{ aqui|urlencode }}">Dar de alta otro proveedor</a>
+    <a class="tenue" href="{% url 'compras:proveedores' %}?siguiente={{ aqui|urlencode }}" data-conserva-lo-capturado>Dar de alta otro proveedor</a>
   </div>
   <div>
     {{ form.fecha.errors }}

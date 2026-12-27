@@ -1,0 +1,17 @@
+{% load static %}<!doctype html>
+{% comment %}Lo que contesta la app a quien abre algo que no le toca. Como `404.html`: sin `base.html` y sin nada del contexto.{% endcomment %}
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sin permiso · Control de Obra</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="app app--sin-sesion">
+  <main id="contenido" class="contenido">
+    <h1>No tienes permiso para ver esto</h1>
+    <p id="aviso">Si lo necesitas, pide el rol al administrador.</p>
+    <p><a href="/">Ir al inicio</a></p>
+  </main>
+</body>
+</html>

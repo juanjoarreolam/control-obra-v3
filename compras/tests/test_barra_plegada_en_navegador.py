@@ -11,6 +11,7 @@ import datetime
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
@@ -64,6 +65,20 @@ def test_la_barra_sale_con_la_primera_se_repinta_y_se_va_con_la_ultima(navegador
     _casilla(pagina, e, "BV-2001").uncheck()
     expect(barra).to_have_count(0)
     assert pagina.evaluate("window.sigueLaMisma") is True  # no se pidió otra página
+
+
+def test_marcar_con_la_sesion_terminada_lleva_a_entrar_y_regresa_al_pedido(navegador):
+    e = encinal()
+    pagina = abrir(navegador, e.tomas, _ruta(e), LAPTOP)
+    estaba = urlsplit(pagina.url)
+    pagina.context.clear_cookies(name="sessionid")
+
+    _casilla(pagina, e, "BV-2001").click()
+
+    pagina.wait_for_url(lambda url: urlsplit(url).path == reverse("cuentas:entrar"))
+    expect(pagina.locator("[data-como-entrar]")).to_contain_text("Tu sesión terminó.")
+    (regresa,) = parse_qs(urlsplit(pagina.url).query)["next"]
+    assert regresa == f"{estaba.path}?{estaba.query}"
 
 
 def test_ver_sus_conceptos_despues_de_marcar_conserva_las_marcadas(navegador):
