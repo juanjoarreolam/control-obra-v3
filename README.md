@@ -309,7 +309,8 @@ revisa a qué presupuesto va y qué cambia, y publica: la versión queda vigente
   `presupuesto` sabe, sin importarla, que el nivel ya no se puede cambiar.
 - Partidas de control ([ADR 0001](docs/adr/0001-avance-por-partida-de-control.md)): control de
   obra las elige en **Partidas de control** del presupuesto, una vez sobre la rama modelo; la app
-  las replica en los demás lotes por su posición (`presupuesto.partidas`). Compras las lee con
+  las replica en los demás lotes por su posición (`presupuesto.partidas`). Ver presupuesto las
+  cuenta y dice cuántos conceptos están sin partida, como «Por revisar». Compras las lee con
   `vigente.partidas(presupuesto)` (cada una con su `lote`) y
   `vigente.explosion_por_partida(partidas)` (la explosión de cada una, sin lo de las partidas
   que una versión dejó dentro de ella, de uno o varios presupuestos). Lo demás que compras y el

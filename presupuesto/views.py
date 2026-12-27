@@ -191,6 +191,7 @@ def presupuesto(request, pk):
         contexto["hijos"] = [_fila(n, costos=False) for n in arbol.hijos(arbol.raiz)]
         contexto["nuevos"] = [_fila(n, costos=False) for n in arbol.nuevos()]
         contexto["retirados"] = versiones.retirados_en(version).order_by("opus_id")
+        contexto["conceptos_sin_partida"] = vigente.cuantos_conceptos_sin_partida(elegido)
     return render(request, "presupuesto/presupuesto.html", contexto)
 
 
