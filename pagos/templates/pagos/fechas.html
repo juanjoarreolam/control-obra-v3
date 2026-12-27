@@ -32,7 +32,8 @@
   {% for que, form in formularios.items %}
     <section class="seccion formulario--angosto" aria-labelledby="mover-{{ que }}" data-mover-{{ que }}>
       <div class="seccion__cab"><h2 id="mover-{{ que }}">{% if que == "vencimiento" %}Mover el vencimiento{% else %}Mover la programada{% endif %}</h2></div>
-      {% include "_formulario.html" with form=form boton="Mover" secundario=forloop.first|yesno:",1" %}
+      {% if que == "vencimiento" %}<p class="tenue">Solo si el {% if documento.contrato %}contratista{% else %}proveedor{% endif %} dio otra fecha: deja de verse como {% if tipo == "anticipo" %}vencido{% else %}vencida{% endif %}.</p>{% endif %}
+      {% if que == "vencimiento" %}{% include "_formulario.html" with form=form boton="Cambiar el vencimiento" secundario=1 %}{% else %}{% include "_formulario.html" with form=form boton="Cambiar la programada" %}{% endif %}
     </section>
   {% endfor %}
 {% endblock %}

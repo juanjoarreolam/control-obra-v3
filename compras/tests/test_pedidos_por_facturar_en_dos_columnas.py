@@ -37,6 +37,7 @@ from tests.envio import lo_que_manda
 pytestmark = pytest.mark.django_db
 
 LA_NOTA = "Abierto desde el pedido · no está por facturar"
+YA_FACTURADO = "Ya quedó facturado"
 LOS_CUATRO = ["PE-98", "PE-412", "PE-500", "PE-1003"]
 
 
@@ -192,10 +193,11 @@ def test_sin_pedidos_en_la_lista_no_hay_pedido_elegido(client, e):
 # Un pedido que no está en la lista.
 
 
-def test_un_pedido_que_no_esta_por_facturar_sale_arriba_elegido_con_su_nota(client, e):
+def test_un_pedido_ya_facturado_sale_arriba_elegido_con_su_nota(client, e):
+    # Al PE-415 le faltan $0.80, dentro del peso de tolerancia: por eso no está en la lista.
     html = _con(client, e.tomas, e, "PE-415")
     assert _folios(html) == ["PE-415", *LOS_CUATRO]
-    assert texto(elemento(_renglon(html, "PE-415"), "[data-nota]")) == LA_NOTA
+    assert texto(elemento(_renglon(html, "PE-415"), "[data-nota]")) == YA_FACTURADO
     assert _distinguidos(html) == ["PE-415"]
     assert _folio_elegido(html) == "PE-415"
     # Los de la lista no llevan la nota, y el contador no cuenta al de arriba.
@@ -203,12 +205,30 @@ def test_un_pedido_que_no_esta_por_facturar_sale_arriba_elegido_con_su_nota(clie
     assert texto(elemento(html, f"[data-pestana={PESTANA}]")) == "Pedidos por facturar 4"
 
 
+def test_a_quien_no_ve_costos_la_nota_no_le_dice_que_ya_se_facturo(client, e):
+    # Inés, administradora sin rol en la obra, ve el pedido sin sus cifras.
+    html = _con(client, e.ines, e, "PE-415")
+    assert texto(elemento(_renglon(html, "PE-415"), "[data-nota]")) == LA_NOTA
+    assert YA_FACTURADO not in html  # A Tomás, que las ve, sí: la prueba de arriba.
+
+
 def test_al_elegir_otro_el_de_arriba_ya_no_sale(client, e):
     html = _con(client, e.tomas, e, "PE-415")
     html = _seguir(client, href_en(_renglon(html, "PE-98"), "[data-elegir]"))
     assert _folios(html) == LOS_CUATRO
     assert _folio_elegido(html) == "PE-98"
-    assert LA_NOTA not in html
+    assert LA_NOTA not in html and YA_FACTURADO not in html
+
+
+def test_la_pestana_dice_que_pedidos_trae_y_donde_estan_los_demas(client, e):
+    linea = (
+        "Solo pedidos de proveedores con facturas por ligar. Los demás están en el Cuadre de los "
+        "pedidos de cada obra."
+    )
+    assert texto(elemento(_bandeja(client, e.tomas, e.encinal), "[data-que-pedidos]")) == linea
+    # Es de esa pestaña: la de las facturas por ligar no la lleva.
+    por_ligar = _bandeja(client, e.tomas, e.encinal, pestana="por_ligar")
+    assert "BV-2001" in por_ligar and "data-que-pedidos" not in por_ligar
 
 
 def test_con_el_filtro_el_elegido_de_otro_proveedor_sale_arriba(client, e):

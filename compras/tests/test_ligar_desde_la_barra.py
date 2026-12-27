@@ -157,9 +157,7 @@ def test_un_pedido_que_ya_no_esta_por_facturar_sigue_elegido_con_su_nota(client,
     renglones = elementos(lista, "[data-pedido-por-facturar]")
     # Arriba de la lista, elegido, con su nota, y una sola vez: ya no está entre los por facturar.
     assert _atributo(renglones[0], "data-pedido-por-facturar") == "PE-98"
-    assert texto(elemento(renglones[0], "[data-nota]")) == (
-        "Abierto desde el pedido · no está por facturar"
-    )
+    assert texto(elemento(renglones[0], "[data-nota]")) == "Ya quedó facturado"
     folios = [_atributo(r, "data-pedido-por-facturar") for r in renglones]
     assert folios.count("PE-98") == 1
     assert "PE-412" in folios  # control: la lista trae los que siguen por facturar

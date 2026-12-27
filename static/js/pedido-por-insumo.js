@@ -13,6 +13,11 @@
 //   - la lista sigue lo escrito: lo que se pediría de cada insumo ([data-cantidad-del-insumo]) y
 //     si se quitó del pedido ([data-fuera-del-pedido]). Los importes y el total, para quien ve
 //     costos, los sigue static/js/total-del-pedido.js.
+//   - el crédito con que quedaría el pedido ([data-credito-del-pedido]) sigue los insumos que se
+//     piden: los menores días de sus cotizaciones (data-dias-de-credito de cada sección), con las
+//     palabras de `FormularioDePedido.credito` (compras/forms_pedidos.py).
+//   - elegir un insumo lleva el foco al nombre de su detalle, para seguir con el teclado en sus
+//     campos, y «Insumos» lo regresa a su renglón en la lista.
 //   - la tabla de lotes de cada insumo ([data-lotes], spec #745) también: la cantidad de cada lote
 //     (tr[data-lote] [data-suma]) es lo que se pediría de sus partidas (las de su
 //     tbody[data-del-lote] en [data-partidas]), y la de «todos», la del insumo. Elegir un lote lo
@@ -103,7 +108,52 @@
     });
   }
 
+  var credito = formulario.querySelector("[data-credito-del-pedido]");
+
+  function enLista(nombres) {
+    var ultimo = nombres[nombres.length - 1];
+    return nombres.length < 2 ? ultimo : nombres.slice(0, -1).join(", ") + " y " + ultimo;
+  }
+
+  // `seVan`, las secciones de los insumos que se piden; sin ninguna, todas.
+  function decirElCredito(seVan) {
+    if (!credito) {
+      return;
+    }
+    var van = seVan.length ? seVan : secciones;
+    var plazos = van.map(function (seccion) {
+      return Number(seccion.dataset.diasDeCredito);
+    });
+    var dias = Math.min.apply(null, plazos);
+    var coinciden = Math.max.apply(null, plazos) === dias;
+    var dice = dias ? "Crédito a " + dias + (dias === 1 ? " día" : " días") : "De contado";
+    if (!coinciden && dias) {
+      dice += ", el menor plazo de sus cotizaciones";
+    } else if (!coinciden) {
+      var sinDias = van
+        .filter(function (seccion, i) {
+          return plazos[i] === 0;
+        })
+        .map(function (seccion) {
+          return ligaDe(seccion).querySelector("[data-nombre]").textContent.trim();
+        });
+      dice =
+        "Queda de contado: " +
+        enLista(sinDias) +
+        (sinDias.length > 1 ? " no traen" : " no trae") +
+        " días de crédito";
+    }
+    var loPierde = !coinciden && dias === 0;
+    credito.classList.toggle("aviso-exceso", loPierde);
+    credito.classList.toggle("tenue", !loPierde);
+    // Solo si cambió: el lector de pantalla lo dice cada vez que se escribe.
+    if (credito.textContent !== dice) {
+      credito.textContent = dice;
+    }
+  }
+
   function resumir() {
+    var sePiden = [];
     secciones.forEach(function (seccion) {
       var liga = ligaDe(seccion);
       if (!liga) {
@@ -117,7 +167,11 @@
       var fuera = Boolean(quitar && quitar.checked);
       liga.querySelector("[data-fuera-del-pedido]").hidden = !fuera;
       liga.toggleAttribute("data-quitado", fuera);
+      if (!fuera && delInsumo > 0) {
+        sePiden.push(seccion);
+      }
     });
+    decirElCredito(sePiden);
   }
 
   // El insumo que se ve al abrir: el primero con un error, el de la dirección o el primero.
@@ -160,11 +214,15 @@
       evento.preventDefault();
       mostrar(elegida.dataset.insumo);
       raiz.classList.add("por-insumo--en-el-detalle");
+      document
+        .getElementById("insumo-" + elegida.dataset.insumo + "-nombre")
+        .focus({ preventScroll: true });
       return;
     }
     if (elegida.closest("[data-a-la-lista]")) {
       evento.preventDefault();
       raiz.classList.remove("por-insumo--en-el-detalle");
+      ligaDe(elegida.closest("[data-de-insumo]")).focus();
     }
   });
 
