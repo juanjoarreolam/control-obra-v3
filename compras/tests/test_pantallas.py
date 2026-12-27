@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal as D
+from html import unescape
 from urllib.parse import urlencode
 
 import pytest
@@ -29,7 +30,7 @@ from presupuesto.tests.utiles import (
     publicar_sintetico,
 )
 from tests.capturas import botones_de_maximo, capturas, topes
-from tests.elementos import elemento, elementos, mensajes, texto
+from tests.elementos import elemento, elementos, etiqueta, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -449,8 +450,10 @@ def test_en_la_captura_solo_cuentan_los_lotes_de_la_misma_partida(client, g):
     client.force_login(g.residente)
     cemento = g.insumo("MAT-CEM")
     url = _agregar(g, requisicion, [g.muros(1), g.cimentacion(2)], insumo=cemento.pk)
+    formulario = etiqueta(client.get(url).text, "[data-pasador]")
+    accion = unescape(re.search(r'action="([^"]*)"', formulario).group(1))
 
-    client.post(url, {f"cantidad-{cemento.pk}": "1"})
+    client.post(url.split("?")[0] + accion, {f"cantidad-{cemento.pk}": "1"})
 
     assert [r.partida for r in requisicion.renglones.all()] == [g.muros(1)]
 
