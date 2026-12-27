@@ -98,8 +98,9 @@
                   {% include "almacen/_selector_de_unidad.html" with campo=edicion.unidad insumo=insumo.insumo otra_unidad=otra_unidad decimales=edicion.DECIMALES %}{{ edicion.unidad_al_abrir }}
                 {% endif %}
                 {% if edita %}
-                <div class="acciones">
+                <div class="acciones{% if edicion %} por-insumo__guardar{% endif %}">
                   {% if edicion %}
+                    {% comment %}En el celular, esta caja es la barra fija del pie (static/css/app.css).{% endcomment %}
                     <span class="por-insumo__resumen" role="status" data-resumen hidden></span>
                     <button type="submit" class="boton" data-guardar-insumo>Guardar este insumo</button>
                     <a class="boton boton--secundario" href="?insumo={{ insumo.insumo.pk }}{% if lote %}&amp;lote={{ lote.clave }}{% endif %}{{ con_la_vista }}" data-cancelar-edicion>Cancelar</a>
