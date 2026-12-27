@@ -198,7 +198,8 @@ def test_un_rechazo_no_devuelve_nada_y_la_salida_abre_un_formulario_nuevo(
 
     rechazo = _devuelve(almacenista, salida, envio, "4")
 
-    assert _en_la_salida(rechazo, salida)
+    # La salida se vuelve a pintar ahí mismo, con lo escrito, y no con una redirección.
+    assert rechazo.redirect_chain == []
     assert _mensajes(rechazo) == [
         ("No se devuelve más de lo que salió. Quedan 3 bulto por devolver.", "error")
     ]
@@ -206,6 +207,7 @@ def test_un_rechazo_no_devuelve_nada_y_la_salida_abre_un_formulario_nuevo(
     assert not FormularioEnviado.objects.exists()
     nuevo = como_datos(lo_que_manda(rechazo.content.decode(), PROTEGIDO))
     assert nuevo["token"] != envio["token"]
+    assert nuevo["cantidad"] == ["4"]
 
     registrada = _devuelve(almacenista, salida, nuevo, "3")
 
@@ -228,7 +230,7 @@ def test_el_envio_rechazado_otra_vez_con_su_token_y_otra_cantidad_se_registra(
 def test_con_token_y_sin_cantidad_pide_cuanto_regresa(almacenista, salida, cemento):
     respuesta = _devuelve(almacenista, salida, _abierta(almacenista, salida), "")
 
-    assert _en_la_salida(respuesta, salida) and _mensajes(respuesta) == [ANOTA]
+    assert respuesta.redirect_chain == [] and _mensajes(respuesta) == [ANOTA]
     assert _estado(salida, cemento) == (0, D("7"), D("3"))
 
 

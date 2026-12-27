@@ -2,7 +2,8 @@
 con `VER_COSTOS`. «Otra unidad…» para dar de alta una unidad de compra desde aquí: la regla
 única (`almacen.acceso.da_de_alta_unidades`, en `almacen.otra_unidad.enlaces`). Abrir el
 inventario inicial: quien edita su familia (`almacen.acceso.INVENTARIO_INICIAL`). Existencias dice
-en qué va el de la obra: sin hacer, en captura, esperando autorización o hecho, con su fecha."""
+en qué va el de la obra: sin hacer, en captura, esperando autorización o hecho, con su fecha.
+«Buscar» (`q=`) es la de toda captura (`presupuesto.buscar_insumos`)."""
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -15,9 +16,11 @@ from almacen.acceso import INVENTARIO_INICIAL, exigir_ver_almacen
 from almacen.cifras import cifra
 from almacen.forms import VER_EN, FormularioDeVerEn
 from almacen.models import INVENTARIO_INICIAL_HECHO, UnidadDeCompra
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo
 
 
@@ -37,12 +40,15 @@ class _Existencia:
 def existencias(request, obra_pk):
     """Cada insumo con existencia, en unidad de Opus y en la unidad que se eligió en «Ver en»
     (`?u-<pk>=`, una por insumo; vacía, solo en la de Opus) o, sin elegir, en la última con que
-    se movió en el almacén (`unidades.por_omision_del_almacen`)."""
+    se movió en el almacén (`unidades.por_omision_del_almacen`). Con `?q=`, solo los que casan;
+    buscar no olvida las unidades elegidas, ni elegir una, lo buscado."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     exigir_ver_almacen(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     cantidades = libro.existencias(obra)
-    insumos = list(Insumo.objects.filter(pk__in=cantidades).order_by("descripcion", "clave"))
+    buscado = enviados.texto(request.GET.get("q")).strip()
+    casan = que_casan(Insumo.objects.filter(pk__in=cantidades), buscado)
+    insumos = list(casan.order_by("descripcion", "clave"))
     de_compra = unidades.por_insumo(insumos)
     ver_en = FormularioDeVerEn(
         request.GET,
@@ -76,6 +82,9 @@ def existencias(request, obra_pk):
     contexto = {
         "obra": obra,
         "existencias": filas,
+        "hay_existencias": bool(cantidades),
+        "buscado": buscado,
+        "unidades_elegidas": [(k, v) for k, v in request.GET.items() if k.startswith("u-")],
         "ver_en": VER_EN,
         "da_de_alta": any(enlaces.values()),
         "ve_costos": ve_costos,

@@ -42,6 +42,7 @@ from cuentas import doble_envio, enviados
 from cuentas.models import Contratista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo
 
 # Las de «Salidas» por página, como los pedidos de la obra.
@@ -98,8 +99,14 @@ def nueva(request, obra_pk):
 
 def salida(request, pk):
     elegida = get_object_or_404(_con_todo(Salida.objects.all()), pk=pk)
+    edita = exigir_ver_almacen(request.user, elegida.insumo.obra)
+    return _pantalla_de_la_salida(request, elegida, edita=edita)
+
+
+def _pantalla_de_la_salida(request, elegida: Salida, *, edita: bool, escrito: dict | None = None):
+    """La salida y, a quien la edita y le queda por devolver, el formulario de la devolución, con
+    un token nuevo y con lo `escrito` en el que se acaba de rechazar."""
     obra = elegida.insumo.obra
-    edita = exigir_ver_almacen(request.user, obra)
     por_devolver = salidas.por_devolver(elegida)
     fotos, sin_foto = archivos.pantallas.para_ver([foto.clave for foto in elegida.fotos.all()])
     contexto = {
@@ -111,7 +118,7 @@ def salida(request, pk):
         "por_devolver": por_devolver,
         # El tope de la devolución es lo por devolver, en la unidad de la salida.
         "en_unidad": topes.del_documento(elegida, por_devolver),
-        "form": FormularioDeDevolucion(unidad=elegida.unidad)
+        "form": FormularioDeDevolucion(unidad=elegida.unidad, initial=escrito)
         if edita and por_devolver > 0
         else None,
     }
@@ -131,21 +138,20 @@ def subida_de_foto(request, obra_pk):
 @require_POST
 def devolver(request, pk):
     """Registra la devolución al almacén y vuelve a la salida, que abre el formulario con un token
-    nuevo: no se vuelve a pintar, así que todo rechazo es un mensaje de error. Después del permiso
-    pregunta al registro común por el token (ADR 0032), antes que por la cantidad: si el formulario
-    ya se envió, lo dice sin validar nada más; sin token, con uno ilegible o con el de otro
-    formulario, «caducó». Un rechazo nunca le gana al mensaje (`_devolucion_rechazada`)."""
-    elegida = get_object_or_404(Salida.objects.select_related("insumo__obra"), pk=pk)
+    nuevo. Todo rechazo es un mensaje de error; el de lo escrito (la cantidad no se lee o es de
+    más) vuelve a pintar la salida con la cantidad y la nota puestas. Después del permiso pregunta
+    al registro común por el token (ADR 0032), antes que por la cantidad: si el formulario ya se
+    envió, lo dice sin validar nada más; sin token, con uno ilegible o con el de otro formulario,
+    «caducó». Un rechazo nunca le gana al mensaje (`_devolucion_rechazada`)."""
+    elegida = get_object_or_404(_con_todo(Salida.objects.all()), pk=pk)
     ALMACEN.exigir(request.user, elegida.insumo.obra, envia=True)
     token = request.POST.get("token")
     formulario = salidas.formulario_de_la_devolucion(elegida)
     if _respondido(request, doble_envio.preguntar(token, formulario)):
         return redirect("almacen:salida", pk=elegida.pk)
     form = FormularioDeDevolucion(request.POST)
-    if not form.is_valid():
-        mensaje = doble_envio.CADUCO if form.caduco() else _ANOTA
-        _devolucion_rechazada(request, token, formulario, mensaje)
-    else:
+    rechazo = None
+    if form.is_valid():
         try:
             salidas.devolver(
                 request.user,
@@ -157,9 +163,16 @@ def devolver(request, pk):
         except (doble_envio.YaSeEnvio, doble_envio.Caduco) as respuesta:
             _respondido(request, respuesta)
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            _devolucion_rechazada(request, token, formulario, str(error))
+            rechazo = str(error)
         else:
             messages.success(request, "Devolución al almacén registrada.")
+    elif form.caduco():
+        _devolucion_rechazada(request, token, formulario, doble_envio.CADUCO)
+    else:
+        rechazo = _ANOTA
+    if rechazo and _devolucion_rechazada(request, token, formulario, rechazo):
+        escrito = {nombre: form[nombre].value() for nombre in ("cantidad", "nota")}
+        return _pantalla_de_la_salida(request, elegida, edita=True, escrito=escrito)
     return redirect("almacen:salida", pk=elegida.pk)
 
 
@@ -179,11 +192,14 @@ def _respondido(request, respuesta) -> bool:
     return respuesta is not None
 
 
-def _devolucion_rechazada(request, token, formulario, mensaje: str) -> None:
+def _devolucion_rechazada(request, token, formulario, mensaje: str) -> bool:
     """El rechazo de la devolución, salvo que para entonces su formulario ya se haya enviado (otro
-    envío del mismo terminó mientras tanto): se vuelve a preguntar, y el mensaje le gana."""
-    if not _respondido(request, doble_envio.preguntar(token, formulario)):
-        messages.error(request, mensaje)
+    envío del mismo terminó mientras tanto): se vuelve a preguntar, y el mensaje le gana. True si
+    quedó el rechazo."""
+    if _respondido(request, doble_envio.preguntar(token, formulario)):
+        return False
+    messages.error(request, mensaje)
+    return True
 
 
 # Pasos de la captura.
@@ -199,9 +215,8 @@ def _paso_insumo(request, obra):
     cantidades = libro.existencias(obra)
     q = enviados.texto(request.GET.get("q")).strip()
     insumos = Insumo.objects.filter(pk__in=[pk for pk, c in cantidades.items() if c > 0])
-    if q:
-        insumos = insumos.filter(Q(descripcion__icontains=q) | Q(clave__icontains=q))
-    opciones = [_Opcion(i, cantidades[i.pk]) for i in insumos.order_by("descripcion", "clave")]
+    casan = que_casan(insumos, q).order_by("descripcion", "clave")
+    opciones = [_Opcion(i, cantidades[i.pk]) for i in casan]
     contexto = {"obra": obra, "opciones": opciones, "q": q}
     return render(request, "almacen/salida_insumo.html", contexto)
 
@@ -262,8 +277,19 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
             else:
                 _avisar_lo_registrado(request, registradas)
                 return redirect("almacen:salidas", obra_pk=obra.pk)
+        elif (
+            not form.caduco()
+            and "unidad" in form.cleaned_data
+            and (cantidades := list(form.cantidades().values()))
+        ):
+            # Le falta otra cosa (quién recibe): lo que no alcanza se dice en el mismo rechazo.
+            try:
+                salidas.revisar_envio(insumo, cantidades, unidad=form.cleaned_data["unidad"])
+            except salidas.SalidaRechazada as error:
+                fichas = _rechazada(form, error, fichas)
         if (ya := _contestar(request, obra, form, respuesta)) is not None:
             return ya
+        form.ir_al_primer_error()
     existencia = libro.existencia(insumo)
     decimales = FormularioDeSalida.base_fields["cantidad"].decimal_places
     en_cada = topes.tope_en_cada_unidad(sus_unidades, existencia, decimales=decimales)
@@ -309,15 +335,32 @@ def _avisar_lo_registrado(request, registradas) -> None:
         messages.success(request, f"Salida registrada a {nombres}.")
     else:
         messages.success(request, f"{len(registradas)} salidas registradas: a {nombres}.")
+    _avisar_lo_fuera_de_explosion(request, registradas)
+
+
+def _avisar_lo_fuera_de_explosion(request, registradas) -> None:
+    """De las `registradas` (de un mismo insumo), las que quedaron fuera de explosión y por qué:
+    lo que ya lleva la partida contra lo que trae su explosión, o que el insumo no está en ella; y
+    qué hacer si no era esa partida."""
     fuera = [s for s in registradas if s.fuera_de_explosion]
-    if fuera:
-        messages.warning(
-            request,
-            "Quedó fuera de explosión la de "
-            + ", ".join(f"«{s.partida}»" for s in fuera)
-            + ": con ella, lo cargado a la partida rebasa su explosión (o el insumo no está en "
-            "ella).",
-        )
+    if not fuera:
+        return
+    insumo = fuera[0].insumo
+    partidas = [s.partida for s in fuera]
+    cargado = libro.cargado(partidas, [insumo])
+    explosion = salidas.explotado_en(partidas, insumo)
+    por_que = [
+        f"{insumo.descripcion} no está en la explosión de «{p}»"
+        if explosion[p.pk] is None
+        else f"«{p}» lleva {cifra(cargado[p.pk, insumo.pk])} {insumo.unidad} de "
+        f"{insumo.descripcion} y su explosión es de {cifra(explosion[p.pk])}"
+        for p in partidas
+    ]
+    messages.warning(
+        request,
+        f"Quedó fuera de explosión: {'; '.join(por_que)}. Si no era esa partida, devuélvela al "
+        "almacén desde la salida.",
+    )
 
 
 def _paso_lote(request, obra, insumo, partida):
@@ -374,16 +417,19 @@ def _paso_captura(request, obra, insumo, partida):
             except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
                 fichas = _rechazada(form, error, fichas)
             else:
-                messages.success(request, f"Salida registrada a «{partida}».")
-                if registrada.fuera_de_explosion:
-                    messages.warning(
-                        request,
-                        "Quedó fuera de explosión: con ella, lo cargado a la partida rebasa su "
-                        "explosión (o el insumo no está en ella).",
-                    )
+                _avisar_lo_registrado(request, [registrada])
                 return redirect("almacen:salida", pk=registrada.pk)
+        elif not form.caduco() and {"cantidad", "unidad"} <= form.cleaned_data.keys():
+            # Le falta otra cosa (quién recibe): lo que no alcanza se dice en el mismo rechazo.
+            try:
+                salidas.revisar(
+                    insumo, form.cleaned_data["cantidad"], unidad=form.cleaned_data["unidad"]
+                )
+            except libro.MovimientoRechazado as error:
+                fichas = _rechazada(form, error, fichas)
         if (ya := _contestar(request, obra, form, respuesta)) is not None:
             return ya
+        form.ir_al_primer_error()
     existencia = libro.existencia(insumo)
     en_unidades, molde = topes.contra_la_existencia(
         insumo,
@@ -455,8 +501,10 @@ def _contestar(request, obra, form, respuesta):
 def _rechazada(form, error, fichas) -> list[str]:
     """Anota en el formulario por qué no se registró la salida (o el envío) y devuelve las fichas
     de las fotos que vuelven a pintarse: ninguna si el almacenamiento no respondió, porque la
-    salida ya le preguntó y no se le vuelve a preguntar."""
-    form.add_error(None, str(error))
+    salida ya le preguntó y no se le vuelve a preguntar. Lo que rechaza el libro es de la cantidad:
+    en la salida a una partida va en su campo."""
+    de_la_cantidad = isinstance(error, libro.MovimientoRechazado) and "cantidad" in form.fields
+    form.add_error("cantidad" if de_la_cantidad else None, str(error))
     return [] if isinstance(error, salidas.SinAlmacenamiento) else fichas
 
 

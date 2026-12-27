@@ -20,7 +20,11 @@
 
   <div class="titulo">
     <h1>Pagos</h1>
-    <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de tus obras, con IVA: de cada pedido, cada factura con saldo y lo que falta por facturar; de cada contrato con contratista, cada estimación autorizada con saldo y cada anticipo. El pago que nombra una factura se aplica a esa factura; lo demás que se le pagó a un pedido, a lo que quede de sus facturas, de la más antigua a la más nueva, y después a lo por facturar; lo pagado del anticipo de un contrato, a sus anticipos del más antiguo al más nuevo. Lo pagado de más sale aparte, a favor. La lista va por fecha programada, que es la de vencimiento mientras contabilidad no la mueva, y el color dice qué urge: vencido en rojo, lo programado para esta semana en ámbar, lo de la próxima en amarillo y lo demás sin color, en semanas de lunes a domingo. Lo por facturar no vence.</p>
+    <p class="tenue" data-que-lleva>Lo que se debe en tus obras, con IVA, por fecha programada.</p>
+    <details class="desglose" data-como-se-calcula>
+      <summary>Cómo se calcula</summary>
+      <p class="tenue texto-corrido">De cada pedido, cada factura con saldo y lo que falta por facturar; de cada contrato con contratista, cada estimación autorizada con saldo y cada anticipo. El pago que nombra una factura se aplica a esa factura; lo demás que se le pagó a un pedido, a lo que quede de sus facturas, de la más antigua a la más nueva, y después a lo por facturar; lo pagado del anticipo de un contrato, a sus anticipos del más antiguo al más nuevo. Lo pagado de más sale aparte, a favor. La lista va por fecha programada, que es la de vencimiento mientras contabilidad no la mueva, en semanas de lunes a domingo. Lo por facturar no vence.</p>
+    </details>
   </div>
 
   {% include "pagos/_filtros.html" %}
@@ -30,17 +34,17 @@
       <h2 id="por-pagar">Por pagar{% if lectura.renglones %} <span class="seccion__cuenta">{{ lectura.renglones|length }}</span>{% endif %}</h2>
     </div>
     {% if lectura.renglones %}
-      <dl class="propiedades pagos__total" data-total>
-        <dt>Total por pagar</dt><dd><strong>{{ lectura.total|pesos }}</strong></dd>
+      <dl class="propiedades pagos__total" data-por-proximidad>
+        {% for color, suma in lectura.por_proximidad %}<div data-suma="{{ color }}"><dt><span class="etiqueta proximidad--{{ color }}">{{ color.etiqueta }}</span></dt><dd><span class="numero">{{ suma|pesos }}</span></dd></div>
+        {% endfor %}<div data-total><dt>Total por pagar</dt><dd><strong>{{ lectura.total|pesos }}</strong></dd></div>
       </dl>
-      <div class="tabla tabla--lista" data-por-pagar>
+      <div class="tabla tabla--apilada pagos__tabla" data-por-pagar>
         <table>
           <thead>
             <tr>
               <th scope="col">Documento</th>
               <th scope="col">Pedido o contrato</th>
               <th scope="col">Proveedor o contratista</th>
-              <th scope="col">Empresa</th>
               <th scope="col">Obra</th>
               <th scope="col">Vence</th>
               <th scope="col">Programada</th>
@@ -52,14 +56,14 @@
           <tbody>
             {% for renglon in lectura.renglones %}
               <tr data-renglon data-color="{{ renglon.color }}">
-                <td class="celda--titulo" data-documento>{% comment %}Donde el usuario registra pagos, el documento liga a registrar su pago (`Renglon.para_registrar`); el de un pedido lleva el filtro elegido, para regresar con él.{% endcomment %}{% if renglon.obra.pk in registra_en %}<a href="{{ renglon.para_registrar }}{% if filtro and renglon.pedido %}&amp;{{ filtro }}{% endif %}" data-registrar-pago>{% endif %}{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación de subcontrato {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo al contratista <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}{% if renglon.obra.pk in registra_en %}</a>{% endif %}{% if renglon.espera %}<br><span class="tenue" data-espera-autorizacion>{{ renglon.espera|pesos }} espera autorización</span>{% endif %}{% if renglon.pagable_del_pedido is not None %}<br><span class="tenue" data-lo-detiene-su-pedido>Su pedido tiene facturado de más por autorizar: {% if renglon.pagable_del_pedido %}hoy se le pueden pagar {{ renglon.pagable_del_pedido|pesos }}{% else %}hoy no se le puede pagar nada{% endif %}</span>{% endif %}</td>
+                <td class="pagos__documento" data-documento>{% comment %}Donde el usuario registra pagos, el documento liga a registrar su pago (`Renglon.para_registrar`); el de un pedido lleva el filtro elegido, para regresar con él.{% endcomment %}{% if renglon.obra.pk in registra_en %}<a href="{{ renglon.para_registrar }}{% if filtro and renglon.pedido %}&amp;{{ filtro }}{% endif %}" data-registrar-pago>{% endif %}{% if renglon.factura %}<span class="pagos__folio">Factura {{ renglon.folio }}</span> <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación de subcontrato {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo al contratista <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}{% if renglon.obra.pk in registra_en %}</a>{% endif %}{% if renglon.espera %}<br><span class="tenue" data-espera-autorizacion>{{ renglon.espera|pesos }} espera autorización</span>{% endif %}{% if renglon.pagable_del_pedido is not None %}<br><span class="tenue" data-lo-detiene-su-pedido>Su pedido tiene facturado de más por autorizar: {% if renglon.pagable_del_pedido %}hoy se le pueden pagar {{ renglon.pagable_del_pedido|pesos }}{% else %}hoy no se le puede pagar nada{% endif %}</span>{% endif %}</td>
                 {% include "pagos/_de_quien.html" with de=renglon %}
-                <td data-obra>{{ renglon.obra.nombre }}</td>
-                <td class="pagos__fecha" data-vence>{% if renglon.vence %}{{ renglon.vence|date:"j M Y" }}{% if renglon.vencia %}<br><span class="tenue" data-vencia>era {{ renglon.vencia|date:"j M" }}{% if renglon.vencia.year != renglon.vence.year %} {{ renglon.vencia|date:"Y" }}{% endif %}</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</td>
-                <td class="pagos__fecha" data-programada>{% if renglon.programada %}{{ renglon.programada|date:"j M Y" }}{% else %}<span class="tenue">—</span>{% endif %}</td>
-                <td class="celda--estado" data-proximidad><span class="etiqueta proximidad--{{ renglon.color }}">{{ renglon.color.etiqueta }}</span></td>
-                <td class="numero celda--monto" data-saldo><strong>{{ renglon.saldo|pesos }}</strong></td>
-                {% if registra_en %}<td>{% if renglon.obra.pk in registra_en %}<span data-mover-fechas><a href="{% url 'pagos:fechas' renglon.tipo renglon.documento.pk %}">Mover fechas</a></span>{% endif %}</td>{% endif %}
+                <td data-obra data-etiqueta="Obra">{{ renglon.obra.nombre }}</td>
+                <td class="pagos__fecha" data-vence data-etiqueta="Vence">{% if renglon.vence %}{{ renglon.vence|date:"j M Y" }}{% if renglon.vencia %}<br><span class="tenue" data-vencia>era {{ renglon.vencia|date:"j M" }}{% if renglon.vencia.year != renglon.vence.year %} {{ renglon.vencia|date:"Y" }}{% endif %}</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</td>
+                <td class="pagos__fecha" data-programada data-etiqueta="Programada">{% if renglon.programada %}{{ renglon.programada|date:"j M Y" }}{% else %}<span class="tenue">—</span>{% endif %}</td>
+                <td class="celda--estado" data-proximidad data-etiqueta="Proximidad"><span class="etiqueta proximidad--{{ renglon.color }}">{{ renglon.color.etiqueta }}</span></td>
+                <td class="numero" data-saldo data-etiqueta="Saldo con IVA"><strong>{{ renglon.saldo|pesos }}</strong></td>
+                {% if registra_en %}<td class="pagos__fecha">{% if renglon.obra.pk in registra_en %}<span data-mover-fechas><a href="{% url 'pagos:fechas' renglon.tipo renglon.documento.pk %}">Mover fechas</a></span>{% endif %}</td>{% endif %}
               </tr>
             {% endfor %}
           </tbody>
@@ -76,13 +80,12 @@
         <h2 id="a-favor">A favor <span class="seccion__cuenta">{{ lectura.a_favor|length }}</span></h2>
       </div>
       <p class="tenue texto-corrido">Lo pagado de más a un pedido o al anticipo de un contrato: no se descuenta de lo por pagar.</p>
-      <div class="tabla tabla--lista">
+      <div class="tabla tabla--apilada pagos__tabla">
         <table>
           <thead>
             <tr>
               <th scope="col">Pedido o contrato</th>
               <th scope="col">Proveedor o contratista</th>
-              <th scope="col">Empresa</th>
               <th scope="col">Obra</th>
               <th scope="col" class="numero">A favor</th>
             </tr>
@@ -91,8 +94,8 @@
             {% for de_mas in lectura.a_favor %}
               <tr data-renglon-a-favor>
                 {% include "pagos/_de_quien.html" with de=de_mas %}
-                <td data-obra>{{ de_mas.obra.nombre }}</td>
-                <td class="numero celda--monto" data-monto>{{ de_mas.monto|pesos }}</td>
+                <td data-obra data-etiqueta="Obra">{{ de_mas.obra.nombre }}</td>
+                <td class="numero" data-monto data-etiqueta="A favor">{{ de_mas.monto|pesos }}</td>
               </tr>
             {% endfor %}
           </tbody>

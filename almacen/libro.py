@@ -312,12 +312,10 @@ class SalidasEnFila:
         """`UnidadDeTrabajo.lo_que_sale`, contra lo que dejó la fila."""
         return unidades.lo_que_sale(cantidad, self._saldo.cantidad)
 
-    def salida(
-        self, cantidad: unidades.Cantidad, *, origen, quien, partida=None, lote=_SIN_LOTE
-    ) -> Movimiento:
-        """`UnidadDeTrabajo.salida`, contra lo que dejó la fila."""
+    def revisar(self, cantidad: unidades.Cantidad) -> Decimal:
+        """Lo que sacaría `salida` con `cantidad` (`lo_que_sale`), sin moverlo; lanza su mismo
+        rechazo si no es mayor que cero o la existencia no la cubre."""
         insumo = self._insumo
-        lote = _lote(insumo, partida, lote)
         if cantidad.en_opus <= 0:
             raise MovimientoRechazado(insumo, "La cantidad que sale debe ser mayor que cero.")
         sale = self.lo_que_sale(cantidad)
@@ -326,6 +324,15 @@ class SalidasEnFila:
                 insumo,
                 f"Sale más de la existencia: hay {exacta(self.existencia)} {insumo.unidad}.",
             )
+        return sale
+
+    def salida(
+        self, cantidad: unidades.Cantidad, *, origen, quien, partida=None, lote=_SIN_LOTE
+    ) -> Movimiento:
+        """`UnidadDeTrabajo.salida`, contra lo que dejó la fila."""
+        insumo = self._insumo
+        lote = _lote(insumo, partida, lote)
+        sale = self.revisar(cantidad)
         return _escribir(
             insumo,
             Sentido.SALIDA,

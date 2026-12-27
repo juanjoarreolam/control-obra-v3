@@ -6,7 +6,7 @@
 {% block contenido %}
   {% include "reportes/_encabezado.html" with que="costo real contra presupuesto ganado" %}
 
-  <div class="hoja hoja--suelta">
+  <div class="hoja hoja--suelta hoja--lado-abajo">
     <div class="hoja__principal">
       {% with total=reporte.total %}
         <section class="seccion" aria-labelledby="por-tipo">

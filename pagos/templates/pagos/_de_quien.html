@@ -1,9 +1,7 @@
-{% comment %}Las celdas de un renglón de Pagos (`de`: un renglón de lo por pagar o uno a favor) que dicen de quién es: el pedido o el contrato, su proveedor o su contratista, y su empresa, o «Sin empresa» en un contrato que aún no la tiene.{% endcomment %}
+{% comment %}Las celdas de un renglón de Pagos (`de`: un renglón de lo por pagar o uno a favor) que dicen de quién es: el pedido o el contrato, y su proveedor o su contratista con su empresa debajo, o «Sin empresa» en un contrato que aún no la tiene. La empresa sale solo si el filtro ofrece más de una (`empresas`) y no hay una elegida: si no, todos los renglones dirían la misma.{% endcomment %}
 {% if de.pedido %}
-<td class="celda--folio" data-pedido-o-contrato>{{ de.pedido.folio }}{% if de.pedido.estado == "cancelado" %} <span class="etiqueta etiqueta--cancelado">Cancelado</span>{% endif %}</td>
-<td data-proveedor-o-contratista>{{ de.proveedor.nombre }}</td>
+<td class="celda--folio" data-pedido-o-contrato data-etiqueta="Pedido">{{ de.pedido.folio }}{% if de.pedido.estado == "cancelado" %} <span class="etiqueta etiqueta--cancelado">Cancelado</span>{% endif %}</td>
 {% else %}
-<td class="celda--folio" data-pedido-o-contrato>{{ de.contrato.folio }} <span class="tenue">{{ de.contrato.get_tipo_display }}</span></td>
-<td data-proveedor-o-contratista>{{ de.contratista.nombre }}</td>
+<td class="celda--folio" data-pedido-o-contrato data-etiqueta="Contrato">{{ de.contrato.folio }} <span class="tenue">{{ de.contrato.get_tipo_display }}</span></td>
 {% endif %}
-<td data-empresa>{% if de.empresa %}{{ de.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
+<td class="pagos__de-quien" data-proveedor-o-contratista data-etiqueta="{% if de.pedido %}Proveedor{% else %}Contratista{% endif %}"><span>{% if de.pedido %}{{ de.proveedor.nombre }}{% else %}{{ de.contratista.nombre }}{% endif %}</span>{% if empresas|length > 1 and not empresa_elegida %} <span class="tenue" data-empresa>{% if de.empresa %}{{ de.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</span>{% endif %}</td>

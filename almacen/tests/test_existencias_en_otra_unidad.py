@@ -16,7 +16,7 @@ from django.utils.http import urlencode
 from almacen import salidas, unidades
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
-from tests.elementos import elemento
+from tests.elementos import elemento, elementos
 
 pytestmark = pytest.mark.django_db
 
@@ -74,6 +74,23 @@ def test_cada_insumo_arranca_en_la_ultima_unidad_con_que_se_movio_en_el_almacen(
     assert _arranca_en(pagina, cemento) == "1 kilo = 0.02 bulto"
     assert _cantidades(pagina, arena) == "1 m3"
     assert _arranca_en(pagina, arena) == "m3 (de Opus)"
+
+
+def test_buscar_conserva_la_unidad_elegida_y_elegir_unidad_conserva_lo_buscado(client, g):
+    cemento, arena = g.entra("MAT-CEM", "10"), g.entra("MAT-ARE", "1.5")
+    kilo = unidades.definir(g.almacenista, cemento, "kilo", D("0.02"))
+    client.force_login(g.almacenista)
+
+    pagina = client.get(_existencias(g), {f"u-{cemento.pk}": kilo.pk, "q": "gris cemento"}).text
+
+    assert _cantidades(pagina, cemento) == "10 bulto · 500 kilo"
+    assert elementos(pagina, f"[data-existencia={arena.pk}]") == []
+    # El formulario de «Buscar» lleva la unidad, y el de «Ver en», lo buscado.
+    buscar = elemento(pagina, "[data-buscar-insumo]")
+    assert f'name="u-{cemento.pk}" value="{kilo.pk}"' in buscar
+    assert 'name="q" value="gris cemento"' in elemento(pagina, "[data-recargar-al-elegir]")
+    # Control: sin buscar salen los dos.
+    assert _cantidades(client.get(_existencias(g)).text, arena) == "1.5 m3"
 
 
 def test_ver_en_ofrece_la_de_opus_y_las_que_aplican_y_cada_renglon_se_ve_en_la_suya(client, g):

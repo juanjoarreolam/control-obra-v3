@@ -943,7 +943,8 @@ cuadra contra lo pedido. Quien abre el pedido sin ver costos ve sus facturas sin
 informa: no bloquea recibir ni pagar, ni avisa.
 
 **Cuadre de los pedidos** (**Compras → Cuadre de los pedidos**, `compras:cuadre`). Lista cada
-pedido emitido de la obra (también los cancelados con pagos) con su importe con IVA y lo pagado, las
+pedido emitido de la obra (también los cancelados con pagos) con su proveedor y, bajo él, su empresa,
+su importe con IVA y lo pagado, las
 columnas **Recibido**, **Facturado** y **Diferencias** de su cuadre y su saldo, y se filtra
 (`?cuadre=`) por los que tienen alguna diferencia, por tipo de diferencia o por los que están sin
 factura; el cuadre de todos sale en un número fijo de consultas (`cuadre.de_varios`). Todo en ella
@@ -993,7 +994,11 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   ninguna, solo en la de Opus). «Ver en» la cambia, renglón por renglón, a la de Opus o a
   cualquiera de las que le aplican, y «Otra unidad…» da de alta una nueva en la ventana (quien
   edita el almacén, los pedidos o las requisiciones). Dar de alta no cambia en cuál arranca. El
-  costo promedio y el importe solo los ve quien ve costos.
+  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan.
+- **Buscar un insumo** es la misma búsqueda en Existencias, la salida, el ajuste, el conteo y «¿Otro
+  insumo de la obra?» de la requisición (`presupuesto.buscar_insumos.que_casan`): salen los que
+  llevan todas las palabras escritas, en cualquier orden, sin distinguir acentos ni mayúsculas, en
+  su descripción o en su clave («3/8 varilla» halla «Varilla corrugada de 3/8»).
 - `almacen.libro` es el libro de movimientos: el único que escribe y calcula existencias y
   **costo promedio** (`registrar_entrada`, `registrar_salida`, `existencia(es)`,
   `costo(s)_promedio`, `del_origen`). Cada entrada recalcula el promedio ponderado; las salidas
@@ -1057,9 +1062,14 @@ partida, con una sola unidad y un solo «quién recibe», todo o nada), con «le
 guía (lo recibido ahí menos lo que ya salió ahí y no regresó por devolución al almacén; no es un
 tope). Con «Agregar otra partida», o si no llegó
 con requisiciones, a qué **partida de control** y en qué lote, cuánto (en la unidad de Opus o en
-cualquier unidad de compra) y **quién recibe**: un usuario de la obra, un contratista o un nombre
-escrito (`almacen.salidas`).
+cualquier unidad de compra) y **quién recibe**: un usuario de la obra, un contratista o «Otra
+persona», con su nombre escrito; el selector abre en «Elige quién recibe» (`almacen.salidas`).
+Con una cantidad ya escrita, «Agregar otra partida» pregunta antes de irse: lo escrito aún no se
+registra.
 
+- Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
+  campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
+  También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.
 - Una salida **nunca rebasa la existencia**: se rechaza. La que va en una unidad de compra y la
   cubre salvo el residuo de convertir, que nunca pasa de 0.00005 de esa unidad ni de la de Opus
   (60 PZA de «1 PZA = 0.1666666667 M2», 10.000000002 M2, con 10 M2; 60.0001 PZA se rechazan), se
@@ -1069,7 +1079,8 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
+  **«fuera de explosión»**: el aviso dice cuánto lleva cargado la partida y cuánto trae en la
+  explosión, y que, si no era esa partida, se devuelva al almacén desde la salida. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
   (el mismo tope del resto), venga de donde venga: con 10 M2 en la explosión, 60 de esas PZA no
   la rebasan, ni 30, de una salida o directo al frente, y luego 5 M2; un insumo que no está en
   ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
@@ -1363,6 +1374,8 @@ el del contrato.
 usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+Arriba de la lista va cuánto hay en cada proximidad y el total; con una sola empresa, o filtrada, el
+renglón no la dice. De dónde sale cada cifra está en «Cómo se calcula», plegado bajo el título.
 Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
 y su saldo, y «Registrar pago» propone de ellos lo que se puede pagar ya. La nota va solo en los que
 detiene, cada uno con lo suyo: «$X espera autorización» en la factura que espera, y «Su pedido tiene

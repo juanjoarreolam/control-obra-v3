@@ -11,7 +11,6 @@ from django.db import transaction
 
 from almacen import libro, salidas, traspasos, unidades
 from almacen.tests.salida_una_vez import (
-    FUERA_DE_EXPLOSION,
     REGISTRADA,
     TRES_REGISTRADAS,
     YA_ENVIADA,
@@ -24,6 +23,7 @@ from almacen.tests.salida_una_vez import (
     en_la_lista,
     en_la_salida,
     errores,
+    fuera_de_explosion,
     manda,
     mensajes,
     registradas,
@@ -180,7 +180,8 @@ def test_el_formulario_abierto_de_nuevo_registra_otra_salida(almacenista, g, cem
     assert registradas(g) == [(g.muros(1), 3), (g.muros(1), 3)]
     assert libro.existencia(cemento) == D("4")
     assert (primera.fuera_de_explosion, segunda.fuera_de_explosion) == (False, True)
-    assert en_la_salida(otra, segunda) and mensajes(otra) == [REGISTRADA, FUERA_DE_EXPLOSION]
+    assert en_la_salida(otra, segunda)
+    assert mensajes(otra) == [REGISTRADA, fuera_de_explosion("6")]
 
 
 def test_dos_pestanas_abiertas_a_la_vez_registran_las_dos(almacenista, g, cemento):
@@ -193,7 +194,7 @@ def test_dos_pestanas_abiertas_a_la_vez_registran_las_dos(almacenista, g, cement
     segunda = manda(almacenista, url, otra)
 
     # 3 y 2 rebasan los 4 de su explosión: la segunda queda fuera.
-    assert mensajes(segunda) == [REGISTRADA, FUERA_DE_EXPLOSION]
+    assert mensajes(segunda) == [REGISTRADA, fuera_de_explosion("5")]
     assert registradas(g) == [(g.muros(1), 3), (g.muros(1), 2)]
     assert libro.existencia(cemento) == D("5")
 

@@ -112,6 +112,7 @@ from cuentas.listas import en_lista
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo, PartidaDeControl
 from presupuesto.por_partida import por_partida_y_lote
 
@@ -1271,10 +1272,8 @@ def _paso_insumo(request, elegida, posicion, partidas, marcados):
     encontrados = []
     hay_mas = False
     if buscado:
-        casan = (
-            Insumo.objects.filter(obra=elegida.obra)
-            .filter(Q(descripcion__icontains=buscado) | Q(clave__icontains=buscado))
-            .exclude(pk__in=de_la_partida | marcados_pk)
+        casan = que_casan(Insumo.objects.filter(obra=elegida.obra), buscado).exclude(
+            pk__in=de_la_partida | marcados_pk
         )
         encontrados = list(requisitables(casan).order_by("clave")[:_OTROS_INSUMOS])
         # El aviso cuenta todos los que casan, también los que no se requisitan.

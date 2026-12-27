@@ -269,6 +269,12 @@ class LoPorPagar:
     def total(self) -> Decimal:
         return sum((r.saldo for r in self.renglones), CERO)
 
+    @property
+    def por_proximidad(self) -> list[tuple[Color, Decimal]]:
+        """El saldo de los renglones de cada proximidad, de la más urgente a la menos y también en
+        cero la que no tiene ninguno: juntos suman el `total`."""
+        return [(c, sum((r.saldo for r in self.renglones if r.color is c), CERO)) for c in Color]
+
 
 def de(
     usuario,
