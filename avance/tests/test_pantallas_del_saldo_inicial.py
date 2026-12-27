@@ -30,6 +30,7 @@ from presupuesto.tests.utiles import (
     arriba_de_los_lotes,
     de_los_cuatro_presupuestos,
     muros_del_3_en_el_edificio_4,
+    muros_del_edificio_1_al_2,
     muros_dentro_de_la_cimentacion,
     partida_de_opus,
     publicar_sintetico,
@@ -351,6 +352,61 @@ def test_un_lote_guardado_vuelve_a_faltar_si_se_le_agrega_una_partida(client):
     assert "Faltan 2 de 3 lotes por guardar: al cerrar, lo que no se guardó queda en 0." in texto(
         elemento(html, "#contenido")
     )
+
+
+def _con_todo_guardado(g) -> list:
+    """Los tres lotes de Arboleda con todas sus partidas guardadas al 50 %."""
+    lotes = list(vigente.lotes(g.presupuesto))
+    for lote in lotes:
+        suyas = {f.partida: 50 for f in saldo_inicial.filas(g.presupuesto, lote)}
+        saldo_inicial.guardar(g.presupuesto, lote, suyas)
+    return lotes
+
+
+def test_un_lote_guardado_vuelve_a_faltar_si_una_version_le_trae_la_partida_de_otro(
+    client, g, abierto, control
+):
+    """Los «Muros» del Edificio 1, sin réplicas, pasan al 2: su paso se guardó en el 1, así que en
+    el 2 falta guardarlo."""
+    for opus_id in (11, 31):
+        partidas.quitar(control, partida_de_opus(opus_id))
+    lotes = _con_todo_guardado(g)
+    client.force_login(control)
+    antes = _estados(client, g.presupuesto, lotes)
+
+    publicar_sintetico(g.obra, muros_del_edificio_1_al_2())
+
+    muros = partida_de_opus(21)
+    assert muros.lote == lotes[1]
+    assert vigente.pendientes([muros]) == set()
+    assert antes == (True, ["guardado"] * 3)
+    assert _estados(client, g.presupuesto, lotes) == (False, ["guardado", "falta", "guardado"])
+    # Control: guardada en el 2, ya no falta.
+    saldo_inicial.guardar(g.presupuesto, lotes[1], {muros: 50})
+    assert _estados(client, g.presupuesto, lotes) == (True, ["guardado"] * 3)
+
+
+def test_a_un_lote_no_le_falta_la_que_esta_pendiente_para_control_de_obra(
+    client, g, abierto, control
+):
+    """Los «Muros» del Edificio 1, la rama modelo, con réplicas, pasan al 2: ahí quedan pendientes y
+    sin guardar. No entran en el saldo mientras sigan así: a ese lote, con las demás guardadas, no
+    le falta ninguna."""
+    lotes = _con_todo_guardado(g)
+    client.force_login(control)
+
+    publicar_sintetico(g.obra, muros_del_edificio_1_al_2())
+
+    muros = partida_de_opus(21)
+    assert muros.lote == lotes[1]
+    assert vigente.pendientes(vigente.partidas(g.presupuesto)) == {muros.pk}
+    assert _estados(client, g.presupuesto, lotes) == (True, ["guardado"] * 3)
+    # Control: el renglón del Edificio 2, y solo el suyo, la cuenta como pendiente.
+    html = client.get(reverse("avance:saldo", args=[g.obra.pk])).text
+    pendientes = [
+        "1 pendiente" in texto(elemento(html, f"[data-lote={lote.pk}]")) for lote in lotes
+    ]
+    assert pendientes == [False, True, False]
 
 
 def test_con_el_saldo_cerrado_falta_lo_que_no_se_guardo_y_no_lo_que_se_elige_despues(client):
