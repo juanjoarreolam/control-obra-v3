@@ -205,6 +205,13 @@ def test_un_pedido_ya_facturado_sale_arriba_elegido_con_su_nota(client, e):
     assert texto(elemento(html, f"[data-pestana={PESTANA}]")) == "Pedidos por facturar 4"
 
 
+def test_a_quien_no_ve_costos_la_nota_no_le_dice_que_ya_se_facturo(client, e):
+    # Inés, administradora sin rol en la obra, ve el pedido sin sus cifras.
+    html = _con(client, e.ines, e, "PE-415")
+    assert texto(elemento(_renglon(html, "PE-415"), "[data-nota]")) == LA_NOTA
+    assert YA_FACTURADO not in html  # A Tomás, que las ve, sí: la prueba de arriba.
+
+
 def test_al_elegir_otro_el_de_arriba_ya_no_sale(client, e):
     html = _con(client, e.tomas, e, "PE-415")
     html = _seguir(client, href_en(_renglon(html, "PE-98"), "[data-elegir]"))
