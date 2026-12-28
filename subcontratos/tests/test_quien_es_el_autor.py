@@ -115,7 +115,8 @@ def test_quien_lo_creo_lo_lleno_o_lo_envio_no_lo_autoriza_y_marta_si(client, obr
     de_marta = client.get(_url("contrato", c1.pk)).content.decode()
     assert "data-es-su-autor" not in de_marta
     assert "Autorizar contrato" in texto(elemento(de_marta, "[data-autorizacion]"))
-    client.post(_url("autorizar", c1.pk))
+    envio = envio_al_abrir(client, _url("contrato", c1.pk), "[data-autorizar-contrato]")
+    client.post(_url("autorizar", c1.pk), envio)
     c1.refresh_from_db()
     assert (c1.estado, c1.autorizado_por) == (EstadoDeContrato.AUTORIZADO, gente["marta"])
 

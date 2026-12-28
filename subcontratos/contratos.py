@@ -40,7 +40,10 @@ autorizar no avisa.
                                                       # lo que lleva el renglón a ese precio y lotes
 
     enviar(quien, contrato)                           # borrador -> por autorizar
-    autorizar(quien, contrato) / rechazar(quien, contrato, motivo)   # rechazado vuelve a borrador
+    autorizar(quien, contrato, *, huella_vista=None)  # solo si dice lo que se vio
+    rechazar(quien, contrato, motivo)                 # rechazado vuelve a borrador
+    huella(contrato, filas, base, retenciones, anticipos) -> str
+                                                      # de lo que se autoriza, con clave
     autorizar_cambio(quien, cambio) / rechazar_cambio(quien, cambio, motivo)
     autorizable(usuario, contrato_o_cambio) -> bool   # ¿está por autorizar y le toca?
     le_toca_autorizar(usuario, contrato) -> bool      # sin mirar el estado: ninguno de sus
@@ -138,6 +141,14 @@ la estimación de subcontrato propondría pagar lo que el contrato ya traía est
 contrato queda como uno autorizado antes de abrirlo. El cambio que no mete partidas (saca lotes,
 cambia precios, el IVA, la retención o los anticipos) se autoriza como siempre.
 
+**Autorizar un contrato vale para lo que se vio** (spec #186). El formulario lleva la `huella` de lo
+que se autoriza: tipo, contratista, partidas, lotes y precios, la base de avance de cada uno, IVA,
+retenciones, empresa, días de crédito, anticipos y saldos a la fecha de alta. Con el contrato ya
+bloqueado, y después de las demás reglas, si ya es otra no se autoriza y se pide revisarlo. Las
+capturas de avance no toman este candado: por eso la base que se compara es la misma lectura que se
+guarda. Reenviado idéntico sí se autoriza, y la referencia de Opus no cuenta. Rechazar no la lleva,
+porque no aplica nada.
+
 **Lo que el cambio dice es lo que hará** (spec #841). Un cambio por autorizar se pinta con lo que
 su autorización aplicaría si se diera hoy (`plan_del_cambio`), y la autorización aplica eso
 mismo: los dos pasan por la misma revisión (`_revisar`), que lee las filas del cambio como se
@@ -175,6 +186,7 @@ from avance.reglas import NoSeCaptura
 from cobro.contratos import centavos
 from compras.models import TOPE_DE_LOS_DIAS_DE_CREDITO, Empresa
 from cuentas import historial
+from cuentas import huella as huellas
 from cuentas.acciones import Accion
 from cuentas.models import Contratista
 from cuentas.permisos import puede, tiene
@@ -202,6 +214,9 @@ from subcontratos.models import (
 
 CERO = Decimal("0.00")
 CIEN = Decimal(100)
+
+_SAL_DE_LA_HUELLA = "subcontratos.contratos"
+
 SALDO_ABIERTO = (
     "La obra tiene abierto su saldo inicial de avance: el avance base de cada lote aún no se "
     "conoce. Se autoriza cuando control de obra lo cierre."
@@ -663,10 +678,12 @@ def enviar(quien, contrato: ContratoConContratista) -> None:
 
 
 @transaction.atomic
-def autorizar(quien, contrato: ContratoConContratista) -> None:
+def autorizar(quien, contrato: ContratoConContratista, *, huella_vista: str | None = None) -> None:
     """Dirección lo autoriza: cada partida × lote de su alcance se vuelve vigente con su paso
     base (el validado hoy) y la fecha de hoy. Con el saldo inicial de avance de la obra abierto,
-    no (`SALDO_ABIERTO`). Queda en el historial de cambios."""
+    no (`SALDO_ABIERTO`). Queda en el historial de cambios. `huella_vista` es la `huella` que traía
+    la pantalla (vacía si no la traía): si no es la de ahora, no se autoriza. None es una llamada
+    sin pantalla y no compara."""
     contrato = bloquear(contrato)
     _exigir_que_autorice(quien, contrato)
     if saldo_inicial.abierto(contrato.obra_id):
@@ -675,6 +692,13 @@ def autorizar(quien, contrato: ContratoConContratista) -> None:
     _exigir_que_entren(contrato, filas)
     hoy = timezone.localdate()
     base = capturas.pasos([(f.partida, f.lote_id) for f in filas], al=hoy)
+    if huella_vista is not None and huella_vista != huella(
+        contrato, filas, base, contrato.retenciones.all(), contrato.anticipos.all()
+    ):
+        raise ContratoRechazado(
+            f"El {contrato.folio} cambió desde que abriste la pantalla: revísalo y vuelve a "
+            "autorizar."
+        )
     for fila in filas:
         fila.vigente, fila.entro_el = True, hoy
         fila.paso_base = base[(fila.partida_id, fila.lote_id)]
@@ -688,6 +712,37 @@ def autorizar(quien, contrato: ContratoConContratista) -> None:
         f"Autorizó el contrato {contrato} ({contrato.get_tipo_display().lower()}) en "
         f"{contrato.obra}.",
         detalle={"contrato_con_contratista": contrato.pk, "obra": contrato.obra_id},
+    )
+
+
+def huella(
+    contrato: ContratoConContratista,
+    filas: Iterable[PartidaDelAlcance],
+    base: dict[tuple[int, int | None], int],
+    retenciones: Iterable[RetencionDelContrato],
+    anticipos: Iterable[AnticipoDelContrato],
+) -> str:
+    """La huella con clave de lo que se autoriza de un contrato: sus datos, las `filas` de su
+    alcance con su precio y su `base` ({(partida, lote): paso}), sus `retenciones` y sus
+    `anticipos`. Las tres listas van por sus datos y no por su pk ni en su orden, que cambian al
+    guardar el borrador. Se calcula con los saldos a la fecha de alta puestos (antes de
+    `pantallas.quitar_saldos`)."""
+    del_alcance = [
+        (f.partida_id, f.lote_id or 0, f.renglon.precio, base[(f.partida_id, f.lote_id)])
+        for f in filas
+    ]
+    return huellas.de(
+        _SAL_DE_LA_HUELLA,
+        (
+            contrato.pk,
+            (contrato.tipo, contrato.contratista_id),
+            sorted(del_alcance),
+            contrato.iva,
+            sorted((r.nombre, r.porcentaje, r.retenido_al_alta) for r in retenciones),
+            (contrato.empresa_id, contrato.dias_de_credito),
+            sorted((a.fecha, a.monto) for a in anticipos),
+            (contrato.ya_estimado, contrato.anticipo_por_amortizar),
+        ),
     )
 
 

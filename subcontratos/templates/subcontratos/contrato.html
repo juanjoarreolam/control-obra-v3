@@ -53,8 +53,9 @@
         {% if espera_al_saldo %}
           <p class="tenue texto-corrido" data-espera-al-saldo>{{ espera_al_saldo }}</p>
         {% else %}
-          <form method="post" action="{% url 'subcontratos:autorizar' contrato.pk %}">
+          <form method="post" action="{% url 'subcontratos:autorizar' contrato.pk %}" data-autorizar-contrato>
             {% csrf_token %}
+            <input type="hidden" name="huella" value="{{ huella }}">
             <button type="submit" class="boton">Autorizar contrato</button>
           </form>
         {% endif %}
@@ -267,7 +268,7 @@
                   {% if autoriza_el_cambio %}
                     <div class="acciones cambio__acciones">
                       {% if not lo_detiene_el_saldo %}
-                        <form method="post" action="{% url 'subcontratos:autorizar_cambio' cambio.pk %}">
+                        <form method="post" action="{% url 'subcontratos:autorizar_cambio' cambio.pk %}" data-autorizar-cambio>
                           {% csrf_token %}
                           <button type="submit" class="boton">Autorizar cambio</button>
                         </form>

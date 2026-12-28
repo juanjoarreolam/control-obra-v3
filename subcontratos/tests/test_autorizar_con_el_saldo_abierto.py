@@ -34,6 +34,7 @@ from subcontratos.tests.utiles import BLOCK, HERRERIA, autorizado, contrato
 from tests.a_la_hora import a_las
 from tests.consultas import anotar_consultas, lecturas_de
 from tests.elementos import elemento, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -100,6 +101,14 @@ def _detalle(client, quien, elegido) -> str:
     respuesta = client.get(reverse("subcontratos:contrato", args=[elegido.pk]))
     assert respuesta.status_code == 200
     return respuesta.text
+
+
+def _autorizar(client, elegido) -> None:
+    """Oprime «Autorizar contrato» en su página, con lo que su formulario manda."""
+    envio = envio_al_abrir(
+        client, reverse("subcontratos:contrato", args=[elegido.pk]), "[data-autorizar-contrato]"
+    )
+    client.post(reverse("subcontratos:autorizar", args=[elegido.pk]), envio)
 
 
 def _mensajes(respuesta) -> list[str]:
@@ -174,7 +183,7 @@ def test_en_la_otra_obra_sin_saldo_el_contrato_se_autoriza(client, caso):
     autorizacion = elemento(_detalle(client, otra.direccion, suyo), "[data-autorizacion]")
     assert "Autorizar contrato" in autorizacion
     assert AVISO not in autorizacion
-    client.post(reverse("subcontratos:autorizar", args=[suyo.pk]))
+    _autorizar(client, suyo)
 
     suyo.refresh_from_db()
     assert suyo.estado == EstadoDeContrato.AUTORIZADO
@@ -201,7 +210,7 @@ def test_tras_el_cierre_se_autoriza_y_el_paso_base_sale_del_saldo(client, caso, 
     assert "Autorizar contrato" in autorizacion
     assert AVISO not in autorizacion
 
-    client.post(reverse("subcontratos:autorizar", args=[caso.destajo.pk]))
+    _autorizar(client, caso.destajo)
 
     detalle = _detalle(client, caso.g.direccion, caso.destajo)
     assert "base 75 % desde el 10 Nov 2026" in elemento(detalle, "[data-lote-del-alcance]")
