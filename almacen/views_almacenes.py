@@ -76,7 +76,14 @@ def conectar(request, pk):
             request.user, obra, elegido, confirmado=request.POST.get("confirmado", "")
         )
     except almacenes.PorConfirmar:
-        return redirect(f"{reverse('almacen:almacen', args=[pk])}?conectar={obra.pk}#por-confirmar")
+        por_confirmar = f"{reverse('almacen:almacen', args=[pk])}?conectar={obra.pk}"
+        if not request.POST.get("confirmado"):
+            return redirect(f"{por_confirmar}#por-confirmar")
+        messages.warning(
+            request,
+            "Las descripciones cambiaron desde que las viste: revísalas y confirma de nuevo.",
+        )
+        return redirect(por_confirmar)  # sin el ancla, que en el celular escondería el mensaje
     except almacenes.AlmacenRechazado as error:
         return _rechazado(request, pk, error)
     if conectada:

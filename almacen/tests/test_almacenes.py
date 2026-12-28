@@ -118,6 +118,17 @@ def test_al_renombrar_si_el_nombre_nuevo_esta_tomado_lleva_sufijo(renombrar):
     assert renombrar(crear_obra("Torre Norte"), "Torre Sur") == "Torre Sur (2)"
 
 
+def test_un_nombre_que_solo_cambia_en_mayusculas_tambien_esta_tomado(renombrar):
+    Almacen.objects.create(nombre="TORRE SUR")
+
+    assert almacenes.de(crear_obra("Torre Sur")).nombre == "Torre Sur (2)"
+    assert renombrar(crear_obra("Torre Norte"), "torre sur") == "torre sur (3)"
+
+
+def test_cambiarle_solo_las_mayusculas_a_la_obra_se_las_cambia_a_su_almacen(renombrar):
+    assert renombrar(crear_obra("Torre Norte"), "TORRE NORTE") == "TORRE NORTE"
+
+
 def test_el_almacen_con_otro_nombre_no_se_renombra(renombrar):
     torre = crear_obra("Torre Norte")
     Almacen.objects.update(nombre="Torre Norte y anexos")
