@@ -2362,6 +2362,10 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
    va en una columna (la lista de orilla a orilla y, debajo, el detalle) y las piezas del
    selector se acomodan de dos en dos: nada se desplaza de lado. */
 .bandeja__controles { display: flex; flex-direction: column; gap: 0.625rem; }
+/* El filtro por proveedor y, en «Ligadas» y «No son de pedido», la búsqueda por folio a su lado. */
+.bandeja__filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 1.5rem; }
+.bandeja__filtros .buscador { flex-wrap: nowrap; }
+.bandeja__filtros .buscador label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
 .bandeja__selector { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
 .bandeja__selector .avance__paso { min-height: var(--control); margin-left: 0; padding: 0.375rem 0.625rem; text-align: center; overflow-wrap: anywhere; border-radius: var(--radio); }
 .bandeja__cuenta { margin-left: 0.375rem; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }

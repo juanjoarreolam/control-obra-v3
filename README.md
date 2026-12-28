@@ -833,7 +833,12 @@ de la bandeja y con lo que contestan sus acciones, y al cambiar de empresa se qu
 proveedor tiene ahí comprobantes que quien mira ve. Uno que no ve en esa empresa vale como «Todos».
 «Ligadas» y «No son de pedido» van en páginas de 100 (`bandeja.en_pagina`), por la fecha de la
 factura, de la más nueva a la más antigua; al cambiar de página se conservan la empresa, la pestaña y
-el proveedor, y la liga a una factura abre la página donde está. Las otras tres pestañas van enteras.
+el proveedor, y la liga a una factura abre la página donde está. Junto al filtro, esas dos llevan la
+búsqueda «Folio» (`bandeja.con_folio`): halla en todas las páginas las que traen lo escrito en su
+serie y folio juntos y, de la que no trae ninguno de los dos, en su UUID. Se conserva al cambiar de
+página, al abrir una factura, al cambiar de proveedor y al volver de «Revisar estatus», se suelta al
+cambiar de pestaña o de empresa y no cambia ningún número. Las otras tres pestañas van enteras y sin
+búsqueda.
 A la izquierda la lista y a la derecha el detalle de la elegida: sus datos, sus conceptos, su
 estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 

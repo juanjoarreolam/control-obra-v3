@@ -25,6 +25,9 @@ y cuenta recibe a quien mira.
                                                    # por facturar, por el número de su folio
     de(quien, empresa, pestana, proveedor=None) -> QuerySet[Comprobante]  # los que ve en la
                                                    # pestaña, con `proveedor` (su nombre)
+    con_folio(facturas, buscado) -> QuerySet[Comprobante]  # de las de «Ligadas» o «No son de
+                                                   # pedido», las que lo traen en su serie y
+                                                   # folio o, sin ninguno de los dos, en su UUID
     en_pagina(facturas, numero, factura=None) -> Page  # de las de «Ligadas» o «No son de pedido»
                                                    # (`Pestana.en_paginas`), 100, la más nueva
                                                    # primero: la página `numero` o, si `factura`
@@ -49,7 +52,9 @@ completos sin leer sus renglones (`por_pagar.con_falta_por_facturar`).
 «Ligadas» y «No son de pedido» guardan toda la historia de la empresa y van en páginas
 (`en_pagina`), de la más nueva a la más antigua; las demás listas van enteras, y las de
 comprobantes, de la más antigua a la más nueva. Los números de las pestañas cuentan todas las
-páginas.
+páginas. Esas dos también se buscan por folio (`con_folio`), en todas sus páginas y entre lo que
+quien mira ve de la empresa y el proveedor elegidos; la búsqueda no cambia ningún número: ni los de
+las pestañas, ni los de las empresas, ni el del menú.
 Un comprobante lo ve el administrador (`acceso.SUBEN_FACTURAS`), y quien liga
 (`acceso.LIGAN_FACTURAS`: edita pedidos y ve costos) en alguna obra donde esa empresa le emitió un
 pedido a su proveedor (ADR 0002, enmienda del 2026-12-15): uno con fecha de emisión, que puede
@@ -72,6 +77,7 @@ from typing import ClassVar
 
 from django.core.paginator import Page, Paginator
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Concat
 
 from compras import acceso, cuadre, por_pagar, proveedores
 from compras.models import (
@@ -113,6 +119,7 @@ class PestanaDePedidos:
     clave: str
     texto: str
     de_facturas: ClassVar[bool] = False
+    en_paginas: ClassVar[bool] = False
     de_pedidos: ClassVar[bool] = True
 
 
@@ -340,6 +347,18 @@ def de(
                 Proveedor.objects.filter(rfc=OuterRef("rfc_emisor")).values("nombre")[:1]
             )
         )
+    )
+
+
+def con_folio(facturas: QuerySet[Comprobante], buscado: str) -> QuerySet[Comprobante]:
+    """Las de `facturas` que traen `buscado` en su serie y folio juntos, como se ven
+    (`Comprobante.folio_mostrado`), y las que no traen ninguno de los dos y lo traen en su UUID,
+    que es lo que se ve de ellas. Sin distinguir mayúsculas; vacío, todas. «%» y «_» se buscan tal
+    cual."""
+    if not buscado:
+        return facturas
+    return facturas.alias(serie_y_folio=Concat("serie", "folio")).filter(
+        Q(serie_y_folio__icontains=buscado) | Q(serie_y_folio="", uuid__icontains=buscado)
     )
 
 

@@ -40,17 +40,31 @@
           <a class="avance__paso" href="?empresa={{ empresa.pk }}&amp;pestana={{ p.clave }}{{ con_el_proveedor }}" data-pestana="{{ p.clave }}"{% if p == pestana %} aria-current="page"{% endif %}>{{ p.texto }} <span class="bandeja__cuenta">{{ cuenta }}</span></a>
         {% endfor %}
       </nav>
-      {% comment %}El filtro por proveedor (ticket #122): los proveedores de lo que quien mira ve en esta empresa (`bandeja.proveedores_de`). Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`); viajan la empresa y la pestaña.{% endcomment %}
-      <form method="get" class="en-linea filtros" data-filtro-de-proveedor data-recargar-al-elegir>
-        <input type="hidden" name="empresa" value="{{ empresa.pk }}">
-        <input type="hidden" name="pestana" value="{{ pestana.clave }}">
-        <label for="proveedor" data-etiqueta-del-filtro>Proveedor</label>
-        <select name="proveedor" id="proveedor">
-          <option value="" data-opcion{% if not proveedor %} selected{% endif %}>Todos</option>
-          {% for p in proveedores %}<option value="{{ p.pk }}" data-opcion{% if p == proveedor %} selected{% endif %}>{{ p.nombre }} · {{ p.por_ligar }} por ligar</option>{% endfor %}
-        </select>
-        <button type="submit" class="boton boton--secundario">Ver</button>
-      </form>
+      <div class="bandeja__filtros">
+        {% comment %}El filtro por proveedor (ticket #122): los proveedores de lo que quien mira ve en esta empresa (`bandeja.proveedores_de`). Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`); viajan la empresa, la pestaña y lo que se busca.{% endcomment %}
+        <form method="get" class="en-linea filtros" data-filtro-de-proveedor data-recargar-al-elegir>
+          <input type="hidden" name="empresa" value="{{ empresa.pk }}">
+          <input type="hidden" name="pestana" value="{{ pestana.clave }}">
+          {% if buscado %}<input type="hidden" name="folio" value="{{ buscado }}">{% endif %}
+          <label for="proveedor" data-etiqueta-del-filtro>Proveedor</label>
+          <select name="proveedor" id="proveedor">
+            <option value="" data-opcion{% if not proveedor %} selected{% endif %}>Todos</option>
+            {% for p in proveedores %}<option value="{{ p.pk }}" data-opcion{% if p == proveedor %} selected{% endif %}>{{ p.nombre }} · {{ p.por_ligar }} por ligar</option>{% endfor %}
+          </select>
+          <button type="submit" class="boton boton--secundario">Ver</button>
+        </form>
+        {% if pestana.en_paginas %}
+          {% comment %}La búsqueda por folio (ticket #200, `bandeja.con_folio`), solo en «Ligadas» y «No son de pedido»: en su propio formulario, que se envía con su botón. Lleva `data-no-recordar`: lo que se escribió y no se buscó no reaparece al cambiar de proveedor, porque la lista no lo seguiría (`static/js/recargar-al-elegir.js`).{% endcomment %}
+          <form method="get" class="en-linea buscador" data-buscar-folio data-no-recordar>
+            <input type="hidden" name="empresa" value="{{ empresa.pk }}">
+            <input type="hidden" name="pestana" value="{{ pestana.clave }}">
+            {% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
+            <label for="folio">Folio</label>
+            <input type="search" name="folio" id="folio" value="{{ buscado }}">
+            <button type="submit" class="boton boton--secundario">Buscar</button>
+          </form>
+        {% endif %}
+      </div>
     </div>
 
     {% if pestana.de_pedidos %}
@@ -117,7 +131,7 @@
           <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
             {% for f in facturas %}
               <li data-factura>
-                <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
+                <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}{{ con_la_busqueda }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
                   <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
                   <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
                   <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
@@ -149,7 +163,7 @@
             </dl>
             {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
             <form method="post" action="{% url 'compras:revisar_estatus_de_la_factura' f.pk %}" class="bandeja__estatus" data-revisar-estatus>
-              {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
+              {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}{% if buscado %}<input type="hidden" name="folio" value="{{ buscado }}">{% endif %}
               <span class="tenue">{% if f.consultado_en %}Estatus consultado en el SAT el {{ f.consultado_en|date:"j M Y, H:i" }}{% else %}Su estatus aún no se ha podido consultar en el SAT{% endif %}</span>
               <button type="submit" class="boton boton--secundario">Revisar estatus</button>
             </form>

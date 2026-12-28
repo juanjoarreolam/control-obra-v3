@@ -8,9 +8,15 @@ Marca «no es de pedido» y regresa a por ligar quien liga en alguna obra. «Lig
 enlaza a la pestaña con su pedido elegido, a quien lo abre ahí.
 «Saltar» es una liga a la siguiente que espera: no cambia nada.
 «Ligadas» y «No son de pedido» van en páginas de 100, la más nueva primero (`bandeja.en_pagina`).
-El pie conserva la empresa, la pestaña y el proveedor, no la factura abierta. «Revisar estatus»
-regresa a la misma página porque regresa a la misma factura, que abre la suya; cambiar de proveedor,
-«Regresar a por ligar» y «Sacar de la app» regresan a la primera.
+El pie conserva la empresa, la pestaña, el proveedor y la búsqueda, no la factura abierta. «Revisar
+estatus» regresa a la misma página porque regresa a la misma factura, que abre la suya; cambiar de
+proveedor, «Regresar a por ligar» y «Sacar de la app» regresan a la primera.
+Esas dos pestañas llevan además una búsqueda (`?folio=`): en la serie y el folio juntos y, en la
+factura que no trae ninguno de los dos, en su UUID (`bandeja.con_folio`), entre lo que ve quien
+mira de la empresa y el proveedor elegidos. Se conserva al cambiar de página, al abrir una factura,
+al cambiar de proveedor y al volver de «Revisar estatus»; la sueltan cambiar de pestaña o de
+empresa, «Regresar a por ligar» y «Sacar de la app». No cambia los números de las pestañas, de las
+empresas ni del menú.
 «Pedidos por facturar» va en dos columnas, como «Por ligar»: la lista de pedidos, por el número
 de su folio, y el pedido elegido (`?pedido=`). Lo que la persona tiene ahí (las marcadas, las
 desplegadas, la resaltada, el filtro, la barra y el «Tomar … como SKU» por confirmar) lo lee, lo
@@ -118,7 +124,8 @@ def bandeja(request):
     sin ella o si no está en la lista, la primera que espera y, si ninguna espera, la primera:
     `bandeja.primera`). 404 si pide una factura que no ve. «Ligadas» y «No son de pedido» van en
     páginas (`?pagina=`), y la factura pedida abre la suya, diga lo que diga `pagina`
-    (`bandeja.en_pagina`); en las otras tres, `pagina` no cuenta. La de pedidos por facturar lista
+    (`bandeja.en_pagina`), y se buscan por folio (`?folio=`: `bandeja.con_folio`); en las otras
+    tres, `pagina` y `folio` no cuentan. La de pedidos por facturar lista
     pedidos (`bandeja.pedidos_por_facturar`), no comprobantes, y a su lado el pedido elegido
     (`?pedido=`; sin él, el primero: `_pestana_de_pedidos`), con los mensajes de la petición en
     su lado derecho."""
@@ -140,6 +147,7 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
     )
     if pestana is None:
         raise Http404
+    buscado = _folio_buscado(pedida) if pestana.en_paginas else ""
     contexto = {
         "empresas": bandeja_de_facturas.empresas(quien, proveedor),
         "empresa": empresa,
@@ -148,6 +156,9 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
         "proveedor": proveedor,
         # Lo que cada liga de la bandeja agrega a su dirección para conservar el filtro.
         "con_el_proveedor": _con_el_proveedor(proveedor),
+        "buscado": buscado,
+        # La búsqueda la conservan las ligas de la lista, no las de la empresa ni las pestañas.
+        "con_la_busqueda": _con_la_busqueda(buscado),
         "ultima_corrida": token_del_script.ultima_corrida(),
         "sube": acceso.SUBEN_FACTURAS.en_alguna(quien),
         "liga": liga,  # en alguna obra: marca y regresa a por ligar
@@ -183,12 +194,15 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
 
     if pestana.en_paginas:
         contexto["pagina"] = pagina = bandeja_de_facturas.en_pagina(
-            comprobantes, pedida.get("pagina"), factura_pedida
+            bandeja_de_facturas.con_folio(comprobantes, buscado),
+            pedida.get("pagina"),
+            factura_pedida,
         )
         # Lo que lleva el pie; la factura abierta no, porque abriría su propia página.
         contexto["conserva"] = urlencode(
             {"empresa": empresa.pk, "pestana": pestana.clave}
             | ({"proveedor": proveedor.pk} if proveedor else {})
+            | ({"folio": buscado} if buscado else {})
         )
         comprobantes = pagina.object_list
 
@@ -724,7 +738,13 @@ def revisar_estatus_de_la_factura(request, pk):
     if revision is not None:
         _lo_que_respondio_el_sat(request, factura, revision)
     return redirect(
-        _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
+        _en_la_bandeja(
+            factura,
+            _PESTANAS[factura.situacion],
+            elegida=factura,
+            proveedor=proveedor,
+            buscado=_folio_buscado(request.POST),
+        )
     )
 
 
@@ -814,13 +834,17 @@ _PESTANAS = {
 
 
 def _en_la_bandeja(
-    factura: Comprobante, pestana: str, elegida=None, proveedor: Proveedor | None = None
+    factura: Comprobante,
+    pestana: str,
+    elegida=None,
+    proveedor: Proveedor | None = None,
+    buscado: str = "",
 ) -> str:
     """La bandeja de la empresa de `factura`, en `pestana` (por su clave), con el filtro de
-    `proveedor` (sin él, de todos) y el detalle de `elegida` (sin ella, de la primera que
-    espera: `bandeja.primera`)."""
+    `proveedor` (sin él, de todos), la búsqueda de `buscado` (vacío, ninguna) y el detalle de
+    `elegida` (sin ella, de la primera que espera: `bandeja.primera`)."""
     url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}&pestana={pestana}"
-    url += _con_el_proveedor(proveedor)
+    url += _con_el_proveedor(proveedor) + _con_la_busqueda(buscado)
     if elegida is not None:
         url += f"&factura={elegida.pk}#detalle"
     return url
@@ -835,6 +859,17 @@ def _factura_pedida(quien, pedida: str | None) -> int | None:
     if elegida is None:
         raise Http404
     return elegida.pk
+
+
+def _folio_buscado(enviado) -> str:
+    """Lo que se busca en «Ligadas» y «No son de pedido» (`folio` en `enviado`, la dirección o un
+    formulario), sin los espacios de las orillas; vacío si no se busca nada."""
+    return enviados.texto(enviado.get("folio")).strip()
+
+
+def _con_la_busqueda(buscado: str) -> str:
+    """Lo que lleva la dirección de la bandeja para conservar la búsqueda de `buscado`."""
+    return f"&{urlencode({'folio': buscado})}" if buscado else ""
 
 
 def _con_el_proveedor(proveedor: Proveedor | None) -> str:
