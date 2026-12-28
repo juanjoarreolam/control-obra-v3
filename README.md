@@ -1237,7 +1237,9 @@ amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
   IVA, retenciones, anticipos) son **cambios al contrato** con descripción, que dirección autoriza
   o rechaza (nadie autoriza el que propuso, salvo dirección; el rechazo le avisa, con su motivo,
-  a quien lo propuso). Autorizar no avisa. Lo que sale queda quitado con fecha y el paso validado ese día (lo que se le sigue
+  a quien lo propuso). Su formulario de autorizar lleva la huella con clave de lo que aplicaría hoy,
+  con el precio y el avance de hoy: si otro cambio o una captura lo movió desde que se abrió la
+  página, no se autoriza y pide revisarlo; rechazar no la lleva. Autorizar no avisa. Lo que sale queda quitado con fecha y el paso validado ese día (lo que se le sigue
   estimando a ese contrato) y queda libre para otro desde ese mismo día.
 - **Cambiar IVA o retenciones** (`subcontratos:datos` de un contrato autorizado) nombra cada
   retención del contrato con su % de hoy: el cambio le propone otro % (también cero), la quita o

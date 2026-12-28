@@ -237,7 +237,7 @@
           </div>
           {% if cambios %}
             <ol class="cambios">
-              {% for cambio, textos, autoriza_el_cambio, lo_detiene_el_saldo, rechazo_de_hoy in cambios %}
+              {% for cambio, textos, autoriza_el_cambio, lo_detiene_el_saldo, rechazo_de_hoy, huella_del_cambio in cambios %}
                 <li class="cambio{% if cambio.estado == 'por_autorizar' %} cambio--espera{% endif %}" id="cambio-{{ cambio.pk }}">
                   <div class="cambio__que">
                     <p class="cambio__cab"><span class="folio">Cambio {{ cambio.numero }}</span> <span class="etiqueta etiqueta--{{ cambio.estado }}">{{ cambio.get_estado_display }}</span></p>
@@ -270,6 +270,7 @@
                       {% if not lo_detiene_el_saldo %}
                         <form method="post" action="{% url 'subcontratos:autorizar_cambio' cambio.pk %}" data-autorizar-cambio>
                           {% csrf_token %}
+                          <input type="hidden" name="huella" value="{{ huella_del_cambio }}">
                           <button type="submit" class="boton">Autorizar cambio</button>
                         </form>
                       {% endif %}

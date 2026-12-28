@@ -3,9 +3,9 @@
 Consulta quien tiene «ver contratos con contratistas»; los precios, montos, anticipos, saldos y
 el comparativo con Opus, solo quien además ve costos. Captura quien tiene «editar» y ve costos
 (capturar el alcance es ver sus montos). Autoriza quien tiene «autorizar», salvo lo propio (ADR
-0002 y 0004). El formulario de autorizar un contrato lleva la huella de lo que se autoriza
-(`contratos.huella`), también para quien no ve costos: si el contrato cambió desde que se abrió la
-página, no se autoriza. Rechazar no la lleva.
+0002 y 0004). El formulario de autorizar un contrato o un cambio lleva la huella de lo que se
+autoriza (`contratos.huella`, `contratos.huella_del_cambio`), también para quien no ve costos: si
+cambió desde que se abrió la página, no se autoriza. Rechazar no la lleva.
 
     contratos        -> los contratos de la obra con su estado y monto, y el alta
     contrato         -> datos, alcance (con Opus), anticipos, saldos a la fecha de alta, cambios,
@@ -188,6 +188,7 @@ class CambioEnLaPantalla(NamedTuple):
     autoriza_el_cambio: bool  # le toca autorizarlo a quien mira
     lo_detiene_el_saldo: bool  # lo rechaza hoy el saldo inicial abierto: no se ofrece autorizarlo
     rechazo_de_hoy: str  # por qué hoy no se autorizaría, si está por autorizar; si no, vacío
+    huella: str  # la de su plan, con los datos completos, si le toca autorizarlo; si no, vacía
 
 
 def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPantalla]:
@@ -205,13 +206,15 @@ def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPa
     en_la_pantalla = []
     for cambio in todos:
         plan = planes.get(cambio.pk)
+        autoriza = contratos.autorizable(usuario, cambio)
         en_la_pantalla.append(
             CambioEnLaPantalla(
                 cambio,
                 pantallas.modificaciones(cambio, ve_montos, plan),
-                contratos.autorizable(usuario, cambio),
+                autoriza,
                 plan is not None and plan.lo_detiene_el_saldo,
                 plan.rechazo if plan else "",
+                contratos.huella_del_cambio(cambio, plan) if autoriza else "",
             )
         )
     return en_la_pantalla
@@ -481,8 +484,12 @@ def rechazar(request, pk):
 def autorizar_cambio(request, pk):
     cambio = _cambio(pk)
     _exigir_que_autorice_el_cambio(request.user, cambio)
+    # Sin huella (una página abierta antes de que la llevara) va vacía: se rechaza.
+    vista = request.POST.get("huella", "")
     _resolver(
-        request, lambda: contratos.autorizar_cambio(request.user, cambio), f"{cambio} autorizado."
+        request,
+        lambda: contratos.autorizar_cambio(request.user, cambio, huella_vista=vista),
+        f"{cambio} autorizado.",
     )
     return redirect("subcontratos:contrato", cambio.contrato_id)
 
