@@ -326,6 +326,8 @@ def test_al_desmarcar_las_dos_se_va_la_barra_y_lo_demas_sigue(client, e):
     parcial, direccion = _marcar(client, e, PARTIDA)
 
     assert not elementos(parcial, "[data-barra]")
+    # Con la barra se va su estado: la próxima que se marque la saca plegada.
+    assert "barra" not in parse_qs(urlsplit(direccion).query)
     assert _estado(_abierta(client.get(direccion))) == replace(PARTIDA, marcadas=(), barra="")
 
 
