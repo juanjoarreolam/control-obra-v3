@@ -2,15 +2,17 @@
 la unidad de Opus de una clave, con historial, y el valor «cantidad en una unidad de compra»,
 que es quien convierte a unidad de Opus y de regreso.
 
-Una unidad se da de alta para un insumo, desde su obra, y **aplica** a todo insumo de cualquier
-obra con la misma clave y la misma unidad de Opus normalizada (ADR 0019): la comparten. Viven en
-el almacén (abajo de compras) porque las existencias también se consultan en ellas. Las da de
-alta quien edita requisiciones, pedidos o almacén en la obra del insumo
-(`almacen.acceso.da_de_alta_unidades`; cada vista lo pregunta). Cada documento (renglón de
-requisición, cotización, pedido, recepción, salida…) guarda el nombre y el factor con que se
+Una unidad se da de alta para un insumo, desde su obra o desde otra de su almacén, y **aplica** a
+todo insumo de cualquier obra con la misma clave y la misma unidad de Opus normalizada (ADR 0019):
+la comparten. Viven en el almacén (abajo de compras) porque las existencias también se consultan en
+ellas. Las da de alta quien edita requisiciones, pedidos o almacén en alguna obra del almacén de la
+del insumo (`almacen.acceso.da_de_alta_unidades`; cada vista lo pregunta). Cada documento (renglón
+de requisición, cotización, pedido, recepción, salida…) guarda el nombre y el factor con que se
 capturó, así que cambiar el factor no altera lo ya capturado, también en un borrador.
 
-    definir(quien, insumo, nombre, factor) -> UnidadDeCompra   # YaExiste si la clave la tiene
+    definir(quien, insumo, nombre, factor, *, desde=None) -> UnidadDeCompra   # YaExiste si la
+                                                           # clave la tiene; `desde`, la obra
+                                                           # del alta si no es la del insumo
     definir_varias(quien, [(insumo, nombre, factor)]) -> [UnidadDeCompra]   # las de una carga,
                                                            # juntas: todas o ninguna
     aplica(unidad, insumo) -> bool                         # misma clave y unidad de Opus
@@ -760,10 +762,14 @@ def borrar(guardado: NombreDeUnidad) -> None:
 
 
 @transaction.atomic
-def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeCompra:
-    """Da de alta la unidad `nombre` para la clave y la unidad de Opus de `insumo`, desde su
-    obra: la ven todas las obras cuyo insumo tiene esa clave y esa unidad de Opus. Si la clave
-    ya la tiene, `YaExiste` (con la unidad)."""
+def definir(
+    quien, insumo: Insumo, nombre: str, factor: Decimal, *, desde: Obra | None = None
+) -> UnidadDeCompra:
+    """Da de alta la unidad `nombre` para la clave y la unidad de Opus de `insumo`, desde su obra
+    (o `desde` otra de su almacén, la de quien ve ahí la clave con ese insumo): la ven todas las
+    obras cuyo insumo tiene esa clave y esa unidad de Opus. Si la clave ya la tiene, `YaExiste`
+    (con la unidad)."""
+    obra = desde or insumo.obra
     nombre = _para_dar_de_alta(insumo, nombre, factor)
     del_catalogo = _en_el_catalogo(nombre)
     existente = (
@@ -779,10 +785,10 @@ def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeComp
         unidad_de_opus=insumo.unidad,
         unidad_de_opus_normalizada=normalizado(insumo.unidad),
         factor=factor,
-        obra=insumo.obra,
+        obra=obra,
         dada_de_alta_por=quien,
     )
-    _registrar(quien, unidad, insumo.obra, f"Dio de alta {unidad}.")
+    _registrar(quien, unidad, obra, f"Dio de alta {unidad}.")
     return unidad
 
 

@@ -37,9 +37,9 @@ marcan lo que rebasa el saldo y lo que el programa cambió.
 
 La página de unidades (`unidades_de`) es de la clave de un insumo y su unidad de Opus: se entra
 por un insumo, pero muestra las unidades que comparten todas las obras, con su historial y su
-corrección de factor pendiente. Cada quien ve sus acciones: dar de alta (en la obra del insumo),
-proponer otro factor (`donde_propone`) y, el administrador, autorizar, rechazar o corregir
-directo.
+corrección de factor pendiente. Cada quien ve sus acciones: dar de alta (en alguna
+obra del almacén de la del insumo), proponer otro factor (`donde_propone`) y, el administrador,
+autorizar, rechazar o corregir directo.
 """
 
 import json
@@ -60,7 +60,11 @@ from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
 
 from almacen import otra_unidad, topes, unidades
-from almacen.acceso import ADMINISTRAN_UNIDADES, da_de_alta_unidades
+from almacen.acceso import (
+    ADMINISTRAN_UNIDADES,
+    da_de_alta_unidades,
+    donde_da_de_alta_unidades,
+)
 from almacen.cifras import cifra
 from almacen.forms import LA_LISTA_CAMBIO, FormularioDeUnidad
 from almacen.models import (
@@ -705,7 +709,8 @@ def rechazar_articulo(request, pk):
 def unidades_de(request, insumo_pk):
     """La página de unidades de la clave de un insumo (y su unidad de Opus): las que le aplican,
     dadas de alta en cualquier obra, con su historial (quién, cuándo y desde qué obra), y el alta
-    de otra. La abre quien la ve en alguna obra que la comparte (`exigir_unidades`)."""
+    de otra. La abre quien la ve en alguna obra que la comparte o del almacén de la del insumo
+    (`exigir_unidades`)."""
     insumo = get_object_or_404(Insumo.objects.select_related("obra"), pk=insumo_pk)
     edita = exigir_unidades(request.user, insumo, envia=request.method == "POST")
     siguiente = enlaces.siguiente(request)
@@ -713,7 +718,11 @@ def unidades_de(request, insumo_pk):
     if request.method == "POST" and form.is_valid():
         try:
             unidades.definir(
-                request.user, insumo, form.cleaned_data["nombre"], form.cleaned_data["factor"]
+                request.user,
+                insumo,
+                form.cleaned_data["nombre"],
+                form.cleaned_data["factor"],
+                desde=donde_da_de_alta_unidades(request.user, insumo.obra),
             )
         except unidades.UnidadRechazada as error:
             form.add_error(None, str(error))

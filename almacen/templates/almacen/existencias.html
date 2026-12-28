@@ -21,7 +21,7 @@
   <div class="titulo">
     <h1>Existencias</h1>
     {% de_toda_la_obra obra %}
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    <p class="titulo__meta" data-almacen><span>{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}: surte a {{ surte_a }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span></p>
     {% if inicial_hecho %}
       <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
@@ -79,7 +79,7 @@
                   <strong>{{ e.insumo.descripcion }}</strong>
                   <span class="insumo__resumen" aria-hidden="true">{{ e.insumo.clave }}{% if e.unidad %} · {{ e.unidad }}{% endif %}</span>
                 </td>
-                <td class="celda--oculta"><span class="folio">{{ e.insumo.clave }}</span></td>
+                <td class="celda--oculta"><span class="folio" data-clave>{{ e.insumo.clave }}</span></td>
                 <td class="numero celda--cifra" data-cantidades>{{ e.cantidad }} {{ e.insumo.unidad }}{% if e.unidad %} · {{ e.en_unidad }} {{ e.unidad.nombre }}{% endif %}</td>
                 {% if ve_costos %}
                   <td class="numero" data-etiqueta="Costo promedio">{% if e.costo_promedio is not None %}${{ e.costo_promedio|floatformat:"2g" }} / {{ e.insumo.unidad }}{% if e.costo_en_unidad is not None %}<br><span class="tenue">${{ e.costo_en_unidad|floatformat:"2g" }} / {{ e.unidad.nombre }}</span>{% endif %}{% endif %}</td>
