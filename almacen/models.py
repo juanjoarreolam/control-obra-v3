@@ -505,7 +505,7 @@ class EstadoDeConteo(models.TextChoices):
 
 
 CONTEOS_ABIERTOS = (EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR)
-# El inventario inicial que ya fijó las existencias de su obra: autorizado, o cerrado (sin
+# El inventario inicial que ya fijó las existencias de su almacén: autorizado, o cerrado (sin
 # diferencias, o de antes de que se autorizara).
 INVENTARIO_INICIAL_HECHO = (EstadoDeConteo.CERRADO, EstadoDeConteo.AUTORIZADO)
 
