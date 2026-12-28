@@ -30,7 +30,8 @@ que lo piden. Solo salen los insumos con necesidad, en orden de descripción, y 
 cargos con algo, en orden de presupuesto, lote y partida.
 
 **Columnas informativas** (`de_la_semana`), en unidad de Opus: existencia en el almacén de la
-obra (`almacen.libro.existencias`), pedido sin recibir (`compras.recepciones.sin_recibir`) y saldo
+obra (`almacen.libro.existencias`; si lo comparte, la misma que leen las demás, también de lo que
+solo ha movido otra), pedido sin recibir (`compras.recepciones.sin_recibir`) y saldo
 por requisitar de las partidas de sus cargos, como se lee partida por partida
 (`compras.saldo.lectura`: lo que a una le queda a menos de 0.0001 de cero cuenta 0; lo rebasado
 resta y puede dejarlo negativo). Sin costos: nada de aquí lleva importes.
