@@ -129,6 +129,46 @@ def test_si_la_publicacion_la_trajo_en_otra_unidad_la_salida_se_rechaza(c, monke
     assert libro.existencia(c.tabique) == D("500")
 
 
+def _publica_en_etapa_1(c, **cambios):
+    """La versión siguiente del presupuesto de Etapa 1, con el tabique cambiado."""
+    admin = administrador_que_publica()
+    contenido = con_tabique_en_la_explosion(**cambios)
+    archivo = publicacion.subir(admin, c.una.obra, "etapa-1.presupuesto.json.gz", contenido)
+    resoluciones = {TABIQUE: publicacion.TOMAR_LA_DEL_ARCHIVO}  # si le cambia la unidad
+    return lambda: publicacion.publicar(
+        admin, archivo, presupuesto=c.una.presupuesto, resoluciones=resoluciones
+    )
+
+
+def test_la_salida_que_espera_a_la_publicacion_de_la_otra_obra_copia_el_insumo_ya_cambiado(
+    c, monkeypatch
+):
+    ya_escribio = hilos.detener(monkeypatch, lotificacion, "que_vuelven")
+    publica_etapa_1 = _publica_en_etapa_1(c, descripcion="Tabique nuevo", costo="9")
+
+    publica, sale = hilos.la_segunda_espera(ya_escribio, publica_etapa_1, _saca(c, "40"))
+
+    publica.resultado()
+    suyo = sale.resultado().insumo
+    assert [suyo] == _los_de_etapa_2(c)
+    assert (suyo.descripcion, suyo.costo) == ("Tabique nuevo", D("9"))
+    assert libro.existencia(c.tabique) == D("460")
+
+
+def test_si_la_publicacion_de_la_otra_obra_le_cambio_la_unidad_la_salida_se_rechaza(c, monkeypatch):
+    """Los 40 se escribieron en piezas: no salen como 40 millares."""
+    ya_escribio = hilos.detener(monkeypatch, lotificacion, "que_vuelven")
+    publica_etapa_1 = _publica_en_etapa_1(c, unidad="millar")
+
+    publica, sale = hilos.la_segunda_espera(ya_escribio, publica_etapa_1, _saca(c, "40"))
+
+    publica.resultado()
+    with pytest.raises(salidas.SalidaRechazada, match="en millar en Cumbres Etapa 1"):
+        sale.resultado()
+    assert _los_de_etapa_2(c) == []
+    assert not Salida.objects.exists()
+
+
 @pytest.mark.xfail(
     raises=IntegrityError,
     strict=True,

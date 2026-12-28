@@ -13,8 +13,13 @@ la publicación lo toma como suyo. Fuera de publicar, es el único lugar que cre
 Quien llama lo hace dentro de su transacción, para que un rechazo no deje la clave en la obra, y
 rechaza con su propio mensaje si la unidad no es la misma: no hay cómo convertir lo que se mueve. La
 compara **después** de dar de alta: si otro dio de alta la clave a la vez (una publicación), el
-insumo es el suyo y no la copia. Para que ninguna obra entre al almacén mientras se compara, abre su
-unidad de trabajo con `altas_en=[obra]` (ADR 0010).
+insumo es el suyo y no la copia.
+
+La **salida** da de alta dentro de su unidad de trabajo, abierta con `altas_en=[obra]` para que
+ninguna obra entre al almacén mientras se compara (ADR 0010), y compara con todas las obras del
+almacén (`en_otra_unidad`). El **traspaso** da de alta al final, fuera de su unidad, y compara solo
+con el insumo de la obra de destino: si otra obra de ese almacén tiene la clave en otra unidad, no
+lo nota (pendiente: ticket #217).
 """
 
 from almacen import almacenes

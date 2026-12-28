@@ -297,9 +297,11 @@ def muros_del_3_en_el_edificio_4(
     return archivo_sintetico(renglones=renglones)
 
 
-def con_tabique_en_la_explosion(unidad: str = "pza") -> bytes:
-    """El sintético con tabique (MAT-TAB, en `unidad`, a 6) en lugar de la arena: Muros de cada
-    edificio lleva 40 (50 × 0.02 × 40), y los importes no cambian."""
+def con_tabique_en_la_explosion(
+    unidad: str = "pza", *, descripcion: str = "Tabique rojo recocido", costo: str = "6"
+) -> bytes:
+    """El sintético con tabique (MAT-TAB, en `unidad`) en lugar de la arena: Muros de cada edificio
+    lleva 40 (50 × 0.02 × 40), y a $6.00 los importes no cambian."""
     componentes = [
         c | {"Cantidad": D("50")} if c["RecursoId"] == 102 else c
         for c in opus_sintetico.componentes()
@@ -307,9 +309,9 @@ def con_tabique_en_la_explosion(unidad: str = "pza") -> bytes:
     recursos = recursos_con(
         "MAT-ARE",
         Clave="MAT-TAB",
-        Descripcion="Tabique rojo recocido",
+        Descripcion=descripcion,
         UnidadMedida=unidad,
-        CostoUnitario=D("6"),
+        CostoUnitario=D(costo),
     )
     return archivo_sintetico(recursos=recursos, componentes=componentes)
 

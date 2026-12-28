@@ -1106,7 +1106,8 @@ registra.
   requisiciones. La clave que la obra no tiene se ofrece con la nota «No está en los presupuestos
   de…»; al sacarla se da de alta en ella (`almacen.claves`, el mismo lugar que usa el traspaso)
   dentro de la transacción de la salida, así que un rechazo no la deja, y la salida va marcada
-  «fuera de explosión». En uno de una sola obra no cambia nada.
+  «fuera de explosión». Si otra obra del almacén tiene la clave en otra unidad de Opus, la salida se
+  rechaza y dice las dos. En uno de una sola obra no cambia nada.
 - Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
   campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
   También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.

@@ -90,7 +90,7 @@ con el insumo de otra obra del mismo almacén y dice `obra`: la clave se da de a
 (`almacen.claves`) dentro de la transacción de la salida y antes de crearla, así que un rechazo no
 la deja en la obra. Como no está en sus presupuestos, sale marcada «fuera de explosión». Un insumo
 de una obra de otro almacén se rechaza, y también si alguna obra del almacén tiene la clave en otra
-unidad de Opus.
+unidad de Opus, aunque la obra saque con el suyo: lo que hay es uno solo para todas.
 
 **Propuestas**: si el material vino de una requisición, la salida propone su partida y su
 lote. `almacen` no conoce las requisiciones (están arriba, en `compras`): compras registra
@@ -276,18 +276,28 @@ def _unidad_de_trabajo(insumo, obra):
 
 def _el_de_la_obra(insumo, obra) -> Insumo:
     """El insumo con que `obra` saca la clave de `insumo`, dentro de la unidad de trabajo, con la
-    liga de las dos obras y su almacén ya tomados: el suyo, que se da de alta si no lo tiene."""
+    liga de las dos obras y su almacén ya tomados: el suyo, que se da de alta si no lo tiene. El de
+    la otra se relee para copiarlo: una publicación pudo cambiarlo mientras se esperaba. La unidad
+    se compara con la que vio quien capturó: en ella escribió la cantidad."""
     if obra is None or obra.pk == insumo.obra_id:
+        if almacenes.comun(insumo.obra_id):
+            _exigir_misma_unidad(insumo.obra_id, insumo)
         return insumo
     if len(set(almacenes.ligas([obra.pk, insumo.obra_id]).values())) != 1:
         raise SalidaRechazada(f"{insumo.descripcion} no es del almacén de {obra}.")
-    suyo = claves.dar_de_alta(obra, insumo)
+    suyo = claves.dar_de_alta(obra, Insumo.objects.get(pk=insumo.pk))
+    _exigir_misma_unidad(obra, insumo)
+    return suyo
+
+
+def _exigir_misma_unidad(obra, insumo) -> None:
+    """Que todas las obras del almacén de `obra` tengan la clave en la unidad de Opus de `insumo`:
+    la existencia es una sola, y no hay cómo convertir lo que sale."""
     if otro := claves.en_otra_unidad(obra, insumo):
         raise SalidaRechazada(
             f"{insumo.descripcion}: la clave {insumo.clave} está en {otro.unidad} en {otro.obra} y "
             f"en {insumo.unidad} en {insumo.obra}; no se puede sacar."
         )
-    return suyo
 
 
 def _exigir_que_alcance(fila: libro.SalidasEnFila, insumo, cantidades, unidad) -> None:
