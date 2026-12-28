@@ -13,7 +13,7 @@
       </ol>
     </nav>
     {% if explosion.con_insumos %}<div class="cabecera__acciones">
-      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_excel' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-exportar-a-excel>{% include "_icono.html" with nombre="descargar" %}Exportar a Excel</a>
+      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_excel' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-exportar-a-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</a>
       <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_impresa' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-imprimir>Imprimir</a>
     </div>{% endif %}
   </header>

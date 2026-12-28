@@ -14,8 +14,8 @@ del pedido, a la pantalla del reporte.
                     de cada contrato liga a él donde el usuario ve los contratos
     reporte      -> el reporte de pagos (`pagos.reporte`) de la semana o la quincena que pide
                     `?periodo=semana|quincena&dia=AAAA-MM-DD` (vacíos: la semana de hoy; otro
-                    periodo o algo que no es fecha, 404), con los mismos filtros, y la liga a su
-                    Excel
+                    periodo o algo que no es fecha, 404), con los mismos filtros, y el botón de su
+                    Excel, que los envía como están en los campos
     reporte_excel -> el mismo, en Excel (`pagos.excel`), como descarga con su periodo en el nombre
 
 Y los gastos indirectos, a los que liga lo por pagar:
@@ -178,9 +178,6 @@ def reporte(request):
     tipo, dia = _periodo(request)
     if empresa is _NO_SE_OFRECE:
         return _sin_esa_empresa(request, "pagos:reporte")
-    liga_al_excel = reverse("pagos:reporte_excel")
-    if request.GET:
-        liga_al_excel += f"?{request.GET.urlencode()}"
     return render(
         request,
         "pagos/reporte.html",
@@ -189,7 +186,6 @@ def reporte(request):
             "tipos_de_periodo": list(del_reporte.Tipo),
             "tipo_elegido": tipo,
             "dia_elegido": dia,
-            "liga_al_excel": liga_al_excel,
             **_opciones(request, empresa, obra),
         },
     )

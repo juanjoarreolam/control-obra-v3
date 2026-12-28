@@ -8,6 +8,8 @@ quien autoriza pedidos en esa obra.
     quienes_autorizan(pedido, lectura, *, excepto=None) -> [usuario]  # a quienes se les avisa
     autorizar(quien, pedido, huella_vista)         # FacturadoDeMasRechazado si no
     huella(lectura) -> str                         # de lo que se vio esperar, con clave
+    diferencias(pedido, lectura, *, ve_costos) -> {factura_pk: [str]}  # en qué difiere cada una
+                                                   # de las que esperan de lo pedido
 
 **La regla** (la cuenta es de `compras.por_pagar`, que la lee con lo por pagar). Con T, lo que sigue
 pedido (`Pedido.total`, con su IVA y su ajuste), y F, lo facturado (`cuadre.Cuadre.facturado`: lo
@@ -60,12 +62,13 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
-from compras import facturas, pedidos, por_pagar
+from compras import comparacion_por_linea, facturas, pedidos, por_pagar
 from compras.acceso import PEDIDOS
 from compras.models import Comprobante, Pedido
 from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.permisos import ambito, puede, quienes_tienen
+from cuentas.pesos import pesos
 from obras import avisos
 
 _SAL = "compras.facturado_de_mas"
@@ -87,6 +90,48 @@ def huella(lectura: por_pagar.PorPagar) -> str:
     no deja leer las cifras."""
     vista = ";".join(f"{d.factura.pk}:{d.espera:.2f}" for d in lectura.esperan)
     return salted_hmac(_SAL, f"{lectura.pedido.pk}|{vista}", algorithm="sha256").hexdigest()
+
+
+def diferencias(
+    pedido: Pedido, lectura: por_pagar.PorPagar, *, ve_costos: bool
+) -> dict[int, list[str]]:
+    """De cada factura que espera (por su pk), en qué difieren sus conceptos de lo pedido, una
+    línea por diferencia, como las juzga la comparación por línea (`compras.comparacion_por_linea`):
+    el precio, la cantidad que rebasa, el IVA a otra tasa y lo que no está en el pedido. Solo
+    hechos: no dicen cuál causó lo que espera. Sin `ve_costos` no llevan precios ni importes, ni lo
+    que no está en el pedido (con la regla recortada, afirmarlo podría ser falso)."""
+    comparacion = comparacion_por_linea.de(pedido, ve_costos=ve_costos)
+    comparadas = {f.factura.pk: f for f in comparacion.ligadas}
+    return {
+        d.factura.pk: _diferencias_de(comparadas[d.factura.pk], ve_costos)
+        for d in lectura.esperan
+        if d.factura.pk in comparadas
+    }
+
+
+def _diferencias_de(factura: comparacion_por_linea.FacturaComparada, ve_costos: bool) -> list[str]:
+    distinto = comparacion_por_linea.Estado.DISTINTO
+    dichas = []
+    for concepto in factura.conceptos:
+        if concepto.marca == comparacion_por_linea.Marca.NO_ESTA_EN_EL_PEDIDO and ve_costos:
+            dichas.append(
+                f"{concepto.descripcion}: {concepto.marca.value} "
+                f"({pesos(concepto.importe)} sin IVA)"
+            )
+        if concepto.casillas is None:
+            continue
+        linea, precio = concepto.lineas[0], concepto.casillas.precio
+        if precio is not None and precio.estado == distinto:
+            dichas.append(
+                f"{linea.descripcion}: se facturó a {precio.del_concepto} / {linea.unidad} y se "
+                f"pidió a {precio.de_la_linea}"
+            )
+        if concepto.casillas.cantidad.estado == distinto:
+            dichas.append(f"{linea.descripcion}: {concepto.casillas.cantidad.texto}")
+        if concepto.iva_a_otra_tasa:
+            dichas.append(f"{linea.descripcion}: IVA a otra tasa")
+    # Los conceptos de una misma línea se juzgan juntos en la cantidad y dicen lo mismo.
+    return list(dict.fromkeys(dichas))
 
 
 def autores(pedido: Pedido, lectura: por_pagar.PorPagar) -> set[int]:

@@ -433,6 +433,47 @@ def test_el_borrador_conserva_su_cabecera_sus_acciones_y_su_seguimiento(client, 
     assert str(g.residente) in seguimiento and "Sin enviar" in seguimiento
 
 
+def test_descartar_el_borrador_pregunta_antes_y_dice_cuantos_renglones_se_borran(client, g):
+    borrador = _borrador(g)
+    client.force_login(g.residente)
+
+    descartar = elemento(_pantalla(client, borrador), "[data-descartar]")
+
+    assert 'popovertarget="descartar-requisicion">Descartar borrador<' in descartar
+    ventana = elemento(descartar, "#descartar-requisicion")
+    assert texto(elemento(ventana, "#descartar-requisicion-titulo")) == "¿Descartar el borrador?"
+    assert texto(elemento(ventana, "[data-cuanto-se-borra]")) == (
+        "Se borran sus 4 renglones y no se pueden recuperar."
+    )
+    assert reverse("compras:descartar", args=[borrador.pk]) in ventana
+    # Fuera de la ventana no hay otro formulario que lo borre de un toque.
+    assert descartar.count("<form") == 1
+
+    # Con uno solo, en singular; y sin ninguno no hay nada que perder: se descarta directo.
+    requisiciones.descartar(g.residente, borrador)
+    con_uno = requisiciones.crear(g.residente, g.obra)
+    vacio = _pantalla(client, con_uno)
+    requisiciones.agregar(con_uno, [g.muros(1)], g.insumo("MAT-CEM"), D("2"))
+    assert texto(elemento(_pantalla(client, con_uno), "[data-cuanto-se-borra]")) == (
+        "Se borra su renglón y no se puede recuperar."
+    )
+    assert "descartar-requisicion" not in vacio
+    assert reverse("compras:descartar", args=[con_uno.pk]) in elemento(vacio, "[data-descartar]")
+
+
+def test_mientras_se_editan_cantidades_no_se_ofrece_descartar(client, g):
+    borrador = _borrador(g)
+    client.force_login(g.residente)
+    cemento = g.insumo("MAT-CEM").pk
+
+    editando = _pantalla(client, borrador, insumo=cemento, editar=1)
+
+    assert "Descartar borrador" not in editando and "data-descartar" not in editando
+    # Control: es la edición, y al leer el mismo insumo sí se ofrece.
+    assert "Guardar este insumo" in editando
+    assert "Descartar borrador" in _pantalla(client, borrador, insumo=cemento)
+
+
 def test_la_propuesta_conserva_su_titulo_su_origen_y_su_seguimiento(client, g, time_machine):
     # Hoy es el martes 20/10/2026, como en las pruebas del programa: la del 26/10 es la siguiente.
     time_machine.move_to(datetime.datetime(2026, 10, 20, 15, tzinfo=datetime.UTC), tick=False)
@@ -454,7 +495,12 @@ def test_la_propuesta_conserva_su_titulo_su_origen_y_su_seguimiento(client, g, t
     assert "Requisición propuesta" in elemento(html, "[data-titulo]")
     assert "Origen: programa, semana del 26/10/2026" in elemento(html, "[data-meta]")
     assert "La propuso el programa" in elemento(html, "[data-seguimiento]")
-    assert "Descartar propuesta" in elemento(html, "[data-descartar]")
+    descartar = elemento(html, "[data-descartar]")
+    assert "Descartar propuesta" in descartar
+    assert texto(elemento(descartar, "#descartar-requisicion-titulo")) == "¿Descartar la propuesta?"
+    assert texto(elemento(descartar, "[data-cuanto-se-borra]")).startswith(
+        "Se borran sus 3 renglones"
+    )
     assert "Descartar borrador" not in html
     # Y se lee por insumo, por clave: los tres requisitables de «Muros» del Edificio 1, con lo
     # que propuso el programa (#632).

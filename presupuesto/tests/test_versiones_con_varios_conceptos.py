@@ -451,6 +451,13 @@ def test_la_pantalla_de_revision_avisa_lo_que_sale_y_lo_que_queda_retirado(clien
     assert "Vigente" in elemento(del_1, "[data-retirada]")
     assert f"{CONTRALIGAS_DE} · {EDIFICIO[2]}" in del_2
     assert "Queda retirada" in elemento(del_2, "[data-retirada]")
+    # Dice cuáles perdió: los que el archivo ya no trae, en el orden de la vigente.
+    assert _texto(elemento(del_2, "[data-ya-no-trae]")) == (
+        "El archivo ya no trae: Contraliga perimetral CT-0, 25x40; Contraliga perimetral CT-0, "
+        "25x35; Contraliga perimetral CT-2, 25x35; Contraliga perimetral CT-3, 25x40"
+    )
+    # La que sigue vigente no los nombra.
+    assert elementos(del_1, "[data-ya-no-trae]") == []
 
 
 # La pantalla a la que llega quien publica: lo que la réplica en los lotes nuevos no pudo hacer,

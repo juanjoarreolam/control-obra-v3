@@ -19,7 +19,16 @@ from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas
 from presupuesto.models import PartidaDeControl
 from presupuesto.tests.utiles import prototipo_de_cimentacion_y_losas, renglon_de_opus
-from tests.navegador import LAPTOP, abrir
+from tests.navegador import (
+    CELULAR,
+    ESCRITORIO,
+    ESCRITORIO_CHICO,
+    LAPTOP,
+    abrir,
+    ancho_de_la_pagina,
+    en_la_ventana,
+    en_un_renglon,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -60,6 +69,38 @@ def test_0_29_de_1_pza_dice_29_en_vivo_y_lo_mismo_al_guardar(navegador):
     guardado = pagina.locator(f"#partida-{m.muros.pk} [data-paso]").text_content().strip()
     assert guardado == "0.29 de 1 PZA · 29 %"
     assert _guardado(m.muros) == (29, D("0.29"), D("1"), "PZA")
+
+
+@pytest.mark.parametrize("ancho", [ESCRITORIO_CHICO, LAPTOP, ESCRITORIO])
+def test_o_elige_el_porciento_va_en_el_renglon_de_sus_botones_y_justo_antes(navegador, ancho):
+    m = _muros("40", "M2")
+    pagina = abrir(navegador, m.control, m.url, ancho)
+    renglon = pagina.locator(f"#partida-{m.muros.pk}")
+    rotulo = renglon.get_by_text("O elige el %:", exact=True)
+    primero = renglon.locator("[data-atajos] label").first
+
+    assert en_un_renglon(rotulo.or_(primero))
+    junto = primero.bounding_box()["x"] - (
+        rotulo.bounding_box()["x"] + rotulo.bounding_box()["width"]
+    )
+    assert 0 <= junto <= 16
+    # La cantidad va arriba, en el renglón de la partida, y nada se sale de la página.
+    cantidad = renglon.locator("[data-cantidad]")
+    assert en_la_ventana(cantidad).abajo <= en_la_ventana(primero).arriba
+    assert en_un_renglon(cantidad.or_(renglon.locator("[data-paso]")))
+    assert ancho_de_la_pagina(pagina) <= ancho
+
+
+def test_en_el_celular_o_elige_el_porciento_va_arriba_de_sus_botones(navegador):
+    m = _muros("40", "M2")
+    pagina = abrir(navegador, m.control, m.url, CELULAR)
+    renglon = pagina.locator(f"#partida-{m.muros.pk}")
+    cantidad = en_la_ventana(renglon.locator("[data-cantidad]"))
+    rotulo = en_la_ventana(renglon.get_by_text("O elige el %:", exact=True))
+    primero = en_la_ventana(renglon.locator("[data-atajos] label").first)
+
+    assert cantidad.abajo <= rotulo.arriba
+    assert rotulo.abajo <= primero.arriba
 
 
 def test_enter_en_la_cantidad_de_la_primera_partida_guarda_18_de_40_y_no_40(navegador):

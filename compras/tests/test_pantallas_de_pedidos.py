@@ -524,6 +524,17 @@ def test_direccion_ve_las_condiciones_y_el_aviso_de_vencida_al_autorizar(client,
 def test_direccion_rechaza_con_motivo(client, g, cemex, robledo):
     pedido = _sobre_el_umbral(g, cemex, robledo)
     client.force_login(g.direccion)
+    # «Rechazar» va después de «Autorizar» y pide el motivo en su ventana.
+    pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text
+    ventana = elemento(pantalla, "#rechazar")
+    assert pantalla.index(reverse("compras:autorizar_pedido", args=[pedido.pk])) < pantalla.index(
+        'popovertarget="rechazar">Rechazar<'
+    )
+    assert reverse("compras:rechazar_pedido", args=[pedido.pk]) in ventana
+    assert (
+        texto(elemento(ventana, "#rechazar-titulo")) == "Rechazar pedido"
+        and 'name="motivo"' in ventana
+    )
 
     client.post(
         reverse("compras:rechazar_pedido", args=[pedido.pk]), {"motivo": "Pide otra cotización"}

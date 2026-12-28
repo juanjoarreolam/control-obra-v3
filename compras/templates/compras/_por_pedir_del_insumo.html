@@ -8,7 +8,7 @@
       {% if en_parte == 1 %}<p data-dice>El pedido en parte no se {{ verbo }}: lo que le falta sigue por pedir.</p>{% elif en_parte %}<p data-dice>Los {{ en_parte }} pedidos en parte no se {{ verbo }}n: lo que les falta sigue por pedir.</p>{% endif %}
     {% endwith %}
     <label for="{{ id }}-motivo">Motivo</label>
-    <input type="text" name="motivo" id="{{ id }}-motivo" required>
+    <input type="text" name="motivo" id="{{ id }}-motivo" required autofocus>
     <div class="acciones">
       <button type="submit" class="boton boton--peligro" data-confirmar>{{ titulo }} lo por pedir</button>
       <button type="button" class="boton boton--secundario" popovertarget="{{ id }}" popovertargetaction="hide" data-volver>Volver</button>

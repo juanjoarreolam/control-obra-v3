@@ -8,7 +8,7 @@
         <p class="tenue" id="{{ ventana }}-cual">Los conceptos que marcaste de «{{ agrupador.opcion.nombre }}» quedan en una sola partida, que se lee «{{ agrupador.opcion.nombre }} › nombre corto»{% if rama.es_modelo and lotes|length > 1 %}, con su réplica en los demás lotes con los conceptos que casan{% endif %}. Lo que cambiaste en la rama sin guardar se pierde.</p>
         <div>
           <label for="nombre-{{ ventana }}">Nombre corto</label>
-          <input type="text" name="nombre-juntar-{{ pk }}" id="nombre-{{ ventana }}" maxlength="120">
+          <input type="text" name="nombre-juntar-{{ pk }}" id="nombre-{{ ventana }}" maxlength="120" autofocus>
         </div>
         <div class="rama__ubicaciones">
           {% include "presupuesto/_etiqueta_de_ubicacion.html" with de="juntar" pk=pk valor=agrupador.propuesta opcion=agrupador.opcion %}

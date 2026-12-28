@@ -708,6 +708,7 @@ def unidades_de(request, insumo_pk):
     administra = ADMINISTRAN_UNIDADES.en_alguna(request.user)
     contexto = {
         "insumo": insumo,
+        "la_ve": puede(request.user, Accion.VER_OBRA, insumo.obra),
         "unidades": lista_de_unidades,
         "form": form,
         "edita": edita,
