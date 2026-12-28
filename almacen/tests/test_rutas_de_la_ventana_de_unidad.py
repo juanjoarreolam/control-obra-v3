@@ -291,16 +291,40 @@ def test_convertir_pasa_el_precio_escrito_al_que_vale_lo_mismo_en_la_otra_unidad
 
     # $3,500 la ton son 3500 × 0.00672 = $23.52 la PZA (un precio va al revés que una cantidad);
     # la cotización no tiene campo de cantidad: no manda sus decimales.
-    assert convertido("", pza.pk, "3500") == {"nombre": "PZA", "precio": "23.52"}
+    assert convertido("", pza.pk, "3500") == {
+        "nombre": "PZA",
+        "precio": "23.52",
+        "el_precio_era": "$3,500.00",
+        "se_convirtio": "Convertimos $3,500.00 por ton a $23.52 por PZA.",
+    }
     # $100 la PZA son 14,880.95238… la ton, HALF_UP a los 4 decimales del campo.
-    assert convertido(pza.pk, "", "100") == {"nombre": "ton", "precio": "14880.9524"}
+    assert convertido(pza.pk, "", "100") == {
+        "nombre": "ton",
+        "precio": "14880.9524",
+        "el_precio_era": "$100.00",
+        "se_convirtio": "Convertimos $100.00 por PZA a $14,880.9524 por ton.",
+    }
     # De la cubeta a la PZA: 2 / 0.003 × 0.00672.
     assert convertido(cubeta.pk, pza.pk, "2")["precio"] == "4.48"
     # Con la cantidad (compras previas), cada una a los decimales de su campo: 1.5 / 0.00672 a
     # diez y 100 × 0.00672 = 0.672 a dos.
-    assert convertido(
+    los_dos = convertido(
         "", pza.pk, "100", cantidad="1.5", decimales="10", decimales_del_precio="2"
-    ) == {"nombre": "PZA", "cantidad": "223.2142857143", "precio": "0.67"}
+    )
+    assert (los_dos["cantidad"], los_dos["precio"]) == ("223.2142857143", "0.67")
+
+
+def test_convertir_no_dice_que_convirtio_un_precio_que_quedo_igual(client, o):
+    """Una unidad que vale lo mismo que la de Opus no cambia el precio: no hay nada que avisar."""
+    tonelada = unidades.definir(o.compras, o.cemento, "tonelada", D("1"))
+    client.force_login(o.compras)
+
+    respuesta = client.get(
+        _url("convertir_unidad", o.cemento),
+        {"de": "", "a": tonelada.pk, "decimales_del_precio": "4", "precio": "3500"},
+    )
+
+    assert respuesta.json() == {"nombre": "tonelada", "precio": "3500"}
 
 
 def _con_el_molde(client, insumo, molde, **datos) -> dict:

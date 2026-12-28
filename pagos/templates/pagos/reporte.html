@@ -21,7 +21,11 @@
 
   <div class="titulo">
     <h1>Reporte de pagos</h1>
-    <p class="tenue texto-corrido" data-que-lleva>De una semana, de lunes a domingo e igual para todas las obras, o de una quincena, del 1 al 15 o del 16 al fin de mes, por empresa y obra: lo pagado en el periodo; lo programado para él, con el saldo que tenía al cierre; y el pasivo al cierre, el último día del periodo, dividido en vencido y por vencer contra ese día. Lo que vence ese mismo día va en por vencer, y lo por facturar también. Lo retenido a contratistas por devolver va aparte. Un periodo pasado se recalcula con lo que la app sabe hoy: cada documento entra por su fecha, y cuentan los pagos con fecha hasta el cierre, así que un pago registrado hoy con fecha atrasada lo cambia. Los importes van con IVA; lo retenido, como se retuvo.</p>
+    <p class="tenue" data-que-lleva>Lo pagado, lo programado y lo que se debe al cierre del periodo, con IVA.</p>
+    <details class="desglose" data-como-se-calcula>
+      <summary>Cómo se calcula</summary>
+      <p class="tenue texto-corrido">De una semana, de lunes a domingo e igual para todas las obras, o de una quincena, del 1 al 15 o del 16 al fin de mes, por empresa y obra: lo pagado en el periodo; lo programado para él, con el saldo que tenía al cierre; y el pasivo al cierre, el último día del periodo, dividido en vencido y por vencer contra ese día. Lo que vence ese mismo día va en por vencer, y lo por facturar también. Lo retenido a contratistas por devolver va aparte. Un periodo pasado se recalcula con lo que la app sabe hoy: cada documento entra por su fecha, y cuentan los pagos con fecha hasta el cierre, así que un pago registrado hoy con fecha atrasada lo cambia. Los importes van con IVA; lo retenido, como se retuvo.</p>
+    </details>
   </div>
 
   {% include "pagos/_filtros.html" %}
@@ -31,7 +35,7 @@
       <h2 id="por-grupo" data-periodo>{{ reporte.titulo }}</h2>
     </div>
     {% if reporte.grupos %}
-      <div class="tabla tabla--lista">
+      <div class="tabla tabla--apilada tabla--pie-apilado">
         <table>
           <thead>
             <tr>
@@ -47,24 +51,24 @@
           <tbody>
             {% for grupo in reporte.grupos %}
               <tr data-grupo>
-                <td>{{ grupo.obra.nombre }}</td>
-                <td>{% if grupo.empresa %}{{ grupo.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
-                <td class="numero" data-pagado>{{ grupo.pagado|pesos }}</td>
-                <td class="numero" data-programado>{{ grupo.programado|pesos }}</td>
-                <td class="numero" data-vencido>{{ grupo.vencido|pesos }}</td>
-                <td class="numero" data-por-vencer>{{ grupo.por_vencer|pesos }}</td>
-                <td class="numero" data-retenido>{{ grupo.retenido|pesos }}</td>
+                <td data-etiqueta="Obra">{{ grupo.obra.nombre }}</td>
+                <td data-etiqueta="Empresa">{% if grupo.empresa %}{{ grupo.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
+                <td class="numero" data-pagado data-etiqueta="Pagado">{{ grupo.pagado|pesos }}</td>
+                <td class="numero" data-programado data-etiqueta="Programado">{{ grupo.programado|pesos }}</td>
+                <td class="numero" data-vencido data-etiqueta="Vencido {{ reporte.al_cierre }}">{{ grupo.vencido|pesos }}</td>
+                <td class="numero" data-por-vencer data-etiqueta="Por vencer {{ reporte.al_cierre }}">{{ grupo.por_vencer|pesos }}</td>
+                <td class="numero" data-retenido data-etiqueta="Retenido por devolver">{{ grupo.retenido|pesos }}</td>
               </tr>
             {% endfor %}
           </tbody>
           <tfoot>
             <tr data-total>
               <th scope="row" colspan="2">Total</th>
-              <td class="numero"><strong>{{ reporte.pagado|pesos }}</strong></td>
-              <td class="numero"><strong>{{ reporte.programado|pesos }}</strong></td>
-              <td class="numero"><strong>{{ reporte.vencido|pesos }}</strong></td>
-              <td class="numero"><strong>{{ reporte.por_vencer|pesos }}</strong></td>
-              <td class="numero"><strong>{{ reporte.retenido|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Pagado"><strong>{{ reporte.pagado|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Programado"><strong>{{ reporte.programado|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Vencido {{ reporte.al_cierre }}"><strong>{{ reporte.vencido|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Por vencer {{ reporte.al_cierre }}"><strong>{{ reporte.por_vencer|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Retenido por devolver"><strong>{{ reporte.retenido|pesos }}</strong></td>
             </tr>
           </tfoot>
         </table>
@@ -79,7 +83,7 @@
       <h2 id="programado">Lo programado{% if reporte.de_lo_programado %} <span class="seccion__cuenta">{{ reporte.de_lo_programado|length }}</span>{% endif %}</h2>
     </div>
     {% if reporte.de_lo_programado %}
-      <div class="tabla tabla--lista">
+      <div class="tabla tabla--apilada">
         <table>
           <thead>
             <tr>
@@ -95,13 +99,13 @@
           <tbody>
             {% for renglon in reporte.de_lo_programado %}
               <tr data-renglon-programado>
-                <td>{{ renglon.obra.nombre }}</td>
-                <td>{% if renglon.empresa %}{{ renglon.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
-                <td class="celda--titulo">{{ renglon.nombre }}</td>
-                <td class="celda--folio">{{ renglon.folio_del_pedido_o_contrato }}</td>
-                <td>{{ renglon.proveedor_o_contratista }}</td>
-                <td class="pagos__fecha">{{ renglon.programada|date:"j M Y" }}</td>
-                <td class="numero celda--monto"><strong>{{ renglon.saldo|pesos }}</strong></td>
+                <td data-etiqueta="Obra">{{ renglon.obra.nombre }}</td>
+                <td data-etiqueta="Empresa">{% if renglon.empresa %}{{ renglon.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
+                <td class="pagos__documento">{{ renglon.nombre }}</td>
+                <td class="celda--folio" data-etiqueta="{% if renglon.pedido %}Pedido{% else %}Contrato{% endif %}">{{ renglon.folio_del_pedido_o_contrato }}</td>
+                <td data-etiqueta="{% if renglon.pedido %}Proveedor{% else %}Contratista{% endif %}">{{ renglon.proveedor_o_contratista }}</td>
+                <td class="pagos__fecha" data-etiqueta="Programada">{{ renglon.programada|date:"j M Y" }}</td>
+                <td class="numero" data-etiqueta="Saldo al cierre"><strong>{{ renglon.saldo|pesos }}</strong></td>
               </tr>
             {% endfor %}
           </tbody>

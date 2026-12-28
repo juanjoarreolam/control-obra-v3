@@ -2,24 +2,24 @@
 {% load primer_dia ultimo_dia from de_la_pantalla %}
 <form method="get" id="filtros-de-pagos" class="en-linea filtros" data-filtros data-recargar-al-elegir>
   {% if tipos_de_periodo %}
-  <label for="periodo">Periodo</label>
+  <div class="filtros__campo"><label for="periodo">Periodo</label>
   <select name="periodo" id="periodo" data-filtro-de-periodo>
     {% for tipo in tipos_de_periodo %}<option value="{{ tipo }}" data-opcion="{{ tipo }}"{% if tipo == tipo_elegido %} selected{% endif %}>{{ tipo.etiqueta }}</option>{% endfor %}
-  </select>
-  <label for="dia">Del día</label>
-  <input type="date" name="dia" id="dia" value="{{ dia_elegido|date:'Y-m-d' }}" min="{% primer_dia %}" max="{% ultimo_dia %}" required data-filtro-del-dia>
+  </select></div>
+  <div class="filtros__campo"><label for="dia">Del día</label>
+  <input type="date" name="dia" id="dia" value="{{ dia_elegido|date:'Y-m-d' }}" min="{% primer_dia %}" max="{% ultimo_dia %}" required data-filtro-del-dia></div>
   {% endif %}
   {% if not solo_la_obra %}
-  <label for="empresa">Empresa</label>
+  <div class="filtros__campo"><label for="empresa">Empresa</label>
   <select name="empresa" id="empresa" data-filtro-de-empresa>
     <option value="" data-opcion>Todas</option>
     {% for empresa in empresas %}<option value="{{ empresa.pk }}" data-opcion="{{ empresa.pk }}"{% if empresa == empresa_elegida %} selected{% endif %}>{{ empresa.nombre }}</option>{% endfor %}
-  </select>
+  </select></div>
   {% endif %}
-  <label for="obra">Obra</label>
+  <div class="filtros__campo"><label for="obra">Obra</label>
   <select name="obra" id="obra" data-filtro-de-obra>
     <option value="" data-opcion>Todas</option>
     {% for obra in obras %}<option value="{{ obra.pk }}" data-opcion="{{ obra.pk }}"{% if obra == obra_elegida %} selected{% endif %}>{{ obra.nombre }}</option>{% endfor %}
-  </select>
+  </select></div>
   <button type="submit" class="boton boton--secundario">Ver</button>
 </form>

@@ -346,7 +346,8 @@ def test_el_plan_dice_los_precios_el_iva_la_retencion_y_los_anticipos_que_cambia
     plan = contratos.plan_del_cambio(cambio)
     del_otro = contratos.plan_del_cambio(otro)
 
-    assert [(r.posicion_id, precio) for r, precio in plan.precios] == [(de_muros.clave, D("2500"))]
+    (precio,) = plan.precios
+    assert (precio.renglon.posicion_id, precio.precio) == (de_muros.clave, D("2500"))
     assert (plan.iva, _retenciones_del(plan)) == (D("8"), [("Retención", D("5.00"), D("10.00"))])
     assert (plan.anticipos, plan.sin_anticipos) == ([(D("12000"), del_20)], [del_5])
     assert (plan.entran, plan.salen, plan.rechazo) == ([], [], "")

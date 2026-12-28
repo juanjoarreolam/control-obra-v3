@@ -4,6 +4,7 @@ from django import forms
 
 from almacen import unidades
 from almacen.models import UnidadDeCompra
+from almacen.salidas import QUIEN_RECIBE
 from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, llego_menos
 from almacen.unidades import arranca_en
 from cuentas import doble_envio
@@ -262,12 +263,17 @@ def _campo_de_lo_que_sale(**opciones) -> forms.DecimalField:
     )
 
 
+# La opción de `recibe` para quien no está en la lista: su nombre va en `otro`.
+OTRA_PERSONA = "otra"
+
+
 class _EnvioDeSalida(doble_envio.ConToken):
     """Lo de un envío del almacén al frente, sin la cantidad: en qué unidad (la de Opus o una de
     compra) y quién lo recibe, un usuario de la obra o un contratista (`recibe` = «u<pk>» o
-    «c<pk>») o, si no, el nombre en `otro`. Lleva el token del registro común
-    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
-    registra otra salida (`salidas.registrar`, `salidas.registrar_envio`)."""
+    «c<pk>») o, si no, el nombre en `otro`. Sin nadie elegido ni escrito, el error va en el campo
+    que falta: `otro` si se eligió «Otra persona», y si no, `recibe`. Lleva el token del registro
+    común (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío
+    no registra otra salida (`salidas.registrar`, `salidas.registrar_envio`)."""
 
     unidad = forms.ChoiceField(required=False)
     recibe = forms.ChoiceField(required=False, label="Recibe")
@@ -288,7 +294,10 @@ class _EnvioDeSalida(doble_envio.ConToken):
         self.fields["unidad"].choices = opciones_de_unidad(insumo, unidades)
         self.fields["unidad"].initial = str(por_omision.pk) if por_omision else ""
         self._quienes = {f"u{u.pk}": u for u in usuarios} | {f"c{c.pk}": c for c in contratistas}
-        opciones = [("", "Otra persona (escribe abajo)")]
+        opciones = [
+            ("", "Elige quién recibe"),
+            (OTRA_PERSONA, "Otra persona (escribe abajo)"),
+        ]
         if usuarios:
             opciones.append(("Usuarios de la obra", [(f"u{u.pk}", _nombre(u)) for u in usuarios]))
         if contratistas:
@@ -299,9 +308,27 @@ class _EnvioDeSalida(doble_envio.ConToken):
         valor = self.cleaned_data.get("unidad")
         return self._unidades.get(valor) if valor else None
 
+    def clean(self):
+        datos = super().clean()
+        # Un formulario que caducó se abre de nuevo: no se le pide nada más.
+        if {"token", "recibe", "otro"} <= datos.keys() and not self.quien_recibe():
+            falta = "otro" if datos["recibe"] == OTRA_PERSONA else "recibe"
+            self.add_error(falta, QUIEN_RECIBE)
+        return datos
+
     def quien_recibe(self):
         """El usuario, el contratista o el nombre escrito (tras `is_valid`)."""
         return self._quienes.get(self.cleaned_data.get("recibe")) or self.cleaned_data["otro"]
+
+    def ir_al_primer_error(self) -> None:
+        """Al volver a pintar un envío rechazado: la pantalla abre en el primer campo con error, la
+        cantidad antes que lo demás, como van en ella (`autofocus`, también sin JavaScript). Con un
+        error de todo el formulario, arriba, que es donde se lee."""
+        if self.non_field_errors():
+            return
+        con_error = sorted(self.errors, key=lambda nombre: not nombre.startswith("cantidad"))
+        if con_error:
+            self.fields[con_error[0]].widget.attrs["autofocus"] = True
 
 
 class FormularioDeSalida(_EnvioDeSalida):

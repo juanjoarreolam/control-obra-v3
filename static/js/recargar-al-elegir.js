@@ -57,6 +57,17 @@
 // regla con solo marcar su formulario, y su captura con un error, con solo marcarla con
 // data-trae-lo-mandado (DESIGN.md, «Selectores que recargan»).
 //
+// Al recargar, el foco regresa al selector que envió, sin mover la página: con el teclado, cada
+// flecha avanza una opción.
+//
+// Una liga con data-conserva-lo-capturado, dentro de un formulario, lleva a otra pantalla que
+// regresa a esta («Dar de alta otro proveedor», compras/_encabezado_de_cotizacion.html). Al pulsarla
+// se anota todo lo capturado en ese formulario, cambiado o no, con las mismas excepciones de
+// arriba, y al regresar se pone como si lo hubiera pintado el servidor, antes de que los scripts de
+// la pantalla lo lean: sin avisar con `input` ni `change`, que convertirían otra vez un precio al
+// reponer su unidad. Lo que la dirección de regreso cambia (el proveedor nuevo) gana. Sirve para un
+// solo regreso: pasar por otra pantalla, recargar o «Atrás» lo olvidan.
+//
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
   "use strict";
@@ -113,8 +124,9 @@
     return suBoton(formulario);
   }
 
-  // Envía el formulario como si se pulsara `boton`; sin él, como con Enter.
-  function someter(formulario, boton) {
+  // Envía el formulario de `selector` como si se pulsara `boton`; sin él, como con Enter.
+  function someter(formulario, boton, selector) {
+    anotarElFoco(selector);
     if (boton) {
       formulario.requestSubmit(boton);
     } else {
@@ -122,8 +134,8 @@
     }
   }
 
-  // Al cambiar cada selector del formulario, `alElegir` recibe el botón con que se envía. Ese
-  // botón se oculta si todo lo que el formulario muestra son selectores.
+  // Al cambiar cada selector del formulario, `alElegir` recibe el botón con que se envía y el
+  // selector. Ese botón se oculta si todo lo que el formulario muestra son selectores.
   function cablear(formulario, alElegir) {
     var ocultar = soloSelectores(formulario);
     controles(formulario).forEach(function (campo) {
@@ -135,15 +147,15 @@
         boton.hidden = true;
       }
       campo.addEventListener("change", function () {
-        alElegir(boton);
+        alElegir(boton, campo);
       });
     });
   }
 
   formularios.forEach(function (formulario) {
-    cablear(formulario, function (boton) {
+    cablear(formulario, function (boton, selector) {
       anotar(formulario);
-      someter(formulario, boton);
+      someter(formulario, boton, selector);
     });
   });
 
@@ -373,6 +385,134 @@
     });
   });
 
+  // ───────────── Lo capturado, al salir por una liga que regresa ─────────────
+
+  var LLAVE_DE_LA_SALIDA = "recargar-al-elegir:salida";
+
+  // Lo anotado al salir: {ruta, consulta, por, paso, campos}. `por` es la ruta de la pantalla a la
+  // que lleva la liga, y `paso`, que ya se cargó: sin pasar por ella no hay regreso.
+  function leerLaSalida() {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(LLAVE_DE_LA_SALIDA));
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function guardarLaSalida(salida) {
+    try {
+      if (salida) {
+        window.sessionStorage.setItem(LLAVE_DE_LA_SALIDA, JSON.stringify(salida));
+      } else {
+        window.sessionStorage.removeItem(LLAVE_DE_LA_SALIDA);
+      }
+    } catch (error) {
+      // Sin almacenamiento: el regreso llega como sin JavaScript.
+    }
+  }
+
+  document.addEventListener("click", function (evento) {
+    var liga = evento.target.closest && evento.target.closest("a[data-conserva-lo-capturado]");
+    var formulario = liga && liga.closest("form");
+    if (!formulario || evento.ctrlKey || evento.metaKey || evento.shiftKey) {
+      return; // con esas teclas abre en otra pestaña, y esta se queda
+    }
+    var campos = {};
+    recordables().forEach(function (hallado) {
+      if (hallado.campo.form === formulario) {
+        campos[hallado.llave] = valor(hallado.campo, false);
+      }
+    });
+    guardarLaSalida({
+      ruta: location.pathname,
+      consulta: location.search,
+      por: liga.pathname,
+      paso: false,
+      campos: campos,
+    });
+  });
+
+  function reponerLaSalida(salida) {
+    var antes = new URLSearchParams(salida.consulta);
+    var ahora = new URLSearchParams(location.search);
+    recordables().forEach(function (hallado) {
+      var campo = hallado.campo;
+      if (
+        !Object.prototype.hasOwnProperty.call(salida.campos, hallado.llave) ||
+        (ahora.has(campo.name) && ahora.get(campo.name) !== antes.get(campo.name))
+      ) {
+        return;
+      }
+      poner(campo, salida.campos[hallado.llave]);
+      // Lo que la persona cambió queda a la vista, aunque su captura llegue plegada.
+      var plegable = cambiado(campo) && campo.closest("details");
+      if (plegable) {
+        plegable.open = true;
+      }
+    });
+  }
+
+  (function alLlegar() {
+    var salida = leerLaSalida();
+    if (!salida) {
+      return;
+    }
+    if (location.pathname === salida.por) {
+      salida.paso = true;
+      guardarLaSalida(salida);
+      return;
+    }
+    guardarLaSalida(null);
+    if (salida.paso && salida.ruta === location.pathname && porUnEnvio) {
+      reponerLaSalida(salida);
+    }
+  })();
+
+  // La página que vuelve de la caché de atrás y adelante ya trae lo suyo.
+  window.addEventListener("pageshow", function (evento) {
+    if (evento.persisted) {
+      guardarLaSalida(null);
+    }
+  });
+
+  // ───────────── El foco, de regreso en el selector que envió ─────────────
+
+  var LLAVE_DEL_FOCO = "recargar-al-elegir:foco";
+
+  function anotarElFoco(selector) {
+    try {
+      window.sessionStorage.setItem(
+        LLAVE_DEL_FOCO,
+        JSON.stringify({ id: selector.id, nombre: selector.name })
+      );
+    } catch (error) {
+      // Sin almacenamiento, el foco se queda al inicio de la página.
+    }
+  }
+
+  // Lo anotado sirve para una sola carga, la que sigue al envío: recargar o «Atrás» lo olvidan.
+  (function devolverElFoco() {
+    var enviado = null;
+    try {
+      enviado = JSON.parse(window.sessionStorage.getItem(LLAVE_DEL_FOCO));
+      window.sessionStorage.removeItem(LLAVE_DEL_FOCO);
+    } catch (error) {
+      return;
+    }
+    if (!enviado || !porUnEnvio) {
+      return;
+    }
+    var selector = Array.prototype.filter.call(
+      document.querySelectorAll("select"),
+      function (campo) {
+        return campo.id === enviado.id && campo.name === enviado.nombre;
+      }
+    )[0];
+    if (selector) {
+      selector.focus({ preventScroll: true });
+    }
+  })();
+
   // ───────────── Los selectores que preguntan antes (ticket #661) ─────────────
   //
   // Formularios con data-preguntar-al-elegir="<id de una emergente>" (presupuesto/partidas.html,
@@ -387,7 +527,7 @@
     var emergente = document.getElementById(formulario.getAttribute("data-preguntar-al-elegir"));
     var confirmar = emergente && emergente.querySelector("[data-confirmar]");
     var puedePreguntar = Boolean(confirmar && typeof emergente.showPopover === "function");
-    var porEnviar = null; // El botón con que se envía si la emergente lo confirma.
+    var porEnviar = null; // Lo que se envía si la emergente lo confirma: {boton, selector}.
 
     // Lo cambiado y sin guardar en los demás formularios; su propio selector no cuenta.
     function sinGuardar() {
@@ -396,12 +536,12 @@
       });
     }
 
-    cablear(formulario, function (boton) {
+    cablear(formulario, function (boton, selector) {
       if (puedePreguntar && sinGuardar()) {
-        porEnviar = boton;
+        porEnviar = { boton: boton, selector: selector };
         emergente.showPopover();
       } else {
-        someter(formulario, boton);
+        someter(formulario, boton, selector);
       }
     });
 
@@ -420,7 +560,7 @@
     confirmar.addEventListener("click", function () {
       // La emergente se queda abierta mientras llega la página nueva: si la carga se detiene, sigue
       // ahí y cerrarla regresa el selector, como antes de confirmar.
-      someter(formulario, porEnviar);
+      someter(formulario, porEnviar.boton, porEnviar.selector);
     });
     // Cerrarla de cualquier modo regresa el selector: también tras un envío que no llegó (la carga
     // se detuvo, o la página volvió de la caché de atrás y adelante).

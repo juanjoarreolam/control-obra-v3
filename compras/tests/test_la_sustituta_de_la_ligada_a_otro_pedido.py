@@ -155,6 +155,17 @@ def test_la_que_el_sat_ya_cancelo_en_su_pedido_sin_pagos_no_avisa(client, c):
     assert _avisos(client, c, c.tomas, "PE-11", "F-502") == []
 
 
+def test_la_vigente_y_pagada_que_ya_sustituye_otra_ligada_no_avisa(client, c):
+    """F-505 sustituye a F-501 por lo mismo y se ligó sola al PE-15: F-501 ya no contaba, y lo
+    pagado de ella ya cubre a F-505."""
+    _pagar(c, (c["F-501"], "3000.00"))
+    assert _avisos(client, c, c.tomas, "PE-11", "F-502") == [DEL_PE_15]  # control
+    c.otra_factura("505", "3000.00", dia=6, sustituye=c["F-501"])
+    assert (_ligada_a(c, "F-501"), _ligada_a(c, "F-505")) == ("PE-15", "PE-15")
+
+    assert _avisos(client, c, c.tomas, "PE-11", "F-502") == []
+
+
 def test_con_dos_de_dos_pedidos_dice_las_dos_en_las_mismas_consultas_que_con_una(client, c):
     c.otra_factura("202", "3100.00", dia=9, sustituye=c["F-201"])  # F-201, del PE-11
     pe12, una, dos = c["PE-12"], [c["F-502"].pk], [c["F-502"].pk, c["F-202"].pk]
@@ -243,6 +254,18 @@ def test_con_dos_ya_desligadas_las_mismas_consultas_que_con_una(client, c):
 
     assert con_una == con_dos
     assert len(_avisos(client, c, c.tomas, "PE-12", "F-502", "F-202")) == 2  # control
+
+
+def test_de_la_desligada_y_vuelta_a_ligar_a_otro_pedido_nombra_el_de_hoy(client, c):
+    """F-201 pasó del PE-11 al PE-10 antes de que la sustituyera F-202."""
+    _desligar(c, "F-201", "PE-11")
+    facturas.ligar(c.tomas, c["F-201"], c["PE-10"])
+    c.otra_factura("202", "3100.00", dia=9, sustituye=c["F-201"])
+    assert (_ligada_a(c, "F-201"), _ligada_a(c, "F-202")) == ("PE-10", None)
+
+    assert _avisos(client, c, c.tomas, "PE-12", "F-202") == [
+        "F-201, del PE-10, deja de contar: la sustituye F-202"
+    ]
 
 
 # La sustituida que sigue ligada a su pedido y el SAT canceló o no encuentra: tampoco contaba, y sus

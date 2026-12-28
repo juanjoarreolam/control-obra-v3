@@ -114,8 +114,9 @@ def test_el_filtro_de_empresa_ofrece_las_que_tienen_algo_y_no_valle(client, c):
 def test_con_la_obra_arboleda_y_la_empresa_cima_sale_solo_g1(client, c):
     html = _abrir(client, c.contabilidad, empresa=c.cima, obra=c.arboleda).text
 
+    # Con la empresa elegida, el renglón no la repite.
     assert _renglones(html) == [
-        "Factura G1 del 15 Oct 2026 CI-2 Materiales del Bosque Grupo CIMA Arboleda "
+        "Factura G1 del 15 Oct 2026 CI-2 Materiales del Bosque Arboleda "
         "15 Oct 2026 15 Oct 2026 Vencido $1,740.00 Mover fechas"
     ]
     assert "selected" in elemento(

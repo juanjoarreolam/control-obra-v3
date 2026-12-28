@@ -112,6 +112,7 @@ debe y lo pagado como anticipo queda a favor (`pagos`). Cancelarlo, además, dej
 facturas ligadas a él, aunque tenga un anticipo pagado: la factura nunca impide cancelar.
 """
 
+import datetime
 import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -215,6 +216,25 @@ class Renglon:
         if self.unidad_de_compra is not None:
             return self.unidad_de_compra.nombre
         return self.origen_del_pedido.unidad_de_opus
+
+    @property
+    def dias_de_credito(self) -> int:
+        """Los de su cotización; cero (de contado) sin cotización, con una de contado o con una que
+        no dice los días."""
+        if self.cotizacion is None or self.cotizacion.forma_de_pago != FormaDePago.CREDITO:
+            return 0
+        return self.cotizacion.dias_de_credito or 0
+
+    @property
+    def vigencia_con_que_se_pidio(self) -> datetime.date | None:
+        """La de su cotización, que guardará el renglón al crearse el pedido
+        (`RenglonDePedido.vigencia_con_que_se_pidio`)."""
+        return self.cotizacion.vigencia if self.cotizacion is not None else None
+
+    @property
+    def cotizacion_vencida(self) -> bool:
+        """¿Pasó la vigencia de su cotización? Se pide igual: la pantalla avisa."""
+        return self.cotizacion is not None and self.cotizacion.vencida
 
     @property
     def factor_a_opus(self) -> Decimal | None:
@@ -403,17 +423,8 @@ def _recordar_los_skus(proveedor: Proveedor, renglones: list[Renglon]) -> None:
 
 
 def _dias_de_credito(renglones: list[Renglon]) -> int:
-    """Los menores días de crédito de las cotizaciones de `renglones`: el de contado, el que no
-    tiene cotización y el de una que no dice los días cuentan como cero."""
-    return min(
-        (
-            (r.cotizacion.dias_de_credito or 0)
-            if r.cotizacion is not None and r.cotizacion.forma_de_pago == FormaDePago.CREDITO
-            else 0
-            for r in renglones
-        ),
-        default=0,
-    )
+    """Los menores días de crédito de `renglones` (`Renglon.dias_de_credito`)."""
+    return min((r.dias_de_credito for r in renglones), default=0)
 
 
 # La clase del formulario del pedido nuevo en el registro común de formularios ya enviados. La

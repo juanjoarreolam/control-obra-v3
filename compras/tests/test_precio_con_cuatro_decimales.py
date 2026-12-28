@@ -2,12 +2,14 @@
 si los tiene, hasta cuatro. Así dos ofertas que difieren en milésimas no se leen iguales y el
 precio por la cantidad da el importe que lleva al lado."""
 
+import datetime
 from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
-from compras import cotizaciones, pedidos, proveedores, requisiciones
+from almacen import unidades
+from compras import cotizaciones, pedidos, previas, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda, constructora_robledo
 from compras.tests.utiles import texto_del_pdf as del_pdf
@@ -54,6 +56,63 @@ def test_el_comparativo_distingue_dos_ofertas_que_difieren_en_milesimas(client, 
     ]
     # Control: el que no tiene milésimas lleva sus dos decimales.
     assert _precios_del_comparativo(client, g.insumo("MAT-ARE")) == ["$380.00 / m3", "$380.50 / m3"]
+
+
+def test_la_lista_de_cotizaciones_dice_el_mismo_precio_que_el_comparativo(client, g):
+    _cotiza(g, "Cemex", "0.1210", "380")
+    _cotiza(g, "Holcim", "0.1249", "380.5")
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:cotizaciones", args=[g.obra.pk])).text
+
+    ofertas = [texto(oferta) for oferta in elementos(pantalla, "[data-oferta]")]
+    assert sorted(ofertas) == [
+        "Cemex · $0.121 / bulto",
+        "Cemex · $380.00 / m3",
+        "Holcim · $0.1249 / bulto",
+        "Holcim · $380.50 / m3",
+    ]
+
+
+def test_la_compra_previa_dice_su_precio_como_se_capturo(client, g):
+    for clave, unidad, precio in (("MAT-CEM", "bulto", "0.1249"), ("MAT-ARE", "m3", "380")):
+        previas.guardar(
+            g.compras,
+            g.obra,
+            {
+                "clave": clave,
+                "cantidad": 100,
+                "unidad": unidad,
+                "precio": D(precio),
+                "fecha": datetime.date(2026, 8, 1),
+            },
+        )
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:previas", args=[g.obra.pk])).text
+
+    compras = [texto(compra) for compra in elementos(pantalla, "[data-compra]")]
+    assert [c for c in compras if "$0.1249 / bulto" in c and "$12.49" in c]
+    # Control: el que no tiene milésimas lleva sus dos decimales.
+    assert [c for c in compras if "$380.00 / m3" in c]
+
+
+def test_el_comparativo_lleva_a_la_unidad_de_opus_el_precio_en_otra_unidad_con_sus_milesimas(
+    client, g
+):
+    cemento = g.insumo("MAT-CEM")
+    kilo = unidades.definir(g.compras, cemento, "kilo", D("0.02"))
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(cemento, D("0.0025"), kilo)])
+    _cotiza(g, "Holcim", "0.1249", "380")
+    client.force_login(g.compras)
+
+    # 0.0025 entre 0.02 bulto; a centavos, las dos ofertas dirían $0.13 y $0.12. La de Holcim, en
+    # la unidad de Opus, no lleva ese renglón.
+    holcim, en_kilos = sorted(_precios_del_comparativo(client, cemento), key=len)
+    assert holcim == "$0.1249 / bulto"
+    assert en_kilos.startswith("$0.0025 / kilo ")
+    assert en_kilos.endswith(" = $0.125 / bulto")
 
 
 def test_la_cotizacion_el_pedido_nuevo_el_pedido_y_su_pdf_dicen_el_mismo_precio(client, g):

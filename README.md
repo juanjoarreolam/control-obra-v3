@@ -310,7 +310,8 @@ revisa a qué presupuesto va y qué cambia, y publica: la versión queda vigente
   `presupuesto` sabe, sin importarla, que el nivel ya no se puede cambiar.
 - Partidas de control ([ADR 0001](docs/adr/0001-avance-por-partida-de-control.md)): control de
   obra las elige en **Partidas de control** del presupuesto, una vez sobre la rama modelo; la app
-  las replica en los demás lotes por su posición (`presupuesto.partidas`). Compras las lee con
+  las replica en los demás lotes por su posición (`presupuesto.partidas`). Ver presupuesto las
+  cuenta y dice cuántos conceptos están sin partida, como «Por revisar». Compras las lee con
   `vigente.partidas(presupuesto)` (cada una con su `lote`) y
   `vigente.explosion_por_partida(partidas)` (la explosión de cada una, sin lo de las partidas
   que una versión dejó dentro de ella, de uno o varios presupuestos). Lo demás que compras y el
@@ -473,7 +474,10 @@ compra (los artículos de la bolsa, en su unidad). Cada renglón guarda unidad y
 unidad más usada en lo por pedir (contadas juntas las del mismo nombre; de un nombre con varios
 factores, con el de hoy de su unidad de compra), contra el **costo de Opus convertido** a esa
 unidad (solo referencia; los artículos de la bolsa no tienen). Compras elige el proveedor; con una sola
-cotización ya queda elegido. Precios y costo de Opus solo llegan a la plantilla de quien puede
+cotización ya queda elegido. «Listo para pedir a …», en la lista de Cotizaciones y en el
+comparativo, lleva a quien edita pedidos al pedido nuevo de ese proveedor; si la cotización elegida
+ya venció, la lista lo dice en su lugar («Elegido: … · venció el …»), y el pedido nuevo, en el
+insumo: se pide igual. Precios y costo de Opus solo llegan a la plantilla de quien puede
 `VER_COSTOS`. Quien ve costos ve las ofertas de la más barata a la más cara; a quien no, la pantalla
 (`compras.views_cotizaciones._vista`) se las ordena por nombre del proveedor, sin distinguir
 mayúsculas ni acentos, porque el orden también diría cuál cotizó más barato (ADR 0002).
@@ -522,7 +526,9 @@ pedido** (spec #78), que pide un motivo por insumo y se divide entre esos renglo
 lo por pedir de cada uno, con el residuo de decimales al último; los campos de cada partida siguen
 topados en lo suyo. El excedente no cambia lo requisitado ni el saldo por requisitar, no vuelve a
 quedar por pedir y sale en el detalle del pedido con su motivo, no en el PDF. El precio sin IVA, la
-unidad y el factor se copian de la cotización. En la base sigue un renglón de pedido por renglón de
+unidad y el factor se copian de la cotización. El pedido nuevo dice con qué crédito quedaría y, si
+queda de contado por un insumo aunque otra de sus cotizaciones dé crédito, por cuál; el creado,
+«Crédito a 15 días» o «De contado». En la base sigue un renglón de pedido por renglón de
 requisición; la pantalla del pedido y su PDF lo leen por insumo (el PDF, un renglón por insumo con
 los folios de sus requisiciones). Como la requisición, el pedido nuevo y el creado llevan en cada
 insumo los folios de sus requisiciones y dos tablas: la de lotes y la de partidas, agrupada por
@@ -807,8 +813,12 @@ pestaña pedida (la liga del menú y el selector de empresas llevan ahí), es de
 comprobantes (`bandeja.pedidos_por_facturar`): los emitidos o cerrados de la empresa, de las obras
 donde quien mira liga (de todas, el administrador), con más de $1 por facturar y alguna factura
 candidata, por el número del folio; cada uno con su obra y su falta por facturar (solo a quien ve
-costos en su obra). Cada renglón elige el pedido, que sale a la derecha: ahí se liga (ver «Ligar
-facturas a un pedido»). Los regresos a «Por ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
+costos en su obra). Una línea arriba de la lista dice que solo trae esos y que los demás están en el
+cuadre de los pedidos de cada obra. Cada renglón elige el pedido, que sale a la derecha: ahí se liga
+(ver «Ligar facturas a un pedido»). Uno elegido que no está en la lista sale arriba de ella con su
+nota: «Ya quedó facturado» si, para quien ve su falta, lo facturado queda igual a lo pedido (a lo
+más $1 de diferencia), o «Abierto desde el pedido · no está por facturar». Los regresos a «Por
+ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
 donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
 no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
 enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
@@ -935,7 +945,8 @@ cuadra contra lo pedido. Quien abre el pedido sin ver costos ve sus facturas sin
 informa: no bloquea recibir ni pagar, ni avisa.
 
 **Cuadre de los pedidos** (**Compras → Cuadre de los pedidos**, `compras:cuadre`). Lista cada
-pedido emitido de la obra (también los cancelados con pagos) con su importe con IVA y lo pagado, las
+pedido emitido de la obra (también los cancelados con pagos) con su proveedor y, bajo él, su empresa,
+su importe con IVA y lo pagado, las
 columnas **Recibido**, **Facturado** y **Diferencias** de su cuadre y su saldo, y se filtra
 (`?cuadre=`) por los que tienen alguna diferencia, por tipo de diferencia o por los que están sin
 factura; el cuadre de todos sale en un número fijo de consultas (`cuadre.de_varios`). Todo en ella
@@ -953,7 +964,9 @@ del pedido, en la unidad del pedido (`compras.recepciones`): se acredita en orde
 con algo por recibir (`compras.reparto`) y lo de más, al último.
 
 - Se puede recibir **parcial**; recibir **más** de lo pedido, o anotar que llegó algo distinto, se
-  permite y avisa a quienes emiten pedidos. Cuando llega todo, el pedido queda **cerrado**.
+  permite y avisa a quienes emiten pedidos, con lo pedido y lo que va recibido del insumo. Lo que
+  pasa de lo que falta se confirma antes de registrar, en la misma pantalla de Recibir, que dice lo
+  escrito en la unidad del pedido y en la de Opus. Cuando llega todo, el pedido queda **cerrado**.
 - Mandar otra vez el mismo formulario de Recibir (doble toque, reintento del celular, «Atrás»),
   aunque lleve otra foto u otras cantidades, no registra otra recepción: lleva a la que quedó, con
   un mensaje informativo (el registro común de `cuentas.doble_envio`, ADR 0032). Para registrar
@@ -983,7 +996,11 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   ninguna, solo en la de Opus). «Ver en» la cambia, renglón por renglón, a la de Opus o a
   cualquiera de las que le aplican, y «Otra unidad…» da de alta una nueva en la ventana (quien
   edita el almacén, los pedidos o las requisiciones). Dar de alta no cambia en cuál arranca. El
-  costo promedio y el importe solo los ve quien ve costos.
+  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan.
+- **Buscar un insumo** es la misma búsqueda en Existencias, la salida, el ajuste, el conteo y «¿Otro
+  insumo de la obra?» de la requisición (`presupuesto.buscar_insumos.que_casan`): salen los que
+  llevan todas las palabras escritas, en cualquier orden, sin distinguir acentos ni mayúsculas, en
+  su descripción o en su clave («3/8 varilla» halla «Varilla corrugada de 3/8»).
 - `almacen.libro` es el libro de movimientos: el único que escribe y calcula existencias y
   **costo promedio** (`registrar_entrada`, `registrar_salida`, `existencia(es)`,
   `costo(s)_promedio`, `del_origen`). Cada entrada recalcula el promedio ponderado; las salidas
@@ -1047,9 +1064,14 @@ partida, con una sola unidad y un solo «quién recibe», todo o nada), con «le
 guía (lo recibido ahí menos lo que ya salió ahí y no regresó por devolución al almacén; no es un
 tope). Con «Agregar otra partida», o si no llegó
 con requisiciones, a qué **partida de control** y en qué lote, cuánto (en la unidad de Opus o en
-cualquier unidad de compra) y **quién recibe**: un usuario de la obra, un contratista o un nombre
-escrito (`almacen.salidas`).
+cualquier unidad de compra) y **quién recibe**: un usuario de la obra, un contratista o «Otra
+persona», con su nombre escrito; el selector abre en «Elige quién recibe» (`almacen.salidas`).
+Con una cantidad ya escrita, «Agregar otra partida» pregunta antes de irse: lo escrito aún no se
+registra.
 
+- Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
+  campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
+  También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.
 - Una salida **nunca rebasa la existencia**: se rechaza. La que va en una unidad de compra y la
   cubre salvo el residuo de convertir, que nunca pasa de 0.00005 de esa unidad ni de la de Opus
   (60 PZA de «1 PZA = 0.1666666667 M2», 10.000000002 M2, con 10 M2; 60.0001 PZA se rechazan), se
@@ -1059,7 +1081,8 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
+  **«fuera de explosión»**: el aviso dice cuánto lleva cargado la partida y cuánto trae en la
+  explosión, y que, si no era esa partida, se devuelva al almacén desde la salida. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
   (el mismo tope del resto), venga de donde venga: con 10 M2 en la explosión, 60 de esas PZA no
   la rebasan, ni 30, de una salida o directo al frente, y luego 5 M2; un insumo que no está en
   ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
@@ -1353,6 +1376,8 @@ el del contrato.
 usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+Arriba de la lista va cuánto hay en cada proximidad y el total; con una sola empresa, o filtrada, el
+renglón no la dice. De dónde sale cada cifra está en «Cómo se calcula», plegado bajo el título.
 Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
 y su saldo, y «Registrar pago» propone de ellos lo que se puede pagar ya. La nota va solo en los que
 detiene, cada uno con lo suyo: «$X espera autorización» en la factura que espera, y «Su pedido tiene
@@ -1371,10 +1396,12 @@ al cierre de un día muestran todo lo que se debía.
   semanas de lunes a domingo (`cuentas.periodos`): vencido, esta semana, la próxima o después.
 - **Mover fechas** (`pagos:fechas`, desde el renglón): quien tiene «Registrar pagos» en la obra
   del documento le pone otra fecha de vencimiento o programada, con quién y cuándo, y va al
-  historial de cambios; a lo por facturar, solo la programada. Las fechas son del documento:
-  desligar una factura las borra (`pagos.fechas`).
+  historial de cambios; a lo por facturar, solo la programada. La lista dice, bajo un vencimiento
+  puesto, cuál era el calculado. Las fechas son del documento: desligar una factura las borra
+  (`pagos.fechas`).
 - Donde registra pagos, el documento de cada renglón liga a la página para registrar su pago, con
-  el monto que esa página propone.
+  el monto que esa página propone. «Registrar pago» regresa a la lista con los filtros de empresa y
+  de obra con que se vino.
 - El **reporte de pagos** (`pagos:reporte`): de una semana o una quincena, por empresa y obra, lo
   pagado en el periodo, lo programado para él y el pasivo al cierre (vencido, por vencer y lo
   retenido por devolver), recalculado con lo que la app sabe hoy, y su Excel (`pagos.reporte`,
@@ -1484,7 +1511,7 @@ avisos.avisar(
 | `archivos/` | Fotos, planos y firmas en el bucket (R2) con subida directa firmada; cada quien pide su formato (`FOTOS`, `PLANOS`, `FIRMAS`; el del logo de la empresa, `LOGOS`, vive en `compras.empresas`). El servidor guarda además los PDF emitidos y los XML de las facturas. `archivos/zips.py` abre los ZIP que alguien sube, con hasta 1,000 entradas, contadas antes de abrirlo, y todas sin comprimir o con deflate, y `archivos/xlsx.py` lee una hoja de un libro de Excel que alguien sube sin armar el libro: solo las partes que hacen falta, cada una una vez. No es app de Django ni capa: no conoce a ninguna. |
 | `cfdi/` | El CFDI 4.0 de los proveedores: el lector (`cfdi/lector.py`) da, de los bytes de un XML, el comprobante con sus conceptos, sus relacionados y los documentos que paga, o el motivo del rechazo; la consulta de su estatus en el SAT (`cfdi/estatus.py`), con el cliente SOAP de verdad (`cfdi/soap.py`) y su doble para las pruebas (`cfdi/memoria.py`). No importa Django ni otro paquete del repo: lo usa también el script local de descarga (lo vigila `tests/test_arquitectura.py`). |
 | `templates/` | `base.html` (mobile-first), `inicio.html` y los parciales que comparten varias apps (`_banda_de_grupo.html`, `_filtro_de_lotes.html`, `_paginas.html`, `_sin_partidas.html`…). Las de cada app van en `<app>/templates/<app>/`. |
-| `static/` | CSS propio, HTMX 2.0.11 servido localmente (sin CDN), el JS de la foto de la remisión y `js/adjunto.js`, que sube tal cual al bucket los planos de conjunto y las imágenes de firma del contrato, el logo de la empresa y la firma de autorización de la obra. `js/uso-del-cfdi.js` pasa el uso del CFDI al habitual de la empresa elegida, en el pedido y en la solicitud de cotización. En el pedido nuevo, `js/pedido-por-insumo.js` muestra un insumo a la vez y sigue lo escrito en la lista y en la tabla de lotes, `js/total-del-insumo.js` reparte el total de cada insumo entre sus partidas en el orden del reparto (uno por encima del «Máx» se queda como se escribió y muestra el motivo del excedente) y `js/total-del-pedido.js` lleva los importes y el total con IVA (cada renglón de pedido redondeado al centavo en enteros, sin el error del flotante, como el pedido), con el ajuste de IVA de todo el pedido; la lista, la tabla de lotes y el total con IVA se recalculan una vez por turno (`js/una-vez-por-turno.js`), no una por cada partida que rellena el total. Los tres leen de `js/lo-que-se-pide.js` lo que se pediría de cada renglón, con la misma cuenta que hace el servidor al recibirlo: con un total por encima del «Máx», la lista, la tabla de lotes, los importes y el total con IVA cuentan el excedente del pedido antes de enviar, y la partida que se pone en cero a mano queda fuera del reparto del total. En el pedido nuevo y en el creado, `js/lote-del-insumo.js` elige el lote de la tabla de partidas de cada insumo sin recargar. `js/otra-unidad.js` abre la ventana «Otra unidad…», y al cambiar de unidad le piden al almacén la conversión de lo escrito (el navegador no hace cuentas) `js/capturas.js` (en las capturas, una cantidad por petición) y, con `js/convertir-cantidades.js` (todos los campos del insumo en una sola petición), `js/unidad-al-editar.js` (en «Editar cantidades» de la requisición), `js/agregar-por-insumo-unidad.js` (en las cantidades de «Agregar por insumo») y `js/salida-por-concepto.js` (en la salida del almacén por partida y lote, donde también la existencia y «Le toca» se leen en la unidad elegida); en todas, mientras convierte, junto al selector se lee «Convirtiendo las cantidades…» y el formulario no se envía. En la revisión antes de publicar, `js/version-base.js` hace que el encabezado «Versión base de «…»» diga el nombre que se escribe (vacío, el del proyecto en Opus). En la requisición, sin enviar o enviada, `js/por-insumo.js` filtra la lista de insumos; sin enviar, `js/editar-cantidades.js` lleva el resumen en vivo de la edición y cambia de lote sin perder lo escrito. En «Agregar por insumo», `js/agregar-por-insumo.js` filtra y cuenta los insumos, `js/agregar-por-insumo-lotes.js` marca los lotes por grupo (con «Fuera de los lotes», que cuenta como un lote) y `js/agregar-por-insumo-ayudas.js` llena las celdas con lo que falta, suma en vivo, muestra el motivo, avisa al rebasar el saldo de la obra (en el insumo con compras previas sin partida) y manda solo las celdas llenas. `js/cantidad-escrita.js` lee una cantidad escrita como el servidor (la coma de miles solo en grupos de tres, la regla de `almacen.cifras.sin_coma_de_miles`, y el signo y el exponente como `Decimal`) para la suma en vivo de esas celdas y el resumen de «Editar cantidades»; los tres scripts del pedido nuevo (la lista, la tabla de lotes, el total del insumo, los importes y lo que viaja al enviar) la leen como su campo decimal, sin la coma de miles ni lo negativo (`cantidadNoNegativa`). `js/imprimir.js` abre el diálogo de imprimir al cargar la hoja de impresión de la explosión de insumos. `js/recargar-al-elegir.js`, que `templates/base.html` carga en todas las páginas, envía el formulario marcado con `data-recargar-al-elegir` al cambiar uno de sus selectores (y oculta su botón si todo lo que muestra son selectores) y guarda en `sessionStorage`, para la página que sigue, lo capturado en los demás formularios; de una captura que volvió con su error y lleva `data-trae-lo-mandado`, guarda todo lo que trae, cambiado o no; con `data-preguntar-al-elegir`, el selector pregunta antes en la emergente de la pantalla si hay cambios sin guardar. |
+| `static/` | CSS propio, HTMX 2.0.11 servido localmente (sin CDN), el JS de la foto de la remisión y `js/adjunto.js`, que sube tal cual al bucket los planos de conjunto y las imágenes de firma del contrato, el logo de la empresa y la firma de autorización de la obra. `js/uso-del-cfdi.js` pasa el uso del CFDI al habitual de la empresa elegida, en el pedido y en la solicitud de cotización. En el pedido nuevo, `js/pedido-por-insumo.js` muestra un insumo a la vez y sigue lo escrito en la lista y en la tabla de lotes, `js/total-del-insumo.js` reparte el total de cada insumo entre sus partidas en el orden del reparto (uno por encima del «Máx» se queda como se escribió y muestra el motivo del excedente) y `js/total-del-pedido.js` lleva los importes y el total con IVA (cada renglón de pedido redondeado al centavo en enteros, sin el error del flotante, como el pedido), con el ajuste de IVA de todo el pedido; la lista, la tabla de lotes y el total con IVA se recalculan una vez por turno (`js/una-vez-por-turno.js`), no una por cada partida que rellena el total. Los tres leen de `js/lo-que-se-pide.js` lo que se pediría de cada renglón, con la misma cuenta que hace el servidor al recibirlo: con un total por encima del «Máx», la lista, la tabla de lotes, los importes y el total con IVA cuentan el excedente del pedido antes de enviar, y la partida que se pone en cero a mano queda fuera del reparto del total. En el pedido nuevo y en el creado, `js/lote-del-insumo.js` elige el lote de la tabla de partidas de cada insumo sin recargar. `js/otra-unidad.js` abre la ventana «Otra unidad…», y al cambiar de unidad le piden al almacén la conversión de lo escrito (el navegador no hace cuentas) `js/capturas.js` (en las capturas, una cantidad por petición) y, con `js/convertir-cantidades.js` (todos los campos del insumo en una sola petición), `js/unidad-al-editar.js` (en «Editar cantidades» de la requisición), `js/agregar-por-insumo-unidad.js` (en las cantidades de «Agregar por insumo») y `js/salida-por-concepto.js` (en la salida del almacén por partida y lote, donde también la existencia y «Le toca» se leen en la unidad elegida); en todas, mientras convierte, junto al selector se lee «Convirtiendo las cantidades…» y el formulario no se envía. En la revisión antes de publicar, `js/version-base.js` hace que el encabezado «Versión base de «…»» diga el nombre que se escribe (vacío, el del proyecto en Opus). En la requisición, sin enviar o enviada, `js/por-insumo.js` filtra la lista de insumos; sin enviar, `js/editar-cantidades.js` lleva el resumen en vivo de la edición y cambia de lote sin perder lo escrito. En «Agregar por insumo», `js/agregar-por-insumo.js` filtra y cuenta los insumos, `js/agregar-por-insumo-lotes.js` marca los lotes por grupo (con «Fuera de los lotes», que cuenta como un lote) y `js/agregar-por-insumo-ayudas.js` llena las celdas con lo que falta, suma en vivo, muestra el motivo, avisa al rebasar el saldo de la obra (en el insumo con compras previas sin partida) y manda solo las celdas llenas. `js/cantidad-escrita.js` lee una cantidad escrita como el servidor (la coma de miles solo en grupos de tres, la regla de `almacen.cifras.sin_coma_de_miles`, y el signo y el exponente como `Decimal`) para la suma en vivo de esas celdas y el resumen de «Editar cantidades»; los tres scripts del pedido nuevo (la lista, la tabla de lotes, el total del insumo, los importes y lo que viaja al enviar) la leen como su campo decimal, sin la coma de miles ni lo negativo (`cantidadNoNegativa`). `js/imprimir.js` abre el diálogo de imprimir al cargar la hoja de impresión de la explosión de insumos. `js/recargar-al-elegir.js`, que `templates/base.html` carga en todas las páginas, envía el formulario marcado con `data-recargar-al-elegir` al cambiar uno de sus selectores (y oculta su botón si todo lo que muestra son selectores) y guarda en `sessionStorage`, para la página que sigue, lo capturado en los demás formularios; de una captura que volvió con su error y lleva `data-trae-lo-mandado`, guarda todo lo que trae, cambiado o no; con `data-preguntar-al-elegir`, el selector pregunta antes en la emergente de la pantalla si hay cambios sin guardar; con `data-conserva-lo-capturado` en una liga de un formulario («Dar de alta otro proveedor», a media cotización), lo capturado en él vuelve al regresar de esa pantalla. `js/rueda-y-flechas.js`, también en todas, impide que la rueda del ratón o las flechas cambien la cifra del campo de número en que quedó el cursor. |
 | `tests/` | Pruebas que no son de una app, como la de arquitectura. Las de cada app van en `<app>/tests/`. Aquí van también las ayudas que comparten: `tests/elementos.py` recorta el elemento que la prueba vigila (y lee los mensajes de la página con su nivel, `mensajes_con_su_nivel`) y `tests/envio.py` da lo que manda un formulario sin JavaScript, leído de su HTML, para enviar lo que la pantalla pinta y contarlo contra el tope de campos por envío (`envio_al_abrir` abre la pantalla y lee lo que manda su formulario protegido, token incluido, con el par del botón que se pulsa si se le dice cuál; `a_donde_envia` dice a dónde lo manda cada botón, y falla si no es de envío). `tests/enviar_una_vez.py` junta las pantallas protegidas contra el doble envío que cada app declara en `<app>/tests/pantallas_protegidas.py`, para su guarda. `tests/bucket_en_el_navegador.py` lleva el bucket de fotos en memoria al navegador, para las pruebas que suben fotos. `tests/partes.py` reparte la suite en las partes del CI (`--parte K/N`). `tests/recorrido.py` es el recorrido común de las guardas que leen todo el repo: poda al bajar lo oculto (`.claude`, `.venv`, `.git`) y `node_modules` (lo vigila `tests/test_recorrido.py`). `tests/enviados.py` da lo que el navegador manda donde va un pk y no es uno («²», «abc», 4,301 cifras, un pk que no existe), y las fechas y las cifras que ninguna pantalla acepta, para las pruebas de pantalla. `tests/en_bash.py` y `tests/en_powershell.py` corren un guion de `scripts/`, o una función suelta, con dobles de los programas que llama. |
 | `respaldos/` | Respaldo nocturno con `pg_dump` a R2 y su imagen de Docker. No depende de Django. |
 | `sat/` | El script de facturas del SAT ([ADR 0025](docs/adr/0025-la-efirma-no-sale-del-equipo-del-administrador.md)): la corrida de madrugada (`sat/corrida.py`: descarga, subida y estado para el aviso), «revisar la instalación» (`sat/revision.py`) y «recordar» (`sat/aviso.py`, solo con la biblioteca estándar: lo vigila `tests/test_recordar_sin_el_nucleo.py`), con el SAT, la e.firma y la app por interfaces y sus implementaciones de verdad en `sat/servicios.py`; lo que deja en su carpeta lo escribe `sat/en_disco.py`, entero o nada. No es app de Django ni importa Django o las apps, solo `cfdi` (lo vigila `tests/test_arquitectura.py`): ver «Script de facturas del SAT». |
@@ -1506,7 +1533,9 @@ definida abajo), nunca al revés.
 
 ### Convenciones
 
-- Toda vista pide sesión (`LoginRequiredMiddleware`); las públicas llevan `@login_not_required`.
+- Toda vista pide sesión (`cuentas.middleware.SesionObligatoria`); las públicas llevan
+  `@login_not_required`. Si la sesión terminó, al entrar se regresa a la página donde se estaba, no a
+  la ruta del botón; a lo que pide HTMX le contesta `HX-Redirect`.
 - Permisos ([ADR 0002](docs/adr/0002-permisos-configurables-con-tope-para-externos.md)): toda vista
   pregunta a `cuentas.permisos` con una acción de `cuentas.acciones.Accion`:
   `exigir(request.user, accion, obra)` (403 sin permiso), `puede(...)` para decidir qué se

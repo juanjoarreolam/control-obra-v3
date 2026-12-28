@@ -12,6 +12,7 @@ from decimal import Decimal as D
 import pypdf
 import pytest
 from reportlab import rl_config
+from reportlab.lib.units import cm
 
 import archivos
 from cobro import borradores, catalogo, contratos, estimaciones, pdf
@@ -275,18 +276,39 @@ def test_un_concepto_de_descripcion_larga_sigue_en_la_otra_hoja(
 # Croquis y reporte fotográfico.
 
 
+def _altos_de_las_imagenes(datos: bytes) -> list[list[float]]:
+    """Por página, el alto en puntos con que se dibuja cada imagen."""
+    por_pagina = []
+    for pagina in pypdf.PdfReader(io.BytesIO(datos)).pages:
+        altos = []
+
+        def visitar(operador, _, matriz, __, altos=altos):
+            if operador == b"Do":
+                altos.append(matriz[3])
+
+        pagina.extract_text(visitor_operand_before=visitar)
+        por_pagina.append(altos)
+    return por_pagina
+
+
 @pytest.mark.parametrize("letras", [60, 400, 1200, 2500, 7000])
-def test_las_cuatro_fotos_van_en_la_misma_hoja_aunque_la_descripcion_sea_larga(
+def test_las_cuatro_fotos_van_en_la_misma_hoja_y_se_ven_aunque_la_descripcion_sea_larga(
     archivos_en_memoria, control, del_valle, letras
 ):
+    """La descripción les quita lugar, pero ninguna foto baja de unos 4 cm de alto: si no caben
+    así en la hoja de la descripción, van en la siguiente."""
     largo = _concepto_de_largo(del_valle, control, letras)
     borrador = borradores.crear(control, del_valle)
     borradores.a_mano(borrador, largo, volumen=D("1"), renglones=[("Calle", D("1"))])
     _fotos(borrador, largo, 5)
 
-    fotos_por_hoja = [len(i) for i in tamanos_de_imagenes(pdf.de_la_estimacion(borrador))]
+    datos = pdf.de_la_estimacion(borrador)
 
+    fotos_por_hoja = [len(i) for i in tamanos_de_imagenes(datos)]
     assert [cuantas for cuantas in fotos_por_hoja if cuantas] == [4, 1]
+    altos = [round(alto / cm, 1) for hoja in _altos_de_las_imagenes(datos) for alto in hoja]
+    assert len(altos) == 5
+    assert min(altos) >= 3.7  # los 4 cm de su renglón, menos el relleno de la tabla
 
 
 def test_el_reporte_fotografico_pone_cuatro_fotos_por_hoja_reducidas(

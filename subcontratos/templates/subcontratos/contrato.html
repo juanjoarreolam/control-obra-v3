@@ -130,7 +130,7 @@
                       </td>
                       {% if ve_montos %}
                         <td data-etiqueta="Precio por lote" class="numero">${{ fila.precio|floatformat:"2g" }}</td>
-                        <td data-etiqueta="Monto" class="numero alcance__monto" data-monto-del-renglon>{{ fila.monto|pesos }}{% if fila.devengado_de_lo_que_salio %}<span class="tenue">incluye {{ fila.devengado_de_lo_que_salio|pesos }} devengados de lo que salió</span>{% endif %}</td>
+                        <td data-etiqueta="Monto" class="numero alcance__monto" data-monto-del-renglon>{{ fila.monto|pesos }}{% if fila.ya_hecho %}<span class="tenue">descuenta {{ fila.ya_hecho|pesos }} ya hechos{% if fila.lotes_con_avance %} en {{ fila.lotes_con_avance }} lote{{ fila.lotes_con_avance|pluralize }}{% endif %}</span>{% endif %}{% if fila.devengado_de_lo_que_salio %}<span class="tenue">incluye {{ fila.devengado_de_lo_que_salio|pesos }} devengados de lo que salió</span>{% endif %}</td>
                         <td data-etiqueta="{{ lectura_de_opus.rotulo }}" class="numero tenue-cifra" data-opus-del-renglon>${{ fila.opus|floatformat:"2g" }}</td>
                       {% endif %}
                     </tr>
@@ -160,7 +160,7 @@
             {% if lectura_de_opus.de_mano_de_obra %}
               <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: la mano de obra a salario {% if lectura_de_opus.a_salario_real %}real{% else %}base{% endif %} de esas mismas partidas × lotes, al 100 %, solo como referencia.</p>
             {% else %}
-              <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: el importe del presupuesto de esas mismas partidas × lotes, solo como referencia.</p>
+              <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: el importe del presupuesto de esas mismas partidas × lotes, al 100 %, solo como referencia.</p>
             {% endif %}
             {% include "subcontratos/_opus_a_salario_real.html" with lectura=lectura_de_opus %}
           {% endif %}
@@ -300,7 +300,7 @@
           <dt>Ya estimado a la fecha de alta</dt><dd data-saldo-ya-estimado>${{ contrato.ya_estimado|floatformat:"2g" }}</dd>
           <dt>Anticipo por amortizar a la fecha de alta</dt><dd data-saldo-anticipo-por-amortizar>${{ contrato.anticipo_por_amortizar|floatformat:"2g" }}</dd>
           {% for r in retenciones %}
-            <dt>{{ r.nombre }} retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">{{ r.retenido_al_alta|pesos }}</dd>
+            <dt>{{ r.nombre }}: retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">{{ r.retenido_al_alta|pesos }}</dd>
           {% endfor %}
         {% endif %}
       </dl>

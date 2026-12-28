@@ -211,6 +211,55 @@ def test_un_formulario_sin_la_marca_no_cambia(navegador):
     assert pagina.locator("button", has_text="Con marca").is_hidden()
 
 
+# ───────────── El foco regresa al selector que envió ─────────────
+
+
+def _con_tres_opciones(consulta) -> str:
+    """El selector `a` de tres opciones, bajo una página de alto, y otro formulario marcado con un
+    selector del mismo nombre."""
+    opciones = "".join(
+        f'<option value="{valor}"{" selected" if valor == _a(consulta) else ""}>{valor}</option>'
+        for valor in ("1", "2", "3")
+    )
+    return "".join(
+        f'<form method="get" data-recargar-al-elegir><label for="{id_}">A</label>'
+        f'<select name="a" id="{id_}">{opciones}</select><button type="submit">Ver</button></form>'
+        for id_ in ("otro", "a")
+    ).replace("<form", '<div style="height: 2000px"></div><form', 1)
+
+
+def test_cada_flecha_avanza_una_opcion_porque_el_foco_regresa_al_selector(navegador):
+    pagina = _abrir_segun(navegador, _con_tres_opciones)
+    pagina.locator("#a").focus()
+
+    for opcion in ("2", "3"):
+        with pagina.expect_navigation():
+            pagina.keyboard.press("ArrowDown")
+        assert _consulta(pagina) == {"a": [opcion]}
+        expect(pagina.locator("#a")).to_be_focused()
+        # La página nueva empieza arriba: el foco no la mueve.
+        assert pagina.evaluate("[scrollY, document.body.scrollHeight > 2 * innerHeight]") == [
+            0,
+            True,
+        ]
+
+
+def test_solo_la_carga_que_sigue_al_selector_le_regresa_el_foco(navegador):
+    pagina = _abrir_segun(navegador, _con_tres_opciones)
+    elegir(pagina, "#a", etiqueta="2")
+    expect(pagina.locator("#a")).to_be_focused()  # control
+
+    pagina.reload()
+    assert pagina.evaluate("document.activeElement.tagName") == "BODY"
+
+    # Tampoco si el envío no llegó y la página se recarga.
+    el_envio_no_llega(pagina)
+    pagina.locator("#a").select_option(label="3")
+    pagina.wait_for_timeout(300)
+    pagina.reload()
+    assert pagina.evaluate("document.activeElement.tagName") == "BODY"
+
+
 # ───────────── Lo capturado en los demás formularios (ticket #659) ─────────────
 #
 # Antes de enviar, el script anota lo que se cambió en los demás formularios de la página y, en la

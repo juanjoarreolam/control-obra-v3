@@ -48,9 +48,16 @@
   {% endif %}
 
   <section class="seccion" aria-label="Existencias">
+    {% if hay_existencias %}
+      <form method="get" class="buscador" data-buscar-insumo>
+        <input type="search" name="q" value="{{ buscado }}" placeholder="Clave o descripción" aria-label="Buscar insumo">
+        {% for nombre, valor in unidades_elegidas %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
+        <button type="submit" class="boton boton--secundario">Buscar</button>
+      </form>
+    {% endif %}
     {% if existencias %}
       {% comment %}«Ver en»: un solo formulario GET para todos los renglones; cada selector es suyo (atributo form), así que «Ver» en uno no pierde lo elegido en los demás. Con data-recargar-al-elegir (static/js/recargar-al-elegir.js, spec #654), elegir en un selector envía como si se pulsara el «Ver» de su renglón, que regresa la página a él (formaction), y ningún «Ver» se ve. «Otra unidad…» da de alta una en la ventana (static/js/otra-unidad.js), que la agrega al selector de su renglón, la elige ahí y avisa del cambio: el renglón queda en ella. Sin JavaScript, «Ver» muestra la existencia en lo elegido, y «Otra unidad…» lleva a la página de unidades, que regresa aquí con lo elegido.{% endcomment %}
-      <form id="{{ ver_en }}" method="get" hidden data-recargar-al-elegir></form>
+      <form id="{{ ver_en }}" method="get" hidden data-recargar-al-elegir>{% if buscado %}<input type="hidden" name="q" value="{{ buscado }}">{% endif %}</form>
       <div class="tabla tabla--insumos">
         <table>
           <thead>
@@ -91,6 +98,8 @@
           </tbody>
         </table>
       </div>
+    {% elif hay_existencias %}
+      <p class="vacio" data-vacio>Sin resultados en el almacén.</p>
     {% else %}
       <p class="vacio">El almacén está vacío: aún no se recibe nada.</p>
     {% endif %}

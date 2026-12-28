@@ -112,6 +112,7 @@ from cuentas.listas import en_lista
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo, PartidaDeControl
 from presupuesto.por_partida import por_partida_y_lote
 
@@ -359,14 +360,17 @@ def _por_partida(renglones):
 
 
 def agregar(request, pk):
-    """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL."""
+    """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL. La posición es la
+    de la primera partida elegida que siga vigente; si no queda ninguna, se vuelve al paso 1."""
     elegida = _sin_enviar(request, pk)
     partidas = _partidas_elegidas(request, elegida)
     if not partidas:
         return _paso_partida(request, elegida)
-    posicion = vigente.posicion(partidas[0])
+    posicion = next(filter(None, map(vigente.posicion, partidas)), None)
     if posicion is None:
-        messages.info(request, f"«{partidas[0]}» ya no está en el presupuesto vigente.")
+        ya_no = "ya no está" if len(partidas) == 1 else "ya no están"
+        salieron = en_lista([f"«{p}»" for p in partidas])
+        messages.info(request, f"{salieron} {ya_no} en el presupuesto vigente.")
         return redirect("compras:agregar", pk=elegida.pk)
     de_la_posicion = {p.pk for p in posicion.partidas}
     elegidas, partidas = partidas, [p for p in partidas if p.pk in de_la_posicion]
@@ -1269,10 +1273,8 @@ def _paso_insumo(request, elegida, posicion, partidas, marcados):
     encontrados = []
     hay_mas = False
     if buscado:
-        casan = (
-            Insumo.objects.filter(obra=elegida.obra)
-            .filter(Q(descripcion__icontains=buscado) | Q(clave__icontains=buscado))
-            .exclude(pk__in=de_la_partida | marcados_pk)
+        casan = que_casan(Insumo.objects.filter(obra=elegida.obra), buscado).exclude(
+            pk__in=de_la_partida | marcados_pk
         )
         encontrados = list(requisitables(casan).order_by("clave")[:_OTROS_INSUMOS])
         # El aviso cuenta todos los que casan, también los que no se requisitan.

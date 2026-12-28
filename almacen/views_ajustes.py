@@ -19,7 +19,6 @@ from decimal import Decimal
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Q
 from django.forms import BoundField
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -43,6 +42,7 @@ from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo, que_se_compran
 
 # Cuántos ajustes resueltos y cuántos conteos anteriores muestra la bandeja; si hay más, lo dice.
@@ -313,7 +313,7 @@ def agregar_al_conteo(request, pk):
     if buscado:
         # Los del conteo que casan, se almacenen o no: un conteo de todo el almacén trae lo que
         # tiene existencia sin mirar su tipo.
-        contexto["ya_en_el_conteo"] = _que_casan(Insumo.objects.filter(pk__in=ya), buscado).count()
+        contexto["ya_en_el_conteo"] = que_casan(Insumo.objects.filter(pk__in=ya), buscado).count()
     elif not insumos:
         # Sin buscar se ofrece lo que tiene existencia y no se cuenta: si no queda nada y hay
         # existencias, todas están en el conteo.
@@ -448,7 +448,7 @@ def _para_elegir(obra, buscado: str, *, sin_estos=None) -> tuple[list[Insumo], b
     if not buscado:
         insumos = Insumo.objects.filter(pk__in=libro.existencias(obra))
     else:
-        insumos = _que_casan(que_se_compran(Insumo.objects.filter(obra=obra)), buscado)
+        insumos = que_casan(que_se_compran(Insumo.objects.filter(obra=obra)), buscado)
     if sin_estos is not None:
         insumos = insumos.exclude(pk__in=sin_estos)
     insumos = insumos.order_by("descripcion", "clave")
@@ -462,10 +462,6 @@ def _exigir_que_pase_por_el_almacen(insumo) -> None:
     """404 para el insumo que no se ajusta ni se cuenta: ninguna pantalla lo ofrece."""
     if not ajustes.pasa_por_el_almacen(insumo):
         raise Http404
-
-
-def _que_casan(insumos, buscado: str):
-    return insumos.filter(Q(descripcion__icontains=buscado) | Q(clave__icontains=buscado))
 
 
 def _ajuste_que_resuelve(usuario, pk) -> Ajuste:

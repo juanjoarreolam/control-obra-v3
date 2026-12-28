@@ -13,7 +13,7 @@ from config import navegacion
 from config.tests.utiles import requisitar
 from obras.tests.utiles import asignar, crear_administrador, crear_obra
 from presupuesto import vigente
-from tests.elementos import elemento
+from tests.elementos import elemento, etiqueta
 
 pytestmark = pytest.mark.django_db
 
@@ -44,6 +44,24 @@ def test_el_comparativo_dice_su_obra_aunque_la_sesion_este_en_otra(client):
         for obra in (obra_del_menu(respuesta.text), obra_de_la_barra(respuesta.text)):
             assert "Bosques Arboleda" in obra, url
             assert "Real de Minas" not in obra, url
+
+
+def test_en_la_barra_la_obra_lleva_a_todas_mis_obras_solo_a_quien_ve_varias(client):
+    g = arboleda()
+    client.force_login(g.compras)
+    existencias = reverse("almacen:existencias", args=[g.obra.pk])
+
+    con_una = client.get(existencias).text
+    asignar(g.compras, "compras", crear_obra("Real de Minas"))
+    con_dos = client.get(existencias).text
+
+    marca = "[data-obra-de-la-barra]"
+    assert "Bosques Arboleda" in obra_de_la_barra(con_una)
+    assert etiqueta(con_una, marca).startswith("<span ")
+    assert "Bosques Arboleda" in obra_de_la_barra(con_dos)
+    assert etiqueta(con_dos, marca).startswith("<a ")
+    assert f'href="{reverse("obras:lista")}"' in etiqueta(con_dos, marca)
+    assert 'aria-label="Bosques Arboleda: todas mis obras"' in etiqueta(con_dos, marca)
 
 
 def _con_las_ligas_de_siempre(html: str, obra) -> None:

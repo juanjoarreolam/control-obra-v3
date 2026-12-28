@@ -198,6 +198,50 @@ def test_corregir_el_cargo_no_le_pone_el_nombre_de_una_a_la_firma_de_otra(
     assert firma_de(g.torre) == (de_lopez[0], "Director general", "Eva López")
 
 
+@pytest.mark.parametrize(
+    ("antes", "ahora", "de_quien"),
+    [("Raúl Pérez", "Eva López", "Eva López, Director"), ("", "", "Director")],
+    ids=["la-imagen-y-el-nombre", "solo-la-imagen"],
+)
+def test_con_el_mismo_cargo_corregirlo_tampoco_se_lo_pone_a_la_firma_de_otra(
+    client, g, archivos_en_memoria, antes, ahora, de_quien
+):
+    """El cargo no lo cambió nadie más: lo que choca es la imagen, o el nombre, que ella no tocó."""
+    con_firma(archivos_en_memoria, g.ana, g.torre, PEREZ, cargo="Director", nombre=antes)
+    envio = _abre(client, g.ana, _url_de_la_firma(g), FIRMA)
+    la_otra = con_firma(archivos_en_memoria, g.beto, g.torre, LOPEZ, cargo="Director", nombre=ahora)
+
+    respuesta = client.post(_url_de_la_firma(g), {**envio, "cargo": "Director general"})
+
+    assert respuesta.status_code == 200
+    assert firma_de(g.torre) == la_otra
+    assert (
+        "La firma de «Torre Norte» cambió mientras tenías abierta la pantalla: ahora es de "
+        f"{de_quien}. Vuelve a revisarla."
+    ) in texto(elemento(respuesta.text, "[data-firma]"))
+
+
+def test_guardar_la_firma_sin_cambiar_nada_no_deja_renglon_en_el_historial(
+    client, g, archivos_en_memoria
+):
+    firma = con_firma(
+        archivos_en_memoria, g.ana, g.torre, PEREZ, cargo="Director", nombre="Raúl Pérez"
+    )
+    envio = _abre(client, g.ana, _url_de_la_firma(g), FIRMA)
+    antes = Cambio.objects.count()
+
+    assert client.post(_url_de_la_firma(g), envio).status_code == 302
+
+    assert firma_de(g.torre) == firma
+    assert Cambio.objects.count() == antes
+    # Control: el mismo envío con otro cargo sí deja el suyo.
+    client.post(_url_de_la_firma(g), {**envio, "cargo": "Gerente"})
+    assert Cambio.objects.count() == antes + 1
+    assert Cambio.objects.first().descripcion == (
+        "Cambió la firma de autorización de la obra «Torre Norte»: Gerente, Raúl Pérez."
+    )
+
+
 def test_sin_que_nadie_la_toque_el_cargo_se_corrige_y_conserva_la_imagen(
     client, g, archivos_en_memoria
 ):

@@ -27,6 +27,8 @@
   <form method="post" class="formulario" data-registrar-pago data-enviar-una-vez>
     {% csrf_token %}
     {{ form.token }}
+    {% comment %}El filtro con que se vino de lo por pagar, para regresar con él (`_filtro_con_que_se_vino`).{% endcomment %}
+    {% for nombre, valor in filtro.items %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
     {% if form.non_field_errors %}<div data-rechazo-del-pago>{{ form.non_field_errors }}</div>{% endif %}
     <section class="seccion" aria-labelledby="transferencia" data-transferencia>
       <div class="seccion__cab"><h2 id="transferencia">La transferencia</h2></div>

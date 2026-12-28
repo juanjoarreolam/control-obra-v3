@@ -8,7 +8,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
-from tests.navegador import CELULAR, ESCRITORIO, abrir
+from tests.navegador import CELULAR, ESCRITORIO, abrir, se_desborda
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -44,3 +44,27 @@ def test_la_hoja_del_menu_es_navegacion_con_nombre_en_el_celular_y_el_riel_en_el
     expect(riel.get_by_role("link", name="Bosques Arboleda")).to_be_visible()
     expect(menu).to_have_count(0)
     expect(accesos).to_have_count(0)
+
+
+def test_con_la_letra_agrandada_el_nombre_de_la_obra_no_se_encima_con_la_marca(navegador):
+    """A 150 % de letra (24 px de base) en un celular, la marca conserva su ancho y es el nombre de
+    la obra el que se corta."""
+    residente = crear_usuario("residente")
+    obra = crear_obra("Fraccionamiento Residencial Los Fresnos")
+    asignar(residente, "residente", obra)
+    pagina = abrir(navegador, residente, reverse("obras:obra", args=[obra.pk]), CELULAR)
+
+    pagina.evaluate("document.documentElement.style.fontSize = '24px'")
+
+    marca = pagina.locator("header.barra .marca").bounding_box()
+    texto_de_la_marca = pagina.evaluate(
+        """() => {
+          const rango = document.createRange();
+          rango.selectNodeContents(document.querySelector('header.barra .marca'));
+          return rango.getBoundingClientRect().right;
+        }"""
+    )
+    nombre = pagina.locator("[data-obra-de-la-barra]")
+    assert texto_de_la_marca <= marca["x"] + marca["width"] + 0.5
+    assert texto_de_la_marca <= nombre.bounding_box()["x"]
+    assert se_desborda(nombre)  # control: el que se corta es el nombre, que sigue a la vista

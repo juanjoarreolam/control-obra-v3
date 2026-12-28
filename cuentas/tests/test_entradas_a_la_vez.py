@@ -28,7 +28,7 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 CONTRASENA = "andamio-de-obra-27"
 INCORRECTA = "Usuario o contraseña incorrectos."
-LA_ACTUAL_NO_ES = "La antigua contraseña introducida es incorrecta."
+LA_ACTUAL_NO_ES = "La contraseña actual no es esa. Escríbela otra vez."
 A_LA_VEZ = 8  # los hilos del web (`gunicorn.conf.py`)
 LO_QUE_TARDA_ANOTAR = 0.3  # segundos, entre contar los intentos y anotar el suyo
 
