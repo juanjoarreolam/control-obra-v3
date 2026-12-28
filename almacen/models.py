@@ -578,10 +578,10 @@ class DevolucionAlAlmacen(models.Model):
 
 class Conteo(models.Model):
     """Conteo físico del almacén de una obra, de algunos o de todos los insumos. Al enviarlo,
-    cada diferencia contra la existencia se vuelve un ajuste de inventario (`ajustes`) y el
-    conteo se autoriza completo; sin diferencias, se cierra solo. Hay a lo más uno abierto por
-    obra. Se maneja con `almacen.conteos`. El `inicial` (inventario inicial) se envía y se
-    autoriza igual; hay uno por obra, sin contar los rechazados."""
+    cada diferencia contra la existencia que se alcanza a ver en pantalla se vuelve un ajuste de
+    inventario (`ajustes`) y el conteo se autoriza completo; sin diferencias, se cierra solo. Hay a
+    lo más uno abierto por obra. Se maneja con `almacen.conteos`. El `inicial` (inventario inicial)
+    se envía y se autoriza igual; hay uno por obra, sin contar los rechazados."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     inicial = models.BooleanField(
@@ -608,8 +608,9 @@ class Conteo(models.Model):
         settings.AUTH_USER_MODEL,
         related_name="+",
         blank=True,
-        help_text="Quienes lo contaron: agregaron, quitaron, contaron o vaciaron un renglón. Con "
-        "quien lo abrió y quien lo envió, sus autores, que no lo autorizan salvo dirección.",
+        help_text="Quienes lo contaron: agregaron, quitaron, contaron o vaciaron un renglón; "
+        "cambiar solo la unidad no es contarlo. Con quien lo abrió y quien lo envió, sus autores, "
+        "que no lo autorizan salvo dirección.",
     )
     resuelto_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -644,7 +645,8 @@ class Conteo(models.Model):
 class RenglonDeConteo(models.Model):
     """Lo contado de un insumo. `registrado` es la existencia (unidad de Opus) en el momento de
     capturar lo contado: la diferencia es contra ella, así que lo que se mueva después (una
-    salida mientras se autoriza) no se pierde."""
+    salida mientras se autoriza) no se pierde. Cambiar solo la unidad conserva `registrado` y
+    `contado_en_opus`, que entonces puede diferir de `contado` × `factor` en el redondeo."""
 
     conteo = models.ForeignKey(Conteo, on_delete=models.CASCADE, related_name="renglones")
     insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
