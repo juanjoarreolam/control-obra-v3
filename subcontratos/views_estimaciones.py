@@ -293,8 +293,7 @@ def estimacion(request, pk):
 @require_POST
 def autorizar(request, pk):
     elegida = _para_autorizar(request, pk)
-    # Sin huella (una página abierta antes de que la llevara) va vacía: se rechaza.
-    vista = enviados.texto(request.POST.get("huella"))
+    vista = pantallas.huella_vista(request)
     _capturar(
         request,
         lambda: estimaciones.autorizar(request.user, elegida, huella_vista=vista),

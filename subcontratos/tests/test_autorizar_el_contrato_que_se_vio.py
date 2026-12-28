@@ -10,7 +10,6 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from avance.tests.utiles import el_maistro
 from obras.tests.utiles import crear_obra
 from presupuesto.tests.utiles import (
     NIVELES_DE_CUATRO,
@@ -24,28 +23,21 @@ from subcontratos.tests.utiles import (
     CIMA,
     FONDO,
     HERRERIA,
-    a_mediodia,
     con_alcance,
-    con_rol,
     contratista,
     empresa,
     en_lotes,
 )
+from subcontratos.tests.utiles import envio_del_contrato as _abrir
 from tests.elementos import elemento, elementos, mensajes, texto
-from tests.envio import como_datos, envio_al_abrir, lo_que_manda
-from tests.fotos_de_avance import capturar_con_foto
+from tests.envio import como_datos, lo_que_manda
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("el_6_de_octubre")]
 
 AUTORIZAR = "[data-autorizar-contrato]"
 CAMBIO = "El C-1 cambió desde que abriste la pantalla: revísalo y vuelve a autorizar."
 AUTORIZADO = "C-1 autorizado."
 POR_AUTORIZAR = EstadoDeContrato.POR_AUTORIZAR
-
-
-@pytest.fixture(autouse=True)
-def el_6_de_octubre(time_machine):
-    a_mediodia(time_machine, 6)
 
 
 @pytest.fixture
@@ -60,47 +52,13 @@ def presupuesto(obra, control):
 
 
 @pytest.fixture
-def pb(muros):
-    return muros["Muro PB"]
-
-
-@pytest.fixture
 def c1(c1_por_autorizar):
     assert contratos.monto(c1_por_autorizar) == D("82000.00")
     return c1_por_autorizar
 
 
-@pytest.fixture
-def de_direccion(client, direccion):
-    """El cliente de dirección: sus pestañas."""
-    client.force_login(direccion)
-    return client
-
-
-@pytest.fixture
-def capturar(obra, residente, pb, archivos_en_memoria):
-    """El residente captura «Muro PB» de un edificio en ese paso."""
-
-    def _capturar(edificio: int, paso: int):
-        capturar_con_foto(
-            archivos_en_memoria,
-            residente,
-            obra,
-            en_lotes(pb, edificio),
-            paso,
-            maistro=el_maistro(obra),
-        )
-
-    return _capturar
-
-
 def _url(nombre, elegido):
     return reverse(f"subcontratos:{nombre}", args=[elegido.pk])
-
-
-def _abrir(cliente, elegido) -> dict:
-    """Abre la página del contrato; devuelve lo que manda su formulario de autorizar."""
-    return envio_al_abrir(cliente, _url("contrato", elegido), AUTORIZAR)
 
 
 def _autorizar(cliente, elegido, envio) -> list[str]:
@@ -331,14 +289,6 @@ def test_si_solo_cambia_lo_ya_estimado_no_se_autoriza(de_direccion, gerente, con
 
 
 # Sin ver costos funciona igual, y no enseña montos.
-
-
-@pytest.fixture
-def de_beto(client, obra, direccion):
-    """El cliente de Beto: autoriza contratos en la obra sin ver costos."""
-    beto = con_rol(obra, direccion, "Beto", "subcontratos.ver", "subcontratos.autorizar")
-    client.force_login(beto)
-    return client
 
 
 def test_quien_no_ve_costos_lo_autoriza_si_nada_cambio(de_beto, c1):

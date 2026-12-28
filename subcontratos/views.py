@@ -458,8 +458,7 @@ def enviar(request, pk):
 def autorizar(request, pk):
     elegido = pantallas.contrato(pk)
     _exigir_que_autorice_el_contrato(request.user, elegido)
-    # Sin huella (una página abierta antes de que la llevara) va vacía: se rechaza.
-    vista = enviados.texto(request.POST.get("huella"))
+    vista = pantallas.huella_vista(request)
     _resolver(
         request,
         lambda: contratos.autorizar(request.user, elegido, huella_vista=vista),
@@ -485,8 +484,7 @@ def rechazar(request, pk):
 def autorizar_cambio(request, pk):
     cambio = _cambio(pk)
     _exigir_que_autorice_el_cambio(request.user, cambio)
-    # Sin huella (una página abierta antes de que la llevara) va vacía: se rechaza.
-    vista = enviados.texto(request.POST.get("huella"))
+    vista = pantallas.huella_vista(request)
     _resolver(
         request,
         lambda: contratos.autorizar_cambio(request.user, cambio, huella_vista=vista),

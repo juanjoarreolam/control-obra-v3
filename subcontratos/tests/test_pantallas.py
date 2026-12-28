@@ -34,9 +34,9 @@ from subcontratos.tests.utiles import (
     empresa,
     en_lotes,
     envio_del_cambio,
+    envio_del_contrato,
 )
 from tests.elementos import elemento, texto
-from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -49,11 +49,6 @@ def _url(nombre, *args):
 
 def _mensajes(respuesta) -> list[str]:
     return [str(m) for m in respuesta.context["messages"]] if respuesta.context else []
-
-
-def _al_abrir(client, elegido) -> dict:
-    """Lo que manda el formulario de autorizar el contrato, como lo pinta su página."""
-    return envio_al_abrir(client, _url("contrato", elegido.pk), "[data-autorizar-contrato]")
 
 
 @pytest.fixture
@@ -136,7 +131,7 @@ def test_direccion_autoriza_desde_el_detalle_y_queda_el_paso_base(
 
     detalle = client.get(_url("contrato", de_block.pk)).text
     assert "Autorizar contrato" in detalle
-    client.post(_url("autorizar", de_block.pk), _al_abrir(client, de_block))
+    client.post(_url("autorizar", de_block.pk), envio_del_contrato(client, de_block))
 
     de_block.refresh_from_db()
     assert de_block.estado == EstadoDeContrato.AUTORIZADO
@@ -502,7 +497,7 @@ def test_quien_envio_el_contrato_que_capturo_otro_no_lo_autoriza_ni_lo_rechaza(
     assert c1.estado == EstadoDeContrato.POR_AUTORIZAR
 
     client.force_login(direccion)
-    client.post(_url("autorizar", c1.pk), _al_abrir(client, c1))
+    client.post(_url("autorizar", c1.pk), envio_del_contrato(client, c1))
     c1.refresh_from_db()
     assert c1.estado == EstadoDeContrato.AUTORIZADO
 
@@ -520,7 +515,7 @@ def test_el_gerente_autoriza_el_contrato_que_ni_capturo_ni_envio(
     assert client.post(_url("autorizar", c2.pk)).status_code == 403
     autorizacion = elemento(client.get(_url("contrato", c3.pk)).text, "[data-autorizacion]")
     assert "Autorizar contrato" in texto(autorizacion)
-    autorizo = client.post(_url("autorizar", c3.pk), _al_abrir(client, c3), follow=True)
+    autorizo = client.post(_url("autorizar", c3.pk), envio_del_contrato(client, c3), follow=True)
     assert _mensajes(autorizo) == ["C-3 autorizado."]
     c3.refresh_from_db()
     assert c3.estado == EstadoDeContrato.AUTORIZADO

@@ -35,7 +35,7 @@ from subcontratos.models import (
     PagoDelContrato,
 )
 from tests.elementos import elemento
-from tests.envio import como_datos, lo_que_manda
+from tests.envio import como_datos, envio_al_abrir, lo_que_manda
 
 BLOCK = "Block y Acabados del Norte"
 HERRERIA = "Herrería Hermanos Soto"
@@ -437,6 +437,13 @@ def detalle(client, quien, elegido) -> str:
     respuesta = client.get(reverse("subcontratos:contrato", args=[elegido.pk]))
     assert respuesta.status_code == 200
     return respuesta.text
+
+
+def envio_del_contrato(client, elegido) -> dict[str, list[str]]:
+    """Lo que manda «Autorizar contrato», como lo pinta la página del contrato al abrirla con la
+    sesión de `client`."""
+    url = reverse("subcontratos:contrato", args=[elegido.pk])
+    return envio_al_abrir(client, url, "[data-autorizar-contrato]")
 
 
 def envio_del_cambio(client, cambio) -> dict[str, list[str]]:

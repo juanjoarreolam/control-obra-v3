@@ -41,11 +41,6 @@ def _par(partida):
 
 
 @pytest.fixture
-def pb(muros):
-    return muros["Muro PB"]
-
-
-@pytest.fixture
 def del_block(obra, control, residente, direccion, pb, time_machine, archivos_en_memoria):
     """Un subcontrato sin IVA de «Muro PB» en los edificios 1 y 2 a 1 000, autorizado el día 6
     con el edificio 1 validado en 25 (su paso base) y el 2 en 0; ya traía 7 000 estimados."""

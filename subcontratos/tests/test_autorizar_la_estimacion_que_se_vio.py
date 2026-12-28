@@ -12,16 +12,18 @@ from django.urls import reverse
 
 from avance.tests.utiles import el_maistro
 from cuentas.models import Cambio
-from subcontratos import estimaciones
+from subcontratos import contratos, estimaciones
 from subcontratos.models import EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     HERRERIA,
+    VICIOS,
     anticipo_por_cambio,
     autorizado,
     con_alcance,
     contrato,
     en_lotes,
     estimacion_autorizada,
+    iva_por_cambio,
 )
 from tests.elementos import elemento, mensajes, texto
 from tests.envio import como_datos, envio_al_abrir, lo_que_manda
@@ -48,13 +50,6 @@ def enviada(control, con_la_tercera):
     return estimacion
 
 
-@pytest.fixture
-def de_direccion(client, direccion):
-    """El cliente de dirección: sus pestañas."""
-    client.force_login(direccion)
-    return client
-
-
 def _abrir(cliente, estimacion) -> dict:
     """Abre la página de la estimación; devuelve lo que manda su formulario de autorizar."""
     return envio_al_abrir(cliente, _url("estimacion", estimacion), AUTORIZAR)
@@ -70,7 +65,7 @@ def _autorizar(cliente, estimacion, envio) -> list[str]:
 
 def _liquido_del_titulo(cliente, estimacion) -> str:
     html = cliente.get(_url("estimacion", estimacion)).text
-    return re.search(r"\$[\d,.]+ líquido a pagar", texto(elemento(html, "#contenido")))[0]
+    return texto(elemento(html, "[data-liquido-del-titulo]"))
 
 
 def _devolver_fondo(residente, elegido):
@@ -180,12 +175,45 @@ def _el_avance_es_de_otro_lote(enviada, residente, obra, muros, archivos_en_memo
         )
 
 
-def _la_retencion_y_la_deduccion_se_compensan(enviada, residente, **_):
-    elegido = enviada.contrato
+def _sobrescribe_la_retencion(quien, estimacion, monto: str):
+    elegido = estimacion.contrato
     estimaciones.sobrescribir_retencion(
-        residente, elegido, elegido.retenciones.get(), monto=D("4000"), motivo="Acuerdo"
+        quien, elegido, elegido.retenciones.get(), monto=D(monto), motivo="Acuerdo"
     )
+
+
+def _la_retencion_y_la_deduccion_se_compensan(enviada, residente, **_):
+    _sobrescribe_la_retencion(residente, enviada, "4000")
     _otra_deduccion(residente, enviada, "Material", "8800")
+
+
+def _la_retencion_se_sobrescribe_en_lo_mismo(enviada, residente, **_):
+    """Los mismos $5,000.00, ahora con su motivo a la vista."""
+    _sobrescribe_la_retencion(residente, enviada, "5000")
+
+
+def _la_amortizacion_se_sobrescribe_en_lo_mismo(enviada, residente, **_):
+    """Los mismos $20,000.00, ahora con su motivo a la vista."""
+    estimaciones.sobrescribir_amortizacion(
+        residente, enviada.contrato, monto=D("20000"), motivo="Acuerdo"
+    )
+
+
+def _el_monto_y_el_anticipo_bajan_a_la_par(enviada, control, direccion, muros, **_):
+    """Sale un lote sin avance: el monto baja de $800,000.00 a $600,000.00. Con el anticipo de
+    $160,000.00 a $120,000.00, la estimación sigue amortizando 20 %."""
+    elegido = enviada.contrato
+    anticipo = elegido.anticipos.get()
+    cambio = contratos.proponer_cambio(
+        control,
+        elegido,
+        "Sale un lote y baja el anticipo",
+        contratos.Sale(en_lotes(muros["Muro PB"], 2)),
+        contratos.SinAnticipo(anticipo),
+        contratos.Anticipo(D("120000"), anticipo.fecha),
+    )
+    contratos.autorizar_cambio(direccion, cambio)
+    assert contratos.monto(elegido) == D("600000.00")
 
 
 @pytest.mark.parametrize(
@@ -194,17 +222,31 @@ def _la_retencion_y_la_deduccion_se_compensan(enviada, residente, **_):
         _la_deduccion_se_llama_distinto,
         _el_avance_es_de_otro_lote,
         _la_retencion_y_la_deduccion_se_compensan,
+        _la_retencion_se_sobrescribe_en_lo_mismo,
+        _la_amortizacion_se_sobrescribe_en_lo_mismo,
+        _el_monto_y_el_anticipo_bajan_a_la_par,
     ],
 )
 def test_con_el_mismo_liquido_y_otra_cosa_distinta_no_se_autoriza(
-    cambiar, de_direccion, residente, gerente, obra, muros, archivos_en_memoria, enviada
+    cambiar,
+    de_direccion,
+    control,
+    residente,
+    direccion,
+    gerente,
+    obra,
+    muros,
+    archivos_en_memoria,
+    enviada,
 ):
     vieja = _abrir(de_direccion, enviada)
     antes = enviada.inicio, enviada.fin, enviada.importe, enviada.liquido
     estimaciones.rechazar(gerente, enviada, "Revísala")
     cambiar(
         enviada,
+        control=control,
         residente=residente,
+        direccion=direccion,
         obra=obra,
         muros=muros,
         archivos_en_memoria=archivos_en_memoria,
@@ -215,6 +257,49 @@ def test_con_el_mismo_liquido_y_otra_cosa_distinta_no_se_autoriza(
     assert enviada.estado == POR_AUTORIZAR
     # Solo cambió lo que el caso dice: el periodo, el importe y el líquido son los de antes.
     assert (enviada.inicio, enviada.fin, enviada.importe, enviada.liquido) == antes
+    assert _autorizar(de_direccion, enviada, _abrir(de_direccion, enviada)) == [AUTORIZADA]
+
+
+def _la_retencion_es_de_4000(enviada, residente, **_):
+    _sobrescribe_la_retencion(residente, enviada, "4000")
+
+
+def _el_iva_es_de_8(enviada, control, direccion, **_):
+    iva_por_cambio(enviada.contrato, control, direccion, "8")
+
+
+@pytest.mark.parametrize(
+    ("cambiar", "liquido"),
+    [(_la_retencion_es_de_4000, "$81,000.00"), (_el_iva_es_de_8, "$73,600.00")],
+)
+def test_si_solo_cambia_una_cifra_de_la_caratula_no_se_autoriza(
+    cambiar, liquido, de_direccion, control, residente, direccion, gerente, enviada
+):
+    vieja = _abrir(de_direccion, enviada)
+    assert _liquido_del_titulo(de_direccion, enviada) == "$80,000.00 líquido a pagar"
+    estimaciones.rechazar(gerente, enviada, "Revísala")
+    cambiar(enviada, control=control, residente=residente, direccion=direccion)
+    estimaciones.enviar(residente, enviada.contrato)
+
+    assert _autorizar(de_direccion, enviada, vieja) == [CAMBIO]
+    assert enviada.estado == POR_AUTORIZAR
+    al_dia = _abrir(de_direccion, enviada)
+    assert _liquido_del_titulo(de_direccion, enviada) == f"{liquido} líquido a pagar"
+    assert _autorizar(de_direccion, enviada, al_dia) == [AUTORIZADA]
+
+
+def test_si_el_contrato_gana_una_retencion_sus_saldos_ya_son_otros_y_no_se_autoriza(
+    de_direccion, control, direccion, enviada
+):
+    """La estimación enviada no la lleva, pero su página ya dice el saldo de la retención nueva."""
+    vieja = _abrir(de_direccion, enviada)
+    cambio = contratos.proponer_cambio(
+        control, enviada.contrato, "Vicios ocultos", contratos.RetencionNueva(VICIOS, D("2"))
+    )
+    contratos.autorizar_cambio(direccion, cambio)
+
+    assert _autorizar(de_direccion, enviada, vieja) == [CAMBIO]
+    assert (enviada.estado, enviada.liquido) == (POR_AUTORIZAR, D("80000.00"))
     assert _autorizar(de_direccion, enviada, _abrir(de_direccion, enviada)) == [AUTORIZADA]
 
 
