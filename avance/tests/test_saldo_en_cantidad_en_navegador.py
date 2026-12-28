@@ -161,6 +161,34 @@ def test_escribir_en_otra_la_marca_y_se_guarda_en_cada_partida(navegador):
     assert [f.paso for f in filas[:4]] == [45, 80, 25, 0]
 
 
+def test_borrar_lo_escrito_en_otra_regresa_a_lo_marcado_y_el_lote_se_guarda(navegador):
+    obra = crear_obra()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    cimentacion, muros, muro_pb, *_ = edificio_1_con_diez(obra, control)  # sin medida
+    saldo_inicial.abrir(control, obra)
+    url = reverse("avance:saldo_del_lote", args=[muros.presupuesto.pk, muros.lote_id])
+    pagina = abrir(navegador, control, url, LAPTOP)
+
+    def equivocarse(partida) -> str:
+        otro = pagina.locator(f"[name='otro-{partida.pk}']")
+        otro.press_sequentially("45")
+        assert pagina.locator(f"[name='paso-{partida.pk}'][value='otra']").is_checked()
+        otro.fill("")
+        return pagina.locator(f"[name='paso-{partida.pk}']:checked").input_value()
+
+    pagina.locator(f"[name='paso-{muro_pb.pk}'][value='25']").check(force=True)
+    # Y quien marcó «Otra» antes de escribir regresa a lo que traía la página.
+    pagina.locator(f"[name='paso-{cimentacion.pk}'][value='otra']").check(force=True)
+    assert [equivocarse(p) for p in (cimentacion, muro_pb)] == ["0", "25"]
+    pagina.locator(f"[name='otro-{muros.pk}']").fill("80")
+    with pagina.expect_navigation():
+        pagina.locator("button[name='guardar']").click()
+
+    filas = saldo_inicial.filas(muros.presupuesto, muros.lote)
+    assert [f.paso for f in filas[:4]] == [0, 80, 25, 0]
+
+
 def test_con_medida_escribir_en_otra_la_marca_y_borra_la_cantidad(navegador):
     m = _muros("40", "M2")
     pagina = abrir(navegador, m.control, m.url, LAPTOP)
