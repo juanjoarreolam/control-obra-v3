@@ -633,9 +633,10 @@ def _quitar_partida(request, elegido: Presupuesto) -> Callable[[], None]:
         quitadas = partidas.quitar(request.user, partida)
     except partidas.QuitarRechazado as error:
         return partial(messages.error, request, str(error))
-    n = len(quitadas)
-    texto = f"{_contar(n, 'partida')} de control quitada{'' if n == 1 else 's'}."
-    return partial(messages.success, request, texto)
+    # En los vigentes, como lo dijo la ventana (`Opcion.lotes_al_quitar`).
+    lotes = len(vigente.lotes(elegido, solo=[p.lote_id for p in quitadas if p.lote_id]))
+    donde = f" en {lotes} lotes" if lotes > 1 else ""
+    return partial(messages.success, request, f"{partida.nombre} quitada{donde}.")
 
 
 def renglon(request, pk, renglon_pk):

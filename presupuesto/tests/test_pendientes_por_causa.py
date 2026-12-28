@@ -398,13 +398,14 @@ def test_cada_una_liga_a_su_renglon_en_el_arbol_de_su_lote(client):
 def test_quitar_una_de_las_dos_que_comparten_lote_quita_solo_esa(client, quitada, sigue):
     presupuesto, lotes = con_control_de_obra(client, _muro_n1_del_2_al(3))
     html = _pendientes(client, presupuesto)
+    nombre = partida_de_opus(quitada).nombre
     assert f'name="quitar" value="{partida_de_opus(quitada).pk}"' in elemento(html, COMPARTEN)
 
     respuesta = client.post(
         pantalla_de_partidas(presupuesto), {"quitar": partida_de_opus(quitada).pk}, follow=True
     )
 
-    assert mensajes(respuesta.text) == ["1 partida de control quitada."]
+    assert mensajes(respuesta.text) == [f"{nombre} quitada."]
     html = elemento(respuesta.text, "[data-pendientes]")
     assert [elementos(html, lista) for lista in LISTAS_DE_PENDIENTES] == [[]] * 6
     vigentes = vigente.partidas(presupuesto)
@@ -424,7 +425,7 @@ def test_quitar_la_clave_que_comparte_el_lote_de_la_rama_modelo_pasa_la_clave_a_
         pantalla_de_partidas(presupuesto), {"quitar": partida_de_opus(1020).pk}, follow=True
     )
 
-    assert mensajes(respuesta.text) == ["1 partida de control quitada."]
+    assert mensajes(respuesta.text) == ["Muro N1 quitada."]
     llego = partida_de_opus(2020)
     posicion = vigente.posicion(llego)
     assert [_opus(p) for p in posicion.partidas] == [2020, 3020]
@@ -448,7 +449,7 @@ def test_quitar_la_que_llego_con_su_lote_quita_solo_esa(client):
         pantalla_de_partidas(presupuesto), {"quitar": partida_de_opus(3020).pk}, follow=True
     )
 
-    assert mensajes(respuesta.text) == ["1 partida de control quitada."]
+    assert mensajes(respuesta.text) == ["Muro N1 quitada."]
     vigentes = {_opus(p) for p in vigente.partidas(presupuesto)}
     assert 3020 not in vigentes
     assert 1020 in vigentes
@@ -612,6 +613,6 @@ def test_la_replica_que_llega_con_su_lote_y_queda_sin_lote_queda_fuera_de_los_lo
 
     respuesta = client.post(pantalla_de_partidas(presupuesto), {"quitar": firme.pk}, follow=True)
 
-    assert mensajes(respuesta.text) == ["1 partida de control quitada."]
+    assert mensajes(respuesta.text) == [f"{firme.nombre} quitada."]
     assert sorted(_opus(p) for p in vigente.partidas(presupuesto)) == [14, 24]
     assert elementos(elemento(respuesta.text, "[data-pendientes]"), FUERA) == []
