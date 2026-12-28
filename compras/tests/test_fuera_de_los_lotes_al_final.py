@@ -205,18 +205,21 @@ def _acreditado(g, recepcion) -> dict[str, D]:
 
 
 @pytest.mark.parametrize(
-    ("llegan", "acreditado"),
+    ("llegan", "confirma", "acreditado"),
     [
-        ("4", {"Muros E1": D("2"), "Cimentación E2": D("1"), "fuera": D("1")}),
-        ("8", {"Muros E1": D("2"), "Cimentación E2": D("1"), "fuera": D("5")}),
+        ("4", [], {"Muros E1": D("2"), "Cimentación E2": D("1"), "fuera": D("1")}),
+        # Más de lo que falta: se confirma.
+        ("8", ["Cemento gris"], {"Muros E1": D("2"), "Cimentación E2": D("1"), "fuera": D("5")}),
     ],
 )
 def test_lo_recibido_se_acredita_con_lo_de_fuera_de_los_lotes_al_final(
-    client, g, almacenista, pedido, archivos_en_memoria, llegan, acreditado
+    client, g, almacenista, pedido, archivos_en_memoria, llegan, confirma, acreditado
 ):
     client.force_login(almacenista)
 
-    recepcion = recibir._recibir(client, pedido, archivos_en_memoria, {"Cemento gris": llegan})
+    recepcion = recibir._recibir(
+        client, pedido, archivos_en_memoria, {"Cemento gris": llegan}, confirma=confirma
+    )
 
     assert _acreditado(g, recepcion) == acreditado
 
