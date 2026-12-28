@@ -1565,6 +1565,8 @@ a.avance__paso:focus-visible { z-index: 2; }
 .programa__alcanzado { margin: 0; font-size: var(--t-chico); font-weight: 550; font-variant-numeric: tabular-nums; }
 .fotos-de-avance { display: flex; flex-direction: column; gap: 0.625rem; padding: 1rem; background: var(--surface-alt); border: 1px dashed var(--border-strong); border-radius: var(--radio); }
 .fotos-de-avance__lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 0.5rem; padding: 0; margin: 0; list-style: none; }
+/* Dentro de un .formulario, cuya regla de listas (`.formulario ul`) la pondría una bajo otra. */
+.formulario .fotos-de-avance__lista { display: grid; }
 .fotos-de-avance__lista:empty { display: none; }
 .fotos-de-avance__lista img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radio); }
 /* Del ancho de su miniatura, también dentro del panel de la hoja, donde un botón pide 14rem. */
