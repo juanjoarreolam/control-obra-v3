@@ -23,6 +23,7 @@ from subcontratos.tests.utiles import (
     en_lotes,
 )
 from tests.elementos import elemento, texto
+from tests.envio import envio_al_abrir
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -151,7 +152,8 @@ def test_direccion_la_autoriza_desde_la_pantalla_imprimible(client, control, dir
 
     pantalla = client.get(_url("estimacion", enviada.pk)).text
     assert "Autorizar estimación" in pantalla and "Rechazar" in pantalla
-    client.post(_url("autorizar_estimacion", enviada.pk))
+    envio = envio_al_abrir(client, _url("estimacion", enviada.pk), "[data-autorizar-estimacion]")
+    client.post(_url("autorizar_estimacion", enviada.pk), envio)
     enviada.refresh_from_db()
     assert enviada.estado == EstadoDeEstimacion.AUTORIZADA
 
@@ -304,6 +306,7 @@ def test_quien_la_envio_no_la_autoriza_salvo_direccion(client, obra, direccion, 
     client.force_login(direccion)
 
     assert "Autorizar estimación" in client.get(_url("estimacion", suya.pk)).text
-    client.post(_url("autorizar_estimacion", suya.pk))
+    envio = envio_al_abrir(client, _url("estimacion", suya.pk), "[data-autorizar-estimacion]")
+    client.post(_url("autorizar_estimacion", suya.pk), envio)
     suya.refresh_from_db()
     assert suya.estado == EstadoDeEstimacion.AUTORIZADA
