@@ -23,6 +23,9 @@ conecta o les separa una obra, y dice cuál es el de cada una.
     con_historia(obras) -> {obra_pk}                            # las que ya no cambian de almacén
     AlmacenRechazado(.motivos) / PorConfirmar(.diferencias)
 
+    choques(obra, insumos) -> [ChoqueEntreObras]    # contra las demás obras, antes de publicarlos
+    bloquear_para_publicar(obra) -> bool            # los dos los llama `presupuesto` al publicar
+
     compartir(obras) -> {obra_pk: almacen_pk}  # `ligas`, sin que cambien hasta el fin de la
     fijar(obras) -> {obra_pk: almacen_pk}      # transacción; `fijar`, también sus almacenes
 
@@ -55,13 +58,17 @@ misma clave tiene que estar en la misma unidad de Opus en todas las obras del al
 (`presupuesto.unidad_de_opus`); si trae otra descripción, el administrador la ve y confirma. Las dos
 cosas, solo de lo que se almacena (`_que_se_almacenan`). El almacén que se queda sin obras se borra.
 
+**Publicar** un presupuesto en una obra que comparte almacén compara sus claves con las de las demás
+obras con la misma regla (`choques`, que `almacen.apps` registra en `presupuesto.publicacion`): otra
+unidad es un conflicto que solo se resuelve conservando la del almacén; otra descripción se avisa.
+
 Todo se revisa **con los candados tomados** (ADR 0010, enmienda del 2026-12-28): la liga de la obra
 que se mueve y luego los almacenes que participan, por pk, `FOR UPDATE`. Quien mueve material, pide
 un ajuste o envía un traspaso tiene su liga compartida hasta confirmar (`libro.unidad_de_trabajo`),
-y quien abre un conteo, además, su almacén (`fijar`): o termina antes y aquí ya se ve lo que dejó, o
-espera y sigue en el almacén nuevo. Conectar y separar no se protegen contra el doble envío
-(ADR 0032): el segundo encuentra que ya está hecho y no cambia nada. Cada cambio queda en el
-historial; un rechazo, no.
+y quien abre un conteo o publica, además, su almacén (`fijar`, `bloquear_para_publicar`): o termina
+antes y aquí ya se ve lo que dejó, o espera y sigue en el almacén nuevo. Conectar y separar no se
+protegen contra el doble envío (ADR 0032): el segundo encuentra que ya está hecho y no cambia nada.
+Cada cambio queda en el historial; un rechazo, no.
 """
 
 import hashlib
@@ -91,7 +98,8 @@ from cuentas.listas import en_lista
 from cuentas.lo_mostrado import lo_que_queda
 from obras.models import Obra
 from presupuesto import unidad_de_opus
-from presupuesto.models import Insumo, que_se_compran
+from presupuesto.models import Insumo, que_se_compran, se_compra
+from presupuesto.publicacion import ChoqueEntreObras
 
 # Django no trae FOR SHARE. Por pk, como todo candado de estas filas (ADR 0010).
 _LIGAS_COMPARTIDAS = f"""
@@ -130,8 +138,8 @@ class Movible:
 
 @dataclass(frozen=True)
 class Diferencia:
-    """Una clave que se almacena y no dice lo mismo en la obra que se mueve (`aqui`) que en una de
-    las del almacén (`alla`): los dos insumos."""
+    """Una clave que se almacena y no dice lo mismo en la obra que se mueve o que publica (`aqui`)
+    que en una de las del almacén (`alla`): los dos insumos."""
 
     clave: str
     alla: Insumo
@@ -426,6 +434,72 @@ def descripciones_distintas(obra: Obra, almacen: Almacen) -> list[Diferencia]:
     return _diferencias([obra], almacen, "descripcion", _descripcion)
 
 
+def bloquear_para_publicar(obra) -> bool:
+    """La liga de la obra, compartida, y su almacén, `FOR NO KEY UPDATE`: hasta el fin de la
+    transacción nadie más publica en una de sus obras, le conecta o separa una, ni da de alta una
+    clave en él (`fijar`, `libro.unidad_de_trabajo(altas_en=…)`). No estorba a quien solo mueve
+    material. Lo toma quien publica, con su presupuesto ya tomado (ADR 0010). ¿Comparte almacén?"""
+    suyos = asegurar([obra.pk]).values()
+    filas = Almacen.objects.select_for_update(no_key=True, of=("self",)).filter(pk__in=suyos)
+    list(filas.order_by("pk"))
+    return comun(obra) is not None
+
+
+def choques(obra: Obra, insumos: list[Insumo]) -> list[ChoqueEntreObras]:
+    """Las claves de `insumos` (sin guardar, como quedarían en la obra al publicar) que se almacenan
+    y no dicen lo mismo en las demás obras de su almacén, con la regla de conectar; cada una con
+    todas las obras donde es distinta, por nombre. Ninguna si no comparte almacén. No bloquea.
+
+    La unidad del almacén es la del último movimiento de la clave o, si no se ha movido, la de las
+    demás obras: en la que se publica en esa misma no choca, aunque a otra que no la almacena le
+    haya quedado distinta."""
+    if (almacen := comun(obra)) is None:
+        return []
+    claves = {insumo.clave for insumo in insumos}
+    movidas = _movidas(almacen).filter(clave__in=claves)
+    se_movieron = set(movidas)
+    de_aqui = [i for i in insumos if se_compra(i) or i.clave in se_movieron]
+    otras = Insumo.objects.filter(
+        obra__in=almacen.ligas.exclude(obra=obra).values("obra"), clave__in=claves
+    )
+    de_alla = list(
+        _que_se_almacenan(otras, movidas).select_related("obra").order_by("obra__nombre")
+    )
+    de_unidad = _distintas(de_aqui, de_alla, "unidad", unidad_de_opus.normalizada)
+    unidades = {d.clave: d.alla.unidad for d in reversed(de_unidad)}  # la primera, por nombre
+    unidades |= _unidades_del_ultimo_movimiento(almacen, unidades)
+    otra_unidad: dict[str, dict[int, Insumo]] = {}
+    for d in de_unidad:
+        if not unidad_de_opus.misma(d.aqui.unidad, unidades[d.clave]):
+            otra_unidad.setdefault(d.clave, {})[d.alla.pk] = d.alla
+    otra_descripcion: dict[str, dict[int, Insumo]] = {}
+    for d in _distintas(de_aqui, de_alla, "descripcion", _descripcion):
+        otra_descripcion.setdefault(d.clave, {})[d.alla.pk] = d.alla
+    return [
+        ChoqueEntreObras(
+            clave,
+            unidad=unidades[clave] if clave in otra_unidad else "",
+            en_otra_unidad=list(otra_unidad.get(clave, {}).values()),
+            con_otra_descripcion=list(otra_descripcion.get(clave, {}).values()),
+        )
+        for clave in sorted(otra_unidad.keys() | otra_descripcion.keys())
+    ]
+
+
+def _unidades_del_ultimo_movimiento(almacen: Almacen, claves: Iterable[str]) -> dict[str, str]:
+    """{clave: unidad de Opus del insumo de su último movimiento en el almacén}, de las `claves` que
+    ya se movieron."""
+    if not claves:
+        return {}
+    ultimo = Movimiento.objects.filter(existencia=OuterRef("pk")).order_by("-pk")
+    return dict(
+        Existencia.objects.filter(almacen=almacen, clave__in=claves)
+        .annotate(unidad=Subquery(ultimo.values("insumo__unidad")[:1]))
+        .exclude(unidad=None)
+        .values_list("clave", "unidad")
+    )
+
+
 def huella(diferencias: list[Diferencia]) -> str:
     """Lo que se confirma: qué claves y con qué descripciones. Cambia si cambia cualquiera."""
     vistas = [
@@ -494,9 +568,7 @@ def _diferencias(
     """Las claves que se almacenan y cuyo `campo`, visto con `como_se_compara`, no es el mismo en
     `obras` que en las de `almacen`, por clave y sin repetir lo que ya se dijo. Dos consultas: la
     primera deja solo las escritas distinto, que son pocas."""
-    movidas = Existencia.objects.filter(
-        Exists(Movimiento.objects.filter(existencia=OuterRef("pk"))), almacen=almacen
-    ).values("clave")
+    movidas = _movidas(almacen)
     de_alla = _que_se_almacenan(
         Insumo.objects.filter(obra__in=almacen.ligas.values("obra")), movidas
     )
@@ -507,21 +579,42 @@ def _diferencias(
         .select_related("obra")
         .order_by("clave", "obra__nombre")
     )
-    por_clave: dict[str, list[Insumo]] = {}
-    for insumo in (
+    las_mismas_claves = (
         de_alla.filter(clave__in={i.clave for i in de_aqui})
         .select_related("obra")
         .order_by("obra__nombre")
-    ):
-        por_clave.setdefault(insumo.clave, []).append(insumo)
+    )
     halladas = {}
-    for aqui in de_aqui:
-        suya = como_se_compara(getattr(aqui, campo))
-        for alla in por_clave.get(aqui.clave, []):
-            otra = como_se_compara(getattr(alla, campo))
-            if otra != suya:
-                halladas.setdefault((aqui.pk, otra), Diferencia(aqui.clave, alla, aqui))
+    for d in _distintas(de_aqui, las_mismas_claves, campo, como_se_compara):
+        halladas.setdefault((d.aqui.pk, como_se_compara(getattr(d.alla, campo))), d)
     return list(halladas.values())
+
+
+def _distintas(
+    de_aqui: Iterable[Insumo],
+    de_alla: Iterable[Insumo],
+    campo: str,
+    como_se_compara: Callable[[str], str],
+) -> list[Diferencia]:
+    """Cada pareja de la misma clave cuyo `campo`, visto con `como_se_compara`, no es el mismo, en
+    el orden de `de_aqui` y luego de `de_alla`: la comparación de conectar y de publicar."""
+    por_clave: dict[str, list[Insumo]] = {}
+    for insumo in de_alla:
+        por_clave.setdefault(insumo.clave, []).append(insumo)
+    return [
+        Diferencia(aqui.clave, alla, aqui)
+        for aqui in de_aqui
+        for alla in por_clave.get(aqui.clave, [])
+        if como_se_compara(getattr(aqui, campo)) != como_se_compara(getattr(alla, campo))
+    ]
+
+
+def _movidas(almacen: Almacen) -> QuerySet:
+    """Las claves que ya se movieron en el almacén."""
+    con_movimientos = Exists(Movimiento.objects.filter(existencia=OuterRef("pk")))
+    return Existencia.objects.filter(con_movimientos, almacen=almacen).values_list(
+        "clave", flat=True
+    )
 
 
 def _que_se_almacenan(insumos: QuerySet[Insumo], movidas: QuerySet) -> QuerySet[Insumo]:

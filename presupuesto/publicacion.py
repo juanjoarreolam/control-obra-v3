@@ -3,6 +3,8 @@
     subir(quien, obra, nombre, contenido)  -> ArchivoSubido (o ArchivoInvalido)
     revisar(archivo, presupuesto=None, nombre="", con_avisos=True)
                                            -> Revision: a dónde va y qué cambia, sin escribir nada
+    volver_a_comparar(archivo, revision)   -> None: los conflictos de clave como están ahora, sin
+                                              leer otra vez el archivo
     completar_los_avisos(revision)         -> None: qué renglones cambian y los avisos de las
                                               partidas de una revisión hecha sin ellos, sin leer
                                               otra vez el archivo
@@ -38,6 +40,14 @@ del insumo, y lo capturado en la unidad anterior, sin unidad de compra, se lee e
 Conservar y tomar solo son correctos si es la misma medida con otro nombre (bulto y saco). Por eso
 la revisión avisa con costos (`ConflictoDeInsumo`, «$4,000.00 / TON» y «$4.00 / KG») y un cambio
 de medida se corrige en Opus (ADR 0019).
+
+Varias obras pueden compartir almacén, y ahí la clave es un solo material: también es un conflicto
+que el archivo traiga una clave que se almacena en otra unidad que las demás obras del almacén,
+aunque esta obra todavía no la tenga. Ese solo se resuelve conservando la del almacén, también si
+además choca dentro de la obra; otra descripción solo se avisa (`Revision.otras_descripciones`). Qué
+obras son y cuál es la unidad del almacén lo dice él (`registrar_choques_entre_obras`, ADR 0038), y
+`publicar` lo vuelve a preguntar con el almacén ya tomado: nadie más publica en él, le conecta una
+obra ni da de alta una clave hasta que termine (ADR 0010).
 """
 
 import hashlib
@@ -80,6 +90,9 @@ from presupuesto.versiones import NivelDelArbol, vigente_de
 # Cómo resuelve el administrador una clave que no coincide con la de otro presupuesto de la obra.
 CONSERVAR_LA_DE_LA_OBRA = "obra"
 TOMAR_LA_DEL_ARCHIVO = "archivo"
+# La única de una clave en otra unidad que en el almacén que comparten varias obras. Lleva la unidad
+# que se vio («almacen:bulto»): si mientras tanto el almacén pasó a otra, se vuelve a preguntar.
+CONSERVAR_LA_DEL_ALMACEN = "almacen:"
 RESOLUCIONES = {
     CONSERVAR_LA_DE_LA_OBRA: "Conservar la de la obra",
     TOMAR_LA_DEL_ARCHIVO: "Tomar la de este archivo",
@@ -114,6 +127,40 @@ def registrar_unidades_de_compra(
     return anterior
 
 
+@dataclass(frozen=True)
+class ChoqueEntreObras:
+    """Una clave que no dice lo mismo en la obra que en las demás de su almacén."""
+
+    clave: str
+    # La unidad de Opus del almacén, si la clave llegaría en otra; vacía si solo cambia la
+    # descripción.
+    unidad: str = ""
+    en_otra_unidad: list[Insumo] = field(default_factory=list)  # Los de las demás obras,
+    con_otra_descripcion: list[Insumo] = field(default_factory=list)  # por nombre de la obra.
+
+
+@dataclass(frozen=True)
+class FuenteDeChoques:
+    """Lo que sabe quien conoce qué obras comparten almacén. `choques(obra, insumos)`: cuáles de
+    `insumos` (sin guardar, como quedarían en la obra) chocan con los de las demás; solo lee, y
+    nada si la obra no comparte. `bloquear(obra)`: ninguna otra obra del almacén publica, entra o
+    da de alta una clave hasta el fin de la transacción; dice si la obra comparte."""
+
+    bloquear: Callable[[Obra], bool]
+    choques: Callable[[Obra, list[Insumo]], list[ChoqueEntreObras]]
+
+
+_entre_obras: FuenteDeChoques | None = None
+
+
+def registrar_choques_entre_obras(fuente: FuenteDeChoques | None) -> FuenteDeChoques | None:
+    """Declara cómo se comparan los insumos de una obra con los de las que comparten su almacén (lo
+    hace el almacén al arrancar) y devuelve la fuente anterior. Sin fuente, ninguna comparte."""
+    global _entre_obras
+    anterior, _entre_obras = _entre_obras, fuente
+    return anterior
+
+
 # ¿La obra tiene abierto su saldo inicial de avance? `presupuesto` no conoce el avance (capas).
 FuenteDelSaldoInicial = Callable[[Obra], bool]
 _saldo_inicial_abierto: FuenteDelSaldoInicial | None = None
@@ -144,10 +191,12 @@ def subir(quien, obra, nombre: str, contenido: bytes) -> ArchivoSubido:
 @dataclass(frozen=True)
 class ConflictoDeInsumo:
     """Una clave del archivo con otra unidad o descripción que en otro presupuesto de la obra,
-    o con otra unidad que un insumo con historia."""
+    con otra unidad que un insumo con historia o con otra que en el almacén que la obra comparte
+    (`con_el_almacen`)."""
 
     clave: str
-    insumo: Insumo  # Como está hoy en la obra.
+    # Como está hoy en la obra. None solo con el almacén: la obra todavía no la tiene.
+    insumo: Insumo | None
     unidad: str  # Como viene en el archivo.
     descripcion: str
     costo: Decimal  # Como viene en el archivo: por su unidad, no por la de la obra.
@@ -155,11 +204,47 @@ class ConflictoDeInsumo:
     usos: list[str] = field(default_factory=list)  # Dónde tiene historia («almacén», …).
     # Las que dejarían de aplicarle en la obra si toma la unidad del archivo («1 SACO = 0.05 TON»).
     unidades_de_compra: list[str] = field(default_factory=list)
+    # Si choca con el almacén, su unidad y los insumos de las demás obras que la tienen distinta.
+    unidad_del_almacen: str = ""
+    de_otras_obras: list[Insumo] = field(default_factory=list)
+
+    @property
+    def con_el_almacen(self) -> bool:
+        return bool(self.unidad_del_almacen)
 
     @property
     def cambia_la_unidad(self) -> bool:
         """Si el archivo trae otra unidad; «jor» y «Jor.» son la misma."""
-        return not unidad_de_opus.misma(self.insumo.unidad, self.unidad)
+        return self.con_el_almacen or not unidad_de_opus.misma(self.insumo.unidad, self.unidad)
+
+    @property
+    def unidad_al_conservar(self) -> str:
+        """Con la que se queda la clave en la obra si no toma la del archivo: la suya, salvo que
+        no la tenga o que tampoco sea la del almacén."""
+        if self.insumo is not None and (
+            not self.con_el_almacen
+            or unidad_de_opus.misma(self.insumo.unidad, self.unidad_del_almacen)
+        ):
+            return self.insumo.unidad
+        return self.unidad_del_almacen
+
+    @property
+    def opciones(self) -> dict[str, str]:
+        """Con qué se resuelve: {valor: rótulo}."""
+        if not self.con_el_almacen:
+            return RESOLUCIONES
+        unidad = self.unidad_al_conservar
+        return {f"{CONSERVAR_LA_DEL_ALMACEN}{unidad}": f"Conservar la del almacén ({unidad})"}
+
+
+@dataclass(frozen=True)
+class OtraDescripcion:
+    """Una clave del archivo con otra descripción que en otras obras del mismo almacén: se avisa y
+    no impide publicar."""
+
+    clave: str
+    descripcion: str  # Como viene en el archivo.
+    de_otras_obras: list[Insumo]
 
 
 @dataclass
@@ -179,6 +264,8 @@ class Revision:
     mismo_archivo: bool = False  # El archivo de Opus ya es el origen de `presupuesto`.
     cambio_de_archivo: bool = False  # Otro archivo de Opus que conserva la mayoría de los IDs.
     conflictos: list[ConflictoDeInsumo] = field(default_factory=list)
+    # Solo si la obra comparte almacén; no bloquean la publicación.
+    otras_descripciones: list[OtraDescripcion] = field(default_factory=list)
     errores: list[str] = field(default_factory=list)
     # Partidas de la rama modelo que el archivo pasa a otro lote, con o sin réplicas (no bloquean
     # la publicación); las que deja sin lote las nombra `fuera_de_los_lotes`. De ellas, las que
@@ -393,8 +480,17 @@ class Revision:
         ]
 
     @property
+    def conflictos_en_la_obra(self) -> list[ConflictoDeInsumo]:
+        return [c for c in self.conflictos if not c.con_el_almacen]
+
+    @property
+    def conflictos_con_el_almacen(self) -> list[ConflictoDeInsumo]:
+        return [c for c in self.conflictos if c.con_el_almacen]
+
+    @property
     def cambia_alguna_unidad(self) -> bool:
-        return any(c.cambia_la_unidad for c in self.conflictos)
+        """De los conflictos en la obra: los del almacén siempre la cambian."""
+        return any(c.cambia_la_unidad for c in self.conflictos_en_la_obra)
 
 
 @dataclass(frozen=True)
@@ -447,10 +543,10 @@ def revisar(
         nombre=presupuesto.nombre if presupuesto else (nombre.strip() or _recortado(opus)),
         numero=1 if anterior is None else anterior.numero + 1,
         mismo_archivo=mismo_archivo is not None,
-        conflictos=_conflictos(obra, presupuesto, opus),
         sin_salario_base=opus.sin_salario_base(),
         varios_salarios_base=opus.con_varios_salarios_base(),
     )
+    volver_a_comparar(archivo, revision)
     # Las reglas del árbol (niveles, partidas), sobre el archivo convertido al árbol de una
     # versión: los renglones que el presupuesto ya publicó con su `Renglon`.
     publicados = (
@@ -496,6 +592,15 @@ def revisar(
                 "todavía no está disponible."
             )
     return revision
+
+
+def volver_a_comparar(archivo: ArchivoSubido, revision: Revision) -> None:
+    """Pone en `revision`, que es de `archivo`, los conflictos de clave y las otras descripciones
+    como están ahora, sin leer otra vez el archivo: otra obra del almacén pudo publicar, o entrar en
+    él, desde que se revisó."""
+    revision.conflictos, revision.otras_descripciones = _comparar_los_insumos(
+        archivo.obra, revision.presupuesto, revision.opus
+    )
 
 
 def completar_los_avisos(revision: Revision) -> None:
@@ -565,13 +670,16 @@ def publicar(
     revision: Revision | None = None,
 ) -> Publicacion:
     """Publica el archivo como versión vigente; `PublicacionRechazada` si la revisión no lo
-    permite. `resoluciones` da, por clave en conflicto, `"obra"` o `"archivo"`. Devuelve la
-    versión con lo que la réplica en los lotes nuevos no pudo hacer.
+    permite. `resoluciones` da, por clave en conflicto, una de sus `opciones`: `"obra"` o
+    `"archivo"` o, si choca con el almacén, solo la de conservar la suya (`"almacen:bulto"`).
+    Devuelve la versión con lo que la réplica en los lotes nuevos no pudo hacer.
 
     `revision`: la de este archivo, `presupuesto` y `nombre` que el llamador ya hizo (la vista,
     con `con_avisos=False`), para no leer otra vez el archivo. Se usa si, con el presupuesto ya
     bloqueado, el número de versión sigue siendo el suyo; si otra publicación ganó mientras
-    tanto, se revisa otra vez contra la nueva vigente. No se modifica.
+    tanto, se revisa otra vez contra la nueva vigente. Si la obra comparte almacén, los
+    conflictos de clave se comparan otra vez con él ya tomado: si aparece uno sin resolver, se
+    rechaza. No se modifica.
 
     `nivel_de_lotificacion` se elige solo en la versión base (None: sin lotes); las siguientes
     heredan el del presupuesto y crean lotes para los agrupadores nuevos de ese nivel. Para
@@ -593,10 +701,16 @@ def publicar(
         # lotificación), no como estaba al revisar: control de obra pudo elegir mientras tanto. En
         # una copia: la revisión del llamador se queda con el suyo.
         revision = replace(revision, presupuesto=bloqueado)
+    # Después del presupuesto y antes de escribir los insumos (ADR 0010), comparta o no: así tampoco
+    # la conectan a otro almacén mientras se publica.
+    comparte = _entre_obras is not None and _entre_obras.bloquear(archivo.obra)
+    if comparte or revision.conflictos_con_el_almacen:
+        revision = replace(revision)
+        volver_a_comparar(archivo, revision)
     resoluciones = resoluciones or {}
     errores = list(revision.errores)
     sin_resolver = [
-        c.clave for c in revision.conflictos if resoluciones.get(c.clave) not in RESOLUCIONES
+        c.clave for c in revision.conflictos if resoluciones.get(c.clave) not in c.opciones
     ]
     if sin_resolver:
         errores.append("Falta decidir la unidad y descripción de: " + ", ".join(sin_resolver) + ".")
@@ -627,7 +741,12 @@ def publicar(
         resoluciones=resoluciones,
         publicada_por=quien,
     )
-    explosiones = _escribir_explosion(version, opus, resoluciones)
+    conservadas = {
+        c.clave: c.unidad_al_conservar
+        for c in revision.conflictos
+        if resoluciones[c.clave] != TOMAR_LA_DEL_ARCHIVO
+    }
+    explosiones = _escribir_explosion(version, opus, conservadas)
     _escribir_renglones(version, opus, explosiones)
     # El árbol de la versión nueva, una sola vez: para sus lotes y para las partidas.
     arbol = versiones.arbol_de(version)
@@ -767,9 +886,57 @@ def _errores_de_nivel(revision: Revision, nivel: int | None) -> list[str]:
     return []
 
 
-def _conflictos(obra, presupuesto, opus: PresupuestoOpus) -> list[ConflictoDeInsumo]:
+def _comparar_los_insumos(
+    obra, presupuesto, opus: PresupuestoOpus
+) -> tuple[list[ConflictoDeInsumo], list[OtraDescripcion]]:
+    """Las claves del archivo que chocan: dentro de la obra (`_conflictos_en_la_obra`) o con las
+    demás obras de su almacén. Si chocan con las dos, manda el almacén y sale un solo conflicto. Y
+    las que en esas obras tienen otra descripción."""
+    en_la_obra, insumos = _conflictos_en_la_obra(obra, presupuesto, opus)
+    if _entre_obras is None:
+        return list(en_la_obra.values()), []
+    recursos = opus.hojas_por_clave()
+    candidatos = [_como_viene(obra, recurso) for recurso in recursos]
+    # Y como quedarían las que chocan en la obra si se conserva la suya: tampoco puede ser otra que
+    # la del almacén (una clave que no se almacenaba y que el archivo pasa a material).
+    for recurso in recursos:
+        if recurso.clave in en_la_obra:
+            conservado = _como_viene(obra, recurso)
+            conservado.unidad = insumos[recurso.clave].unidad
+            candidatos.append(conservado)
+    choques = {choque.clave: choque for choque in _entre_obras.choques(obra, candidatos)}
+    conflictos, descripciones = [], []
+    for recurso in recursos:
+        conflicto, choque = en_la_obra.get(recurso.clave), choques.get(recurso.clave)
+        if choque is not None and choque.unidad:
+            conflicto = replace(
+                conflicto
+                or ConflictoDeInsumo(
+                    clave=recurso.clave,
+                    insumo=insumos.get(recurso.clave),
+                    unidad=recurso.unidad,
+                    descripcion=recurso.descripcion,
+                    costo=recurso.costo,
+                    presupuestos=[],
+                ),
+                unidad_del_almacen=choque.unidad,
+                de_otras_obras=choque.en_otra_unidad,
+            )
+        if conflicto is not None:
+            conflictos.append(conflicto)
+        if choque is not None and choque.con_otra_descripcion:
+            descripciones.append(
+                OtraDescripcion(recurso.clave, recurso.descripcion, choque.con_otra_descripcion)
+            )
+    return conflictos, descripciones
+
+
+def _conflictos_en_la_obra(
+    obra, presupuesto, opus: PresupuestoOpus
+) -> tuple[dict[str, ConflictoDeInsumo], dict[str, Insumo]]:
     """Claves del archivo con otra unidad o descripción en otro presupuesto vigente de la obra,
-    o con otra unidad que un insumo de la obra con historia.
+    o con otra unidad que un insumo de la obra con historia, en el orden del archivo; y los insumos
+    de la obra con las claves del archivo. Los dos, por clave.
 
     Dentro del mismo presupuesto, un cambio de unidad o descripción es una modificación en Opus,
     salvo el de unidad de un insumo con historia.
@@ -795,7 +962,7 @@ def _conflictos(obra, presupuesto, opus: PresupuestoOpus) -> list[ConflictoDeIns
     dejan_de_aplicar = (
         _unidades_de_compra(otra_unidad) if _unidades_de_compra is not None and otra_unidad else {}
     )
-    conflictos = []
+    conflictos = {}
     for recurso in opus.hojas_por_clave():
         insumo = en_la_obra.get(recurso.clave)
         if insumo is None:
@@ -805,27 +972,25 @@ def _conflictos(obra, presupuesto, opus: PresupuestoOpus) -> list[ConflictoDeIns
             recurso.descripcion,
         )
         if en_otros or insumo in historia:
-            conflictos.append(
-                ConflictoDeInsumo(
-                    clave=recurso.clave,
-                    insumo=insumo,
-                    unidad=recurso.unidad,
-                    descripcion=recurso.descripcion,
-                    costo=recurso.costo,
-                    presupuestos=sorted(usos.get(insumo.pk, ())),
-                    usos=historia.get(insumo, []),
-                    unidades_de_compra=dejan_de_aplicar.get(insumo.pk, []),
-                )
+            conflictos[recurso.clave] = ConflictoDeInsumo(
+                clave=recurso.clave,
+                insumo=insumo,
+                unidad=recurso.unidad,
+                descripcion=recurso.descripcion,
+                costo=recurso.costo,
+                presupuestos=sorted(usos.get(insumo.pk, ())),
+                usos=historia.get(insumo, []),
+                unidades_de_compra=dejan_de_aplicar.get(insumo.pk, []),
             )
-    return conflictos
+    return conflictos, en_la_obra
 
 
 def _escribir_explosion(
-    version: Version, opus: PresupuestoOpus, resoluciones: dict[str, str]
+    version: Version, opus: PresupuestoOpus, conservadas: dict[str, str]
 ) -> dict[int, ExplosionPorUnidad]:
     """La explosión por unidad de cada concepto, apuntando a los insumos de la obra, y el salario
     base y el FSR de su mano de obra en esta versión."""
-    insumos = _insumos_de_la_obra(version.presupuesto.obra, opus, resoluciones)
+    insumos = _insumos_de_la_obra(version.presupuesto.obra, opus, conservadas)
     SalarioDeVersion.objects.bulk_create(
         SalarioDeVersion(
             version=version,
@@ -856,20 +1021,32 @@ def _escribir_explosion(
 _CAMPOS_DE_INSUMO = ("descripcion", "unidad", "tipo", "naturaleza", "costo")
 
 
-def _insumos_de_la_obra(obra, opus: PresupuestoOpus, resoluciones) -> dict[str, Insumo]:
+def _como_viene(obra, recurso: Recurso) -> Insumo:
+    """El insumo de la obra como lo trae el archivo, sin guardar."""
+    datos = {campo: getattr(recurso, campo) for campo in _CAMPOS_DE_INSUMO}
+    return Insumo(obra=obra, clave=recurso.clave, **datos)
+
+
+def _insumos_de_la_obra(
+    obra, opus: PresupuestoOpus, conservadas: dict[str, str]
+) -> dict[str, Insumo]:
     """Los insumos hoja del archivo como insumos de la obra (únicos por clave): crea los que
-    faltan y pone en los demás lo que trae el archivo, salvo la unidad y descripción que el
-    administrador decidió conservar."""
+    faltan y pone en los demás lo que trae el archivo, salvo la descripción y la unidad de los que
+    el administrador decidió conservar (`conservadas`, {clave: su unidad}). Si uno de esos es nuevo
+    en la obra (se conserva la unidad del almacén), lleva la descripción del archivo."""
     existentes = {i.clave: i for i in Insumo.objects.filter(obra=obra)}
     nuevos, cambiados = [], []
     for recurso in opus.hojas_por_clave():
         datos = {campo: getattr(recurso, campo) for campo in _CAMPOS_DE_INSUMO}
         insumo = existentes.get(recurso.clave)
+        conservada = conservadas.get(recurso.clave)
+        if conservada is not None:
+            datos["unidad"] = conservada
         if insumo is None:
             nuevos.append(Insumo(obra=obra, clave=recurso.clave, **datos))
             continue
-        if resoluciones.get(recurso.clave) == CONSERVAR_LA_DE_LA_OBRA:
-            del datos["descripcion"], datos["unidad"]
+        if conservada is not None:
+            del datos["descripcion"]
         if any(getattr(insumo, campo) != valor for campo, valor in datos.items()):
             for campo, valor in datos.items():
                 setattr(insumo, campo, valor)
