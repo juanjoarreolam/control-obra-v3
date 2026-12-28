@@ -470,10 +470,13 @@ def autorizar(
     pantalla y no compara."""
     contrato = contratos.bloquear(estimacion.contrato)
     estimacion = _por_autorizar(quien, contrato, estimacion)
-    if huella_vista is not None and huella_vista != huella(_contenido(estimacion)):
-        raise EstimacionRechazada(
-            f"La {estimacion} cambió desde que abriste la pantalla: revísala y vuelve a autorizar."
-        )
+    contratos.exigir_lo_que_se_vio(
+        huella_vista,
+        lambda: huella(_contenido(estimacion)),
+        f"La {estimacion}",
+        revisa="revísala",
+        rechazo=EstimacionRechazada,
+    )
     estimacion.estado = EstadoDeEstimacion.AUTORIZADA
     estimacion.autorizada_por, estimacion.autorizada_en = quien, timezone.now()
     estimacion.dias_de_credito = contrato.dias_de_credito

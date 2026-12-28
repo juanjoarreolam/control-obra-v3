@@ -10,25 +10,26 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from avance.tests.utiles import el_maistro
 from presupuesto.tests.utiles import prototipo_de_cuatro_niveles
 from subcontratos import contratos
 from subcontratos.models import EstadoDeCambio
 from subcontratos.tests.utiles import (
     HERRERIA,
-    a_mediodia,
+    anticipo_por_cambio,
     autorizado,
+    cambio_de_iva,
     con_alcance,
-    con_rol,
+    con_anticipo,
     contrato,
     en_lotes,
     envio_del_cambio,
+    iva_por_cambio,
+    pago_del_anticipo,
 )
 from tests.elementos import elemento, mensajes, texto
 from tests.envio import como_datos, lo_que_manda
-from tests.fotos_de_avance import capturar_con_foto
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("el_6_de_octubre")]
 
 AUTORIZAR = "[data-autorizar-cambio]"
 CAMBIO = "El cambio 2 del C-1 cambió desde que abriste la pantalla: revísalo y vuelve a autorizar."
@@ -36,19 +37,9 @@ AUTORIZADO = "Cambio 2 al C-1 autorizado."
 POR_AUTORIZAR = EstadoDeCambio.POR_AUTORIZAR
 
 
-@pytest.fixture(autouse=True)
-def el_6_de_octubre(time_machine):
-    a_mediodia(time_machine, 6)
-
-
 @pytest.fixture
 def presupuesto(obra, control):
     return prototipo_de_cuatro_niveles(obra, control, edificios=4)
-
-
-@pytest.fixture
-def pb(muros):
-    return muros["Muro PB"]
 
 
 @pytest.fixture
@@ -64,13 +55,6 @@ def uno(c1):
 @pytest.fixture
 def dos(c1):
     return c1.cambios.get(numero=2)
-
-
-@pytest.fixture
-def de_direccion(client, direccion):
-    """El cliente de dirección: sus pestañas."""
-    client.force_login(direccion)
-    return client
 
 
 def _bloque(cliente, cambio) -> str:
@@ -128,18 +112,65 @@ def test_un_cambio_que_solo_agrega_un_anticipo_no_lo_frena(
     assert contratos.monto(c1) == D("160000.00")
 
 
-# Cuenta el avance de hoy de los lotes que entran y de los que salen.
+CAMBIO_1 = CAMBIO.replace("cambio 2", "cambio 1")
 
 
-@pytest.fixture
-def capturar(obra, residente, pb, archivos_en_memoria):
-    """El residente captura «Muro PB» de un edificio en ese paso."""
+def _entran_dos_lotes(c1, control, dos, **_):
+    return dos
 
-    def _capturar(edificio: int, paso: int):
-        lote, maistro = en_lotes(pb, edificio), el_maistro(obra)
-        capturar_con_foto(archivos_en_memoria, residente, obra, lote, paso, maistro=maistro)
 
-    return _capturar
+def _entra_el_muro_n1(c1, control, muros, **_):
+    n1 = muros["Muro N1"]
+    entra = contratos.Entra(n1.clave, en_lotes(n1, 1), D("30000"))
+    return contratos.proponer_cambio(control, c1, "Entra el Muro N1", entra)
+
+
+def _entra_un_lote_terminado(c1, control, pb, capturar, **_):
+    capturar(3, 100)
+    entra = contratos.Entra(pb.clave, en_lotes(pb, 3))
+    return contratos.proponer_cambio(control, c1, "Entra el Lote 3", entra)
+
+
+@pytest.mark.parametrize(
+    ("el_otro", "dice"),
+    [
+        pytest.param(
+            _entran_dos_lotes,
+            "en 4 lotes: el monto pasa de $160,000.00 a $180,000.00 (+$20,000.00)",
+            id="dos-lotes-mas",
+        ),
+        pytest.param(
+            _entra_el_muro_n1,
+            "en 2 lotes: el monto pasa de $110,000.00 a $120,000.00 (+$10,000.00)",
+            id="otra-posicion",
+        ),
+        pytest.param(
+            _entra_un_lote_terminado,
+            "en 3 lotes: el monto pasa de $80,000.00 a $90,000.00 (+$10,000.00)",
+            id="un-lote-terminado",
+        ),
+    ],
+)
+def test_si_otro_cambio_movio_los_lotes_o_el_monto_el_de_precio_no_se_autoriza(
+    el_otro, dice, de_direccion, direccion, control, c1, pb, muros, uno, dos, capturar
+):
+    """El precio pasa de lo mismo a lo mismo: solo se mueven los lotes o el monto que dice."""
+    del_precio = "de $40,000.00 a $45,000.00 por lote, "
+    vieja = envio_del_cambio(de_direccion, uno)
+    assert _dice(de_direccion, uno).endswith(
+        f"{del_precio}en 2 lotes: el monto pasa de $80,000.00 a $90,000.00 (+$10,000.00)"
+    )
+    otro = el_otro(c1, control=control, pb=pb, muros=muros, dos=dos, capturar=capturar)
+    contratos.autorizar_cambio(direccion, otro)
+
+    assert _autorizar(de_direccion, uno, vieja) == [CAMBIO_1]
+    assert uno.estado == POR_AUTORIZAR
+    al_dia = envio_del_cambio(de_direccion, uno)
+    assert _dice(de_direccion, uno).endswith(f"{del_precio}{dice}")
+    assert _autorizar(de_direccion, uno, al_dia) == ["Cambio 1 al C-1 autorizado."]
+
+
+# Cuenta el avance de hoy de los lotes que entran y de los que salen, y a qué lote entran.
 
 
 def test_si_avanzo_un_lote_que_entra_no_se_autoriza(de_direccion, c1, dos, capturar):
@@ -153,6 +184,26 @@ def test_si_avanzo_un_lote_que_entra_no_se_autoriza(de_direccion, c1, dos, captu
     assert _dice(de_direccion, dos).endswith("suman $70,000.00 al monto")
     assert _autorizar(de_direccion, dos, al_dia) == [AUTORIZADO]
     assert contratos.monto(c1) == D("150000.00")
+
+
+def test_si_una_version_paso_de_lote_lo_que_entra_no_se_autoriza(de_direccion, c1, pb, dos):
+    """Con el mismo avance, el mismo precio y la misma suma, entrarían a otros lotes."""
+    vieja = envio_del_cambio(de_direccion, dos)
+    # Como las deja una versión que cruza los muros de los Edificios 3 y 4, directo en la base.
+    del_3, del_4 = en_lotes(pb, 3, 4)
+    del_3.lote, del_4.lote = del_4.lote, del_3.lote
+    for partida in (del_3, del_4):
+        partida.save(update_fields=["lote"])
+
+    assert _autorizar(de_direccion, dos, vieja) == [CAMBIO]
+    assert dos.estado == POR_AUTORIZAR
+
+    al_dia = envio_del_cambio(de_direccion, dos)
+    dice = _dice(de_direccion, dos)
+    assert "Entrega de Edificio 4 (se propuso en Entrega de Edificio 3)" in dice
+    assert dice.endswith("suman $80,000.00 al monto")
+    assert _autorizar(de_direccion, dos, al_dia) == [AUTORIZADO]
+    assert contratos.monto(c1) == D("160000.00")
 
 
 @pytest.fixture
@@ -226,6 +277,8 @@ def _iva(c1, pb, porcentaje):
         ),
         # Ya no le cambiaría el IVA al contrato, aunque diga lo mismo.
         pytest.param(_iva, "8", "8", "El IVA pasa a 8 %", "El IVA pasa a 8 %", id="iva"),
+        # Ya pasaría de 10 % y no de 16 %, aunque diga lo mismo.
+        pytest.param(_iva, "8", "10", "El IVA pasa a 8 %", "El IVA pasa a 8 %", id="iva-de-hoy"),
     ],
 )
 def test_si_otro_cambio_movio_lo_mismo_no_se_autoriza(
@@ -242,6 +295,75 @@ def test_si_otro_cambio_movio_lo_mismo_no_se_autoriza(
     al_dia = envio_del_cambio(de_direccion, tres)
     assert _dice(de_direccion, tres).endswith(dice)
     assert _autorizar(de_direccion, tres, al_dia) == ["Cambio 3 al C-1 autorizado."]
+
+
+@pytest.fixture
+def pasa_a_8(obra, control, direccion, muros):
+    """El C-1 con IVA de 16 % y un anticipo de $100,000.00 sin pagar, y su cambio 1, que pasa el
+    IVA a 8 %."""
+    return cambio_de_iva(con_anticipo(obra, control, direccion, muros, iva="16"), control, "8")
+
+
+FALTA_DE_116000 = (
+    "El IVA pasa a 8 %. Lo que falta por pagar del anticipo pasa de $116,000.00 a $108,000.00."
+)
+
+
+def _otro_anticipo(elegido, control, direccion, _):
+    anticipo_por_cambio(elegido, control, direccion, "30000", 6)
+
+
+def _otro_iva(elegido, control, direccion, _):
+    iva_por_cambio(elegido, control, direccion, "0")
+
+
+def _pagan_la_mitad(elegido, control, direccion, contabilidad):
+    pago_del_anticipo(contabilidad, elegido, "58000")
+
+
+@pytest.mark.parametrize(
+    ("mover", "dice"),
+    [
+        pytest.param(
+            _otro_anticipo,
+            "Lo que falta por pagar del anticipo pasa de $150,800.00 a $140,400.00.",
+            id="otro-anticipo",
+        ),
+        pytest.param(
+            _otro_iva,
+            "Lo que falta por pagar del anticipo pasa de $100,000.00 a $108,000.00.",
+            id="otro-iva",
+        ),
+        pytest.param(
+            _pagan_la_mitad,
+            "Lo ya pagado del anticipo conserva su IVA; lo que falta por pagar pasa de $58,000.00 "
+            "a $54,000.00.",
+            id="un-pago",
+        ),
+    ],
+)
+def test_si_se_movio_lo_que_falta_del_anticipo_el_de_iva_no_se_autoriza(
+    mover, dice, de_direccion, direccion, control, contabilidad_de_serie, pasa_a_8
+):
+    vieja = envio_del_cambio(de_direccion, pasa_a_8)
+    assert _dice(de_direccion, pasa_a_8) == FALTA_DE_116000
+    mover(pasa_a_8.contrato, control, direccion, contabilidad_de_serie)
+
+    assert _autorizar(de_direccion, pasa_a_8, vieja) == [CAMBIO_1]
+    assert pasa_a_8.estado == POR_AUTORIZAR
+    al_dia = envio_del_cambio(de_direccion, pasa_a_8)
+    assert _dice(de_direccion, pasa_a_8) == f"El IVA pasa a 8 %. {dice}"
+    assert _autorizar(de_direccion, pasa_a_8, al_dia) == ["Cambio 1 al C-1 autorizado."]
+
+
+def test_un_cambio_de_precio_no_frena_al_de_iva(de_direccion, direccion, control, pb, pasa_a_8):
+    elegido = pasa_a_8.contrato
+    otro = contratos.proponer_cambio(control, elegido, "Sube", _precio(elegido, pb, "450000"))
+    vieja = envio_del_cambio(de_direccion, pasa_a_8)
+    contratos.autorizar_cambio(direccion, otro)
+
+    assert _dice(de_direccion, pasa_a_8) == FALTA_DE_116000
+    assert _autorizar(de_direccion, pasa_a_8, vieja) == ["Cambio 1 al C-1 autorizado."]
 
 
 def test_si_otro_cambio_movio_el_precio_del_lote_que_sale_no_se_autoriza(
@@ -274,14 +396,6 @@ def test_si_el_lote_que_sale_volvio_a_entrar_con_otra_base_no_se_autoriza(
 
 
 # Sin ver costos funciona igual, y no enseña montos.
-
-
-@pytest.fixture
-def de_beto(client, obra, direccion):
-    """El cliente de Beto: autoriza contratos en la obra sin ver costos."""
-    beto = con_rol(obra, direccion, "Beto", "subcontratos.ver", "subcontratos.autorizar")
-    client.force_login(beto)
-    return client
 
 
 def test_a_quien_no_ve_costos_se_le_pide_revisarlo_sin_decirle_montos(de_beto, direccion, uno, dos):
