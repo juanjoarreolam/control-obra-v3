@@ -3,9 +3,9 @@
 `static/js/capturas.js`), para un insumo: buscar en el catálogo de unidades, leer al revés la
 equivalencia que se escribe, dar de alta una unidad de compra y convertir lo escrito al cambiar de
 unidad. Las cuentas las hace `almacen.unidades`: el navegador nunca convierte ni redondea. Las
-de la ventana las usa quien da de alta unidades en la obra del insumo (la regla única,
-`almacen.acceso.da_de_alta_unidades`); la de convertir, quien abre ahí una captura con el
-selector (`almacen.acceso.convierte_unidades`), aunque no dé de alta. A los demás, 403.
+de la ventana las usa quien da de alta unidades en alguna obra del almacén de la del insumo (la
+regla única, `almacen.acceso.da_de_alta_unidades`); la de convertir, quien abre ahí una captura con
+el selector (`almacen.acceso.convierte_unidades`), aunque no dé de alta. A los demás, 403.
 
 Convertir va en dos rutas: la de una cantidad (`convertir`, por GET, con el molde y el precio),
 para las capturas de un campo, y la de varias (`convertir_cantidades`, por POST y en JSON), para las
@@ -24,7 +24,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
 from almacen import topes, unidades
-from almacen.acceso import convierte_unidades, da_de_alta_unidades
+from almacen.acceso import convierte_unidades, da_de_alta_unidades, donde_da_de_alta_unidades
 from almacen.cifras import cifra, equivale, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
 from almacen.models import Movimiento, RenglonDeConteo, UnidadDeCompra
@@ -71,10 +71,11 @@ def equivalencia(request, insumo_pk):
 @require_POST
 def alta(request, insumo_pk):
     """Da de alta `nombre` con su `factor` (1 nombre = factor de la unidad de Opus; con `sentido`
-    `al_reves`, 1 de Opus = factor de la nueva) para el insumo, desde su obra. Responde la
-    unidad (201); si la clave ya la tiene, `ya_existe` con la que tiene; si el nombre es nuevo en
-    el catálogo y se parece a otros, los `parecidos`, y se agrega hasta que se confirma
-    (`confirmar`); si no se puede, el `error` (400)."""
+    `al_reves`, 1 de Opus = factor de la nueva) para el insumo, desde la obra donde puede
+    (`acceso.donde_da_de_alta_unidades`). Responde la unidad (201); si la
+    clave ya la tiene, `ya_existe` con la que tiene; si el nombre es nuevo en el catálogo y se
+    parece a otros, los `parecidos`, y se agrega hasta que se confirma (`confirmar`); si no se
+    puede, el `error` (400)."""
     insumo = _del_que_da_de_alta(request, insumo_pk)
     form = FormularioDeLaVentana(request.POST)
     if not form.is_valid():
@@ -83,7 +84,13 @@ def alta(request, insumo_pk):
     if not request.POST.get("confirmar") and (parecidos := unidades.parecidos(nombre)):
         return JsonResponse({"parecidos": parecidos})
     try:
-        unidad = unidades.definir(request.user, insumo, nombre, form.factor_de_la_unidad())
+        unidad = unidades.definir(
+            request.user,
+            insumo,
+            nombre,
+            form.factor_de_la_unidad(),
+            desde=donde_da_de_alta_unidades(request.user, insumo.obra),
+        )
     except unidades.YaExiste as error:
         return JsonResponse({"ya_existe": _opcion(error.unidad), "mensaje": str(error)})
     except unidades.UnidadRechazada as error:
@@ -365,10 +372,10 @@ def _del_que_convierte(request, insumo_pk) -> Insumo:
     return _el_insumo(request, insumo_pk, convierte_unidades)
 
 
-def _el_insumo(request, insumo_pk, puede_en_la_obra) -> Insumo:
-    """El insumo de la ruta (404 si no existe); 403 si `puede_en_la_obra(usuario, su obra)` no."""
+def _el_insumo(request, insumo_pk, puede) -> Insumo:
+    """El insumo de la ruta (404 si no existe); 403 si `puede(usuario, su obra)` no."""
     insumo = get_object_or_404(Insumo.objects.select_related("obra"), pk=insumo_pk)
-    if not puede_en_la_obra(request.user, insumo.obra):
+    if not puede(request.user, insumo.obra):
         raise PermissionDenied
     return insumo
 

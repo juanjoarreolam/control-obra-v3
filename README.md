@@ -1010,15 +1010,22 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   (ADR 0010). El almacén que se queda sin obras se borra. Una obra creada con `bulk_create`, que no
   manda señales, pide el suyo con `almacenes.nace_con`; la que se quede sin él lo recibe al mover
   material por primera vez.
-- Lo recibido de una requisición entra a las **existencias** del almacén de la obra en unidad de
-  Opus (el libro convierte), al precio sin IVA por unidad de Opus; lo de la bolsa no entra. Sin
+- Lo recibido de una requisición entra a las **existencias** del almacén que surte a la obra en
+  unidad de Opus (el libro convierte), al precio sin IVA por unidad de Opus; lo de la bolsa no entra.
+  Si el almacén surte a varias obras, entra a la existencia común y mueve el costo promedio común, y
+  se devuelve al proveedor solo lo que sigue en la bodega, lo haya sacado la obra que sea. Sin
   existencias iniciales: solo cuenta lo recibido desde la fecha de corte.
 - **Inicio → Existencias** (`almacen:existencias`) muestra cada insumo en unidad de Opus y, al
   lado, en la última unidad de compra con que se movió en el almacén («3.5 ton · 70 saco»; sin
   ninguna, solo en la de Opus). «Ver en» la cambia, renglón por renglón, a la de Opus o a
   cualquiera de las que le aplican, y «Otra unidad…» da de alta una nueva en la ventana (quien
   edita el almacén, los pedidos o las requisiciones). Dar de alta no cambia en cuál arranca. El
-  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan.
+  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan. En un
+  almacén que surte a varias obras se ve lo mismo desde cualquiera de ellas, un renglón por clave
+  (también las que la obra no tiene, con el insumo de otra), y arriba dice de qué almacén se trata y
+  a qué obras surte; el permiso y los costos son los de la obra desde la que se entra, y la unidad en
+  que arranca cada insumo, la de esa obra. Dar de alta unidades de un insumo, y convertir lo escrito
+  en ellas, vale para quien puede en alguna de las obras de su almacén (`almacen.acceso`).
 - **Buscar un insumo** es la misma búsqueda en Existencias, la salida, el ajuste, el conteo y «¿Otro
   insumo de la obra?» de la requisición (`presupuesto.buscar_insumos.que_casan`): salen los que
   llevan todas las palabras escritas, en cualquier orden, sin distinguir acentos ni mayúsculas, en

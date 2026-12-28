@@ -474,7 +474,7 @@ La bodega en sitio, con su nombre, que surte a una obra o a varias; los pedidos 
 _Avoid_: Almacén central (el almacén está en sitio: uno común es el de las obras que comparten la bodega)
 
 **Existencia**:
-Cantidad de una clave de insumo en un almacén, una sola aunque surta a varias obras que tengan esa clave, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que se movió en el almacén). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
+Cantidad de una clave de insumo en un almacén, una sola aunque surta a varias obras que tengan esa clave, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que la movió la obra desde la que se mira; si no la ha movido en ninguna, solo en la de Opus). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
 _Avoid_: Stock, inventario (a secas)
 
 **Costo promedio**:

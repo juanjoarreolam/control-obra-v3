@@ -6,6 +6,7 @@ conecta o les separa una obra, y dice cuál es el de cada una.
     solo_de(obra) -> QuerySet[Almacen]        # el suyo si no surte a otra obra; si no, vacío
     comun(obra) -> Almacen | None             # el suyo si surte también a otra; si no, None
     obras(almacen) -> list[Obra]              # las que surte, por nombre
+    obras_del_de(obra) -> QuerySet[Obra]      # las que surte el suyo, también ella
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
     nace_con(obra) -> Almacen                 # el suyo, al darla de alta (lo llama `almacen.apps`)
     asegurar(obras) -> {obra_pk: almacen_pk}  # `compartir`, y le da el suyo a la que no tenga
@@ -206,6 +207,14 @@ def comun(obra) -> Almacen | None:
 def obras(almacen) -> list[Obra]:
     """Las obras que surte el almacén, por nombre. Una consulta."""
     return list(Obra.objects.filter(pk__in=almacen.ligas.values("obra")).order_by("nombre"))
+
+
+def obras_del_de(obra) -> QuerySet[Obra]:
+    """Las obras que surte el almacén de la obra, también ella: para preguntar por todas en una
+    consulta (`almacen.acceso.en_su_almacen`)."""
+    suyo = ObraDelAlmacen.objects.filter(obra=obra).order_by().values("almacen")
+    ligadas = ObraDelAlmacen.objects.filter(almacen__in=suyo).order_by()
+    return Obra.objects.filter(pk__in=ligadas.values("obra"))
 
 
 def representante(obra, clave: str, ultimo: str) -> Coalesce:
