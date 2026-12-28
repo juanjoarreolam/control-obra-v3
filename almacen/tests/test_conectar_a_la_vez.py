@@ -10,12 +10,13 @@ from decimal import Decimal as D
 
 import pytest
 
-from almacen import almacenes, conteos, libro
+from almacen import almacenes, conteos, libro, traspasos
 from almacen.models import Almacen, Conteo, Movimiento
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from cuentas import historial
+from obras import parametros
 from obras.models import Obra
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from tests import hilos
@@ -184,6 +185,32 @@ def test_conectar_espera_a_quien_da_de_alta_un_insumo_en_el_almacen(
         conecta.resultado()
 
 
+def test_conectar_espera_al_traspaso_que_da_de_alta_la_clave_en_el_almacen(
+    etapa_1, etapa_2, ines, tomas, al_mover
+):
+    """El envío da de alta MAT-VAR en Etapa 1 al final: si Etapa 2 entrara mientras tanto, la
+    varilla quedaría en KG y en TON en el mismo almacén."""
+    varilla = _insumo(crear_obra("Los Fresnos"), clave="MAT-VAR", unidad="KG")
+    _entra(varilla, "100", tomas)
+    _insumo(etapa_2, clave="MAT-VAR", unidad="TON")
+
+    envia, conecta = hilos.la_segunda_espera(
+        al_mover,
+        lambda: traspasos.enviar(
+            tomas, varilla.obra, etapa_1, [traspasos.PorEnviar(varilla, D("100"))]
+        ),
+        _conecta(ines, etapa_2, etapa_1),
+    )
+
+    envia.resultado()
+    with pytest.raises(almacenes.AlmacenRechazado) as rechazo:
+        conecta.resultado()
+    assert str(rechazo.value) == (
+        "MAT-VAR está en KG en Cumbres Etapa 1 y en TON en Cumbres Etapa 2."
+    )
+    assert almacenes.de(etapa_2) != almacenes.de(etapa_1)
+
+
 # ───── Contra abrir un conteo ─────
 
 
@@ -222,6 +249,31 @@ def test_conectar_espera_a_quien_abre_un_conteo_y_se_rechaza(
     assert str(rechazo.value).startswith(motivo)
     assert Conteo.objects.count() == 1
     assert almacenes.de(etapa_2) != almacenes.de(etapa_1)
+
+
+def test_capturar_un_conteo_que_se_descarta_mientras_se_conecta_la_obra_lo_dice(
+    etapa_1, etapa_2, ines, tomas, monkeypatch
+):
+    """La captura ya leyó el almacén de la obra y va a crear ahí la existencia: conectar espera, en
+    vez de borrarle ese almacén."""
+    conteo = conteos.crear(tomas, etapa_2)
+    renglon = conteos.agregar(tomas, conteo, _insumo(etapa_2, clave="MAT-ARE"))
+    al_leer_el_almacen = hilos.detener(monkeypatch, almacenes, "asegurar")
+
+    def descarta_y_conecta():
+        conteos.descartar(Conteo.objects.get(pk=conteo.pk))
+        return _conecta(ines, etapa_2, etapa_1)()
+
+    captura, conecta = hilos.la_segunda_espera(
+        al_leer_el_almacen,
+        lambda: conteos.capturar(tomas, conteo, {renglon: (D("5"), None)}),
+        descarta_y_conecta,
+    )
+
+    (error,) = captura.resultado().errores
+    assert error.endswith("El conteo ya se descartó.")
+    assert conecta.resultado() is True
+    _todo_en_su_lugar()
 
 
 # ───── Contra otra conexión ─────
@@ -307,17 +359,21 @@ def test_todas_a_la_vez_y_sin_detener_a_nadie_terminan_o_se_rechazan(ines, tomas
 # ───── Contra el nombre de la obra ─────
 
 
-def test_renombrar_la_obra_mientras_se_separa_no_renombra_el_almacen_que_deja(
+def test_renombrar_la_obra_mientras_se_separa_renombra_el_almacen_que_estrena(
     etapa_1, etapa_2, ines, al_conectar
 ):
-    """El común se llama como Etapa 2. Al renombrar la obra se toma ese almacén; cuando lo suelta
-    quien la separó, ya surte solo a Etapa 1."""
+    """El común se llama como Etapa 2: ese, que se queda con la otra obra, no cambia de nombre."""
     comun = compartir(etapa_2, crear_obra("Alameda"))
     antes = etapa_2.nombre
 
     def renombra():
-        Obra.objects.filter(pk=etapa_2.pk).update(nombre="Torre Norte")
-        almacenes.renombrar_con_la_obra(etapa_2.pk, antes)
+        parametros.cambiar(
+            ines,
+            Obra.objects.get(pk=etapa_2.pk),
+            nombre="Torre Norte",
+            fecha_de_corte=etapa_2.fecha_de_corte,
+            umbral_de_autorizacion=etapa_2.umbral_de_autorizacion,
+        )
 
     separa, cambia = hilos.la_segunda_espera(
         al_conectar, lambda: almacenes.separar(ines, etapa_2, comun), renombra
@@ -327,3 +383,4 @@ def test_renombrar_la_obra_mientras_se_separa_no_renombra_el_almacen_que_deja(
     cambia.resultado()
     comun.refresh_from_db()
     assert comun.nombre == antes
+    assert almacenes.de(etapa_2).nombre == "Torre Norte"

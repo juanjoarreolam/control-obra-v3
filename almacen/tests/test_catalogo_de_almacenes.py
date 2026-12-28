@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from almacen import ajustes, almacenes, conteos, libro, traspasos
-from almacen.models import Almacen, Existencia, MotivoDeAjuste
+from almacen.models import Ajuste, Almacen, EstadoDeConteo, Existencia, MotivoDeAjuste
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -253,6 +253,16 @@ def test_cambiarle_solo_las_mayusculas_a_su_propio_nombre_si_se_puede(pantalla, 
     assert almacenes.de(obras[ETAPA_1]).nombre == "CUMBRES ETAPA 1"
 
 
+def test_guardar_el_nombre_sin_cambiarlo_no_choca_con_otro_que_ya_se_llamaba_casi_igual(
+    pantalla, obras
+):
+    Almacen.objects.create(nombre="CUMBRES ETAPA 1")
+
+    html = pantalla.renombrar(ETAPA_1, ETAPA_1)
+
+    assert mensajes_con_su_nivel(html) == [("«Cumbres Etapa 1» guardado.", "success")]
+
+
 def test_no_pisa_el_nombre_que_otra_persona_le_puso_mientras_tanto(pantalla, obras):
     pantalla.renombrar(ETAPA_1, "Bodega norte")
 
@@ -278,22 +288,35 @@ def _con_un_ajuste_por_autorizar(obras, tomas, direccion):
 def _con_un_conteo_rechazado(obras, tomas, direccion):
     conteo = _por_autorizar(obras[ETAPA_2], tomas)
     conteos.rechazar(direccion, conteo, "Se contó mal.")
+    # Sin los ajustes que armó, que también la detendrían: aquí la detiene el conteo.
+    Ajuste.objects.filter(conteo=conteo).delete()
 
 
-def _por_autorizar(obra, quien):
+def _con_un_conteo_cerrado_sin_diferencias(obras, tomas, direccion):
+    conteo = _por_autorizar(obras[ETAPA_2], tomas, D("0"))
+    conteo.refresh_from_db()
+    assert (conteo.estado, Ajuste.objects.count()) == (EstadoDeConteo.CERRADO, 0)
+
+
+def _por_autorizar(obra, quien, contado=D("5")):
     """El inventario inicial de `obra` con 5 bultos de cemento contados, enviado."""
     cemento = Insumo.objects.filter(obra=obra, clave="MAT-CEM").first() or _insumo(
         obra, unidad="bulto"
     )
     conteo = conteos.crear_inventario_inicial(quien, obra)
-    conteos.contar(quien, conteos.agregar(quien, conteo, cemento), D("5"))
+    conteos.contar(quien, conteos.agregar(quien, conteo, cemento), contado)
     conteos.terminar(quien, conteo)
     return conteo
 
 
 @pytest.mark.parametrize(
     "historia",
-    [_con_un_traspaso_hacia_etapa_2, _con_un_ajuste_por_autorizar, _con_un_conteo_rechazado],
+    [
+        _con_un_traspaso_hacia_etapa_2,
+        _con_un_ajuste_por_autorizar,
+        _con_un_conteo_rechazado,
+        _con_un_conteo_cerrado_sin_diferencias,
+    ],
 )
 def test_etapa_2_con_historia_no_se_conecta(pantalla, obras, tomas, direccion, historia):
     historia(obras, tomas, direccion)
@@ -323,7 +346,8 @@ def test_con_un_conteo_en_captura_en_cumbres_etapa_2_no_entra(pantalla, obras, t
     conteos.crear(tomas, obras[ETAPA_1])
     detenido = (
         "«Cumbres» tiene un conteo físico en captura: ninguna obra entra ni sale de ese almacén "
-        "hasta que se termine o se descarte."
+        "hasta que se termine o se descarte; si tiene diferencias, hasta que se autorice o se "
+        "rechace."
     )
 
     assert _error(pantalla.conectar(ETAPA_2, al_de=ETAPA_1)) == detenido
@@ -446,6 +470,19 @@ def test_al_separarse_no_le_quita_su_nombre_a_otro_almacen(pantalla, obras):
     }
 
 
+def test_al_separarse_tampoco_repite_un_nombre_que_solo_cambia_en_mayusculas(pantalla, obras):
+    pantalla.conectar(ETAPA_2, al_de=ETAPA_1)
+    pantalla.renombrar(ETAPA_1, "CUMBRES ETAPA 2")
+
+    pantalla.separar(ETAPA_2)
+
+    assert pantalla.lista() == {
+        "CUMBRES ETAPA 2": [ETAPA_1],
+        "Cumbres Etapa 2 (2)": [ETAPA_2],
+        FRESNOS: [FRESNOS],
+    }
+
+
 # ───── La misma clave, distinta ─────
 
 
@@ -479,6 +516,17 @@ def test_la_unidad_se_compara_con_todas_las_obras_del_almacen(pantalla, obras):
 
     assert _error(pantalla.conectar(ETAPA_2, al_de=ETAPA_1)) == (
         "MAT-VAR está en TON en Los Fresnos y en KG en Cumbres Etapa 2."
+    )
+
+
+def test_la_clave_que_ya_se_movio_se_compara_aunque_ahora_sea_mano_de_obra(pantalla, obras, tomas):
+    varilla = _insumo(obras[ETAPA_1], clave="MAT-VAR", unidad="TON")
+    _entran(obras[ETAPA_1], tomas, clave="MAT-VAR")
+    Insumo.objects.filter(pk=varilla.pk).update(tipo=2, naturaleza="Mano de obra")
+    _insumo(obras[ETAPA_2], clave="MAT-VAR", unidad="KG")
+
+    assert _error(pantalla.conectar(ETAPA_2, al_de=ETAPA_1)) == (
+        "MAT-VAR está en TON en Cumbres Etapa 1 y en KG en Cumbres Etapa 2."
     )
 
 
@@ -542,16 +590,39 @@ def test_con_otra_descripcion_ensena_las_dos_y_no_conecta_hasta_confirmar(
     assert not elementos(html, "[data-por-confirmar]")
 
 
-def test_si_la_descripcion_cambio_despues_de_verla_vuelve_a_preguntar(
-    pantalla, obras, cemento_gris_y_blanco
+@pytest.mark.parametrize("la_que_cambia", [ETAPA_1, ETAPA_2])
+def test_si_la_descripcion_cambio_despues_de_verla_lo_dice_y_vuelve_a_preguntar(
+    pantalla, obras, cemento_gris_y_blanco, la_que_cambia
 ):
-    confirmado = _campo(pantalla.conectar(ETAPA_2, al_de=ETAPA_1), "confirmado")
-    Insumo.objects.filter(pk=cemento_gris_y_blanco.pk).update(descripcion="Mortero")
+    html = pantalla.conectar(ETAPA_2, al_de=ETAPA_1)
+    assert not elementos(html, "[data-mensajes]")  # la primera vez no hay nada que avisar
+    confirmado = _campo(html, "confirmado")
+    Insumo.objects.filter(obra=obras[la_que_cambia]).update(descripcion="Mortero")
 
     html = pantalla.conectar(ETAPA_2, al_de=ETAPA_1, confirmado=confirmado)
 
+    assert mensajes_con_su_nivel(html) == [
+        (
+            "Las descripciones cambiaron desde que las viste: revísalas y confirma de nuevo.",
+            "warning",
+        )
+    ]
     assert "Mortero" in texto(elemento(html, "[data-diferencia]"))
     assert _surtidas(obras[ETAPA_1]) == [ETAPA_1]
+
+
+def test_ensena_cada_descripcion_distinta_de_las_obras_del_almacen(
+    pantalla, obras, cemento_gris_y_blanco
+):
+    compartir(obras[ETAPA_1], obras[FRESNOS])
+    _insumo(obras[FRESNOS], unidad="bulto", descripcion="Cemento Portland")
+
+    html = pantalla.conectar(ETAPA_2, al_de=ETAPA_1)
+
+    assert [texto(d) for d in elementos(html, "[data-diferencia]")] == [
+        "MAT-CEM Cemento gris (Cumbres Etapa 1) Cemento blanco",
+        "MAT-CEM Cemento Portland (Los Fresnos) Cemento blanco",
+    ]
 
 
 @pytest.mark.parametrize("otra", ["Cemento gris", "CEMENTO  gris "])
@@ -568,6 +639,7 @@ def test_con_la_misma_descripcion_no_pregunta(pantalla, obras, otra):
 
 
 def test_conectar_separar_y_cambiar_el_nombre_dejan_cada_uno_su_renglon(pantalla, obras, ines):
+    dejado = almacenes.de(obras[ETAPA_2]).pk
     pantalla.conectar(ETAPA_2, al_de=ETAPA_1)
     pantalla.renombrar(ETAPA_1, "Cumbres")
     pantalla.separar(ETAPA_2)
@@ -581,6 +653,7 @@ def test_conectar_separar_y_cambiar_el_nombre_dejan_cada_uno_su_renglon(pantalla
         "«Cumbres Etapa 2»."
     )
     assert (conecto.detalle["obra"], conecto.detalle["almacen"]) == (obras[ETAPA_2].pk, comun.pk)
+    assert conecto.detalle["anterior"] == dejado  # aunque ya se borró
     assert renombro.descripcion == (
         "Cambió el almacén «Cumbres Etapa 1», que surte a Cumbres Etapa 1 y Cumbres Etapa 2: "
         "nombre Cumbres Etapa 1 → Cumbres."

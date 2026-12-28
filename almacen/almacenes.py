@@ -44,16 +44,16 @@ de existencias es uno por clave y, en un almacén de una sola obra, siempre el i
 
 **Nacer.** Dar de alta una obra crea su almacén, con su nombre, y la liga, en la transacción de
 quien la da de alta (receptor de `Obra`; `bulk_create` no manda señales, y quien lo usa llama a
-`nace_con`). Si el nombre ya lo lleva otro almacén, el siguiente libre: «Torre Norte (2)». La que
-se haya dado de alta sin él (la versión anterior de la app, mientras se despliega la que trajo los
-almacenes) lo recibe la primera vez que mueve material (`asegurar`).
+`nace_con`). Si el nombre ya lo lleva otro almacén, aunque cambie en mayúsculas, el siguiente libre:
+«Torre Norte (2)». La que se haya dado de alta sin él (la versión anterior de la app, mientras se
+despliega la que trajo los almacenes) lo recibe la primera vez que mueve material (`asegurar`).
 
 **Renombrar.** Quien no comparte almacén no nota que existe: al renombrar la obra, el almacén que
 surte solo a ella y todavía se llama como ella se renombra también. Con otro nombre, o compartido,
-no se toca. Corre al confirmarse el cambio de la obra, en su propia transacción y con la fila del
-almacén como único candado: nadie toma un almacén con una obra ya tomada (ADR 0010). El
-administrador le pone otro nombre desde el catálogo (`renombrar`): único sin distinguir mayúsculas
-ni espacios de más, como el de una empresa.
+no se toca. Corre al confirmarse el cambio de la obra, en su propia transacción, con la liga de la
+obra compartida y luego la fila del almacén: nadie toma un almacén con una obra ya tomada
+(ADR 0010). El administrador le pone otro nombre desde el catálogo (`renombrar`): único sin
+distinguir mayúsculas ni espacios de más, como el de una empresa.
 
 **Conectar y separar.** Quien administra obras conecta una al almacén de otra, o la separa y le
 vuelve a tocar el suyo. Se mueve solo la obra sin historia (`con_historia`), así que ningún
@@ -75,9 +75,9 @@ historial; un rechazo, no.
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from itertools import count
+from itertools import chain, count
 
 from django.db import IntegrityError, connection, transaction
 from django.db.models import BigIntegerField, Exists, F, OuterRef, Q, QuerySet, Subquery
@@ -288,8 +288,8 @@ def nace_con(obra) -> Almacen:
 
 def _nuevo_para(obra) -> Almacen:
     """Un almacén nuevo, todavía sin obras, con el nombre de la obra o el siguiente libre."""
-    for nombre in _nombres_para(obra.nombre):
-        almacen, nuevo = Almacen.objects.get_or_create(nombre=nombre)
+    for nombre in _libres_para(obra.nombre):
+        almacen, nuevo = Almacen.objects.get_or_create(nombre=nombre)  # otro pudo tomarlo a la vez
         if nuevo:
             return almacen
 
@@ -298,26 +298,28 @@ def _nuevo_para(obra) -> Almacen:
 def renombrar_con_la_obra(obra_pk: int, antes: str) -> None:
     """Le pone el nombre de hoy de la obra a su almacén, si surte solo a ella y se llama como se
     llamaba ella (`antes`, también con su « (n)»). Lee el nombre de la base y no el del cambio que
-    lo avisó: con dos cambios seguidos, el que llegue al último deja el bueno."""
-    suyo = next(iter(_tomar(ligas([obra_pk]).values()).values()), None)
-    # Mientras esperaba, la obra pudo cambiar de almacén: el que tiene tomado ya no es el suyo.
-    if suyo is None or not solo_de(obra_pk).filter(pk=suyo.pk).exists():
+    lo avisó: con dos cambios seguidos, el que llegue al último deja el bueno. Si la están
+    conectando o separando, espera: el suyo es el que estrena."""
+    suyo = next(iter(_tomar(compartir([obra_pk]).values()).values()), None)
+    if suyo is None or not solo_de(obra_pk).exists():
         return
     if not re.fullmatch(re.escape(antes) + r"( \(\d+\))?", suyo.nombre):
         return
     ahora = Obra.objects.values_list("nombre", flat=True).get(pk=obra_pk)
-    for nombre in _nombres_para(ahora):
-        if not Almacen.objects.filter(nombre=nombre).exclude(pk=suyo.pk).exists():
-            suyo.nombre = nombre
-            suyo.save(update_fields=["nombre"])
-            return
+    suyo.nombre = next(_libres_para(ahora, suyo.pk))
+    suyo.save(update_fields=["nombre"])
 
 
-def _nombres_para(nombre: str):
-    """El nombre de la obra y, por si ya está tomado, « (2)», « (3)»…"""
-    yield nombre
-    for n in count(2):
-        yield f"{nombre} ({n})"
+def _libres_para(nombre: str, suyo: int | None = None) -> Iterator[str]:
+    """El nombre de la obra, « (2)», « (3)»…, sin los que ya lleva otro almacén que `suyo` (pk)."""
+    for candidato in chain([nombre], (f"{nombre} ({n})" for n in count(2))):
+        if not _lo_lleva_otro(candidato, suyo):
+            yield candidato
+
+
+def _lo_lleva_otro(nombre: str, suyo: int | None) -> bool:
+    """¿Otro almacén que `suyo` (pk) ya se llama así, sin distinguir mayúsculas?"""
+    return Almacen.objects.filter(nombre__iexact=nombre).exclude(pk=suyo).exists()
 
 
 # ───── El catálogo ─────
@@ -344,7 +346,7 @@ def renombrar(quien, almacen: Almacen, nombre: str, *, mostrado: dict | None = N
     if not ahora:
         raise AlmacenRechazado("Escribe el nombre del almacén.")
     ya_existe = AlmacenRechazado(f"Ya existe un almacén que se llama «{ahora}».")
-    if Almacen.objects.filter(nombre__iexact=ahora).exclude(pk=tomado.pk).exists():
+    if ahora != antes and _lo_lleva_otro(ahora, tomado.pk):
         raise ya_existe
     tomado.nombre = ahora
     try:
@@ -383,12 +385,12 @@ def conectar(quien, obra: Obra, almacen: Almacen, *, confirmado: str = "") -> bo
         raise PorConfirmar(distintas)
     liga.almacen = destino
     liga.save(update_fields=["almacen"])
-    _borrar_si_quedo_vacio(anterior)
     historial.registrar(
         quien,
         f"Conectó la obra «{obra}» al almacén «{destino}»; antes la surtía «{anterior}».",
         detalle={"obra": obra.pk, "almacen": destino.pk, "anterior": anterior.pk},
     )
+    _borrar_si_quedo_vacio(anterior)  # después: al borrarlo pierde su pk
     return True
 
 
@@ -535,7 +537,7 @@ def _por_el_conteo(almacen: str, conteo: Conteo) -> str:
         )
     return (
         f"«{almacen}» tiene un {cual} en captura: ninguna obra entra ni sale de ese almacén hasta "
-        "que se termine o se descarte."
+        "que se termine o se descarte; si tiene diferencias, hasta que se autorice o se rechace."
     )
 
 
