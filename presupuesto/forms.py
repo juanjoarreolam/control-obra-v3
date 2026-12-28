@@ -2,7 +2,7 @@ from django import forms
 
 from presupuesto.ficha_del_lote import SIN_ETAPA, SIN_MANZANA
 from presupuesto.lotificacion import propuesta
-from presupuesto.models import Etapa, Manzana
+from presupuesto.models import Etapa, Lote, Manzana
 from presupuesto.opus.archivo import ArchivoInvalido, leer
 from presupuesto.publicacion import RESOLUCIONES
 from presupuesto.tipo_de_presupuesto import URBANIZACION, VIVIENDA, TipoDePresupuesto
@@ -159,7 +159,8 @@ class FormularioDePublicacion(forms.Form):
 
 
 class FormularioDeLaFichaDelLote(forms.Form):
-    """La manzana y la etapa de un lote, de los catálogos de su obra; ambas opcionales."""
+    """La manzana y la etapa de un lote, de los catálogos de su obra, y, si el lote es la vivienda
+    (`con_orientacion`), su orientación; todas opcionales."""
 
     manzana = forms.ModelChoiceField(
         queryset=Manzana.objects.none(), required=False, empty_label=SIN_MANZANA
@@ -167,8 +168,16 @@ class FormularioDeLaFichaDelLote(forms.Form):
     etapa = forms.ModelChoiceField(
         queryset=Etapa.objects.none(), required=False, empty_label=SIN_ETAPA
     )
+    orientacion_del_lote = forms.CharField(
+        label="Orientación",
+        max_length=Lote._meta.get_field("orientacion").max_length,
+        required=False,
+        widget=forms.TextInput(attrs={"id": "orientacion_del_lote", "list": "orientaciones"}),
+    )
 
-    def __init__(self, *args, obra, **kwargs):
+    def __init__(self, *args, obra, con_orientacion=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if not con_orientacion:
+            del self.fields["orientacion_del_lote"]
         self.fields["manzana"].queryset = Manzana.objects.filter(obra=obra).order_by("nombre")
         self.fields["etapa"].queryset = Etapa.objects.filter(obra=obra).order_by("nombre")
