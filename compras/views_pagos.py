@@ -16,10 +16,10 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
-from compras import cuadre, facturas, pagos
+from compras import cuadre, estado_de_la_pestana, facturas, pagos
 from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.models import Pedido
-from compras.views_facturas import en_la_pestana, preguntar_al_sat
+from compras.views_facturas import preguntar_al_sat
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -114,7 +114,7 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
     (`facturas.cuantas_candidatas`), solo a quien liga en su obra (`LIGAN_FACTURAS`), si el
     pedido se liga (está emitido o cerrado) y si tiene alguna ligada, aunque ya no cuente, o alguna
     candidata. Si no, None: sin atajo. Lleva (`ligar_en`) a «Pedidos por facturar» con el pedido
-    elegido (`views_facturas.en_la_pestana`)."""
+    elegido (`estado_de_la_pestana.del_pedido`)."""
     if pedido.numero is None:
         return {"cuadre": None, "facturas_sin_importes": None, "por_ligar": None}
     if ve_costos:
@@ -125,7 +125,7 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
             "facturas_sin_importes": None,
             "revisa_estatus": cuadre.depende_de_alguno(pedido, del_cuadre),
             "por_ligar": por_ligar,
-            "ligar_en": None if por_ligar is None else en_la_pestana(pedido),
+            "ligar_en": None if por_ligar is None else estado_de_la_pestana.del_pedido(pedido),
         }
     return {
         "cuadre": None,

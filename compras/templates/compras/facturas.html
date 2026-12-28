@@ -54,7 +54,7 @@
     </div>
 
     {% if pestana.de_pedidos %}
-      {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`views_facturas._lado_derecho`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
+      {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`estado_de_la_pestana.pestana`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
       <p class="tenue" data-que-pedidos>Solo pedidos de proveedores con facturas por ligar. Los demás están en el Cuadre de los pedidos de cada obra.</p>
       {% if pedido_elegido %}
         {% comment %}htmx, solo con un pedido elegido: lo usa la barra de lo marcado (ticket #155).{% endcomment %}
