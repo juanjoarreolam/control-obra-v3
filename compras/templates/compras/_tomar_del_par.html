@@ -6,7 +6,7 @@
   {% else %}
     <p data-aviso-del-sku>Al confirmar, se guardará {{ por_confirmar.numero }} para {{ pedido.proveedor }} en todas las obras; el PDF del pedido cambia.</p>
   {% endif %}
-  <input type="hidden" name="insumo" value="{{ por_confirmar.clave }}">
+  <input type="hidden" name="insumo" value="{{ por_confirmar.pulsado.linea }}">
   <input type="hidden" name="sku" value="{{ por_confirmar.numero }}">
   <div class="acciones" data-tomar-el-sku>
     <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:tomar_sku' pedido.pk %}" data-confirmar-tomar>Confirmar</button>

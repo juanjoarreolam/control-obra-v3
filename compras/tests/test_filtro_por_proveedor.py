@@ -620,6 +620,17 @@ def test_un_proveedor_que_no_existe_o_que_no_es_numero_vale_como_todos(client, g
     assert _elegido(html) == TODOS
 
 
+def test_un_proveedor_escrito_con_ceros_delante_vale_como_todos(client, g):
+    pk = str(g.cementos.pk)
+
+    html = _ver(client, g.lucia, g.alfa, f"00{pk}")
+
+    assert _lista(html) == SIN_FILTRO
+    assert _elegido(html) == TODOS
+    # Control: sin los ceros, sí filtra.
+    assert _lista(_ver(client, g.lucia, g.alfa, pk)) == ["A101", "A104", "A105", "A106"]
+
+
 def test_un_proveedor_que_no_sale_en_su_selector_vale_como_todos(client, g):
     html = _ver(client, g.mateo, g.alfa, g.cementos)
 

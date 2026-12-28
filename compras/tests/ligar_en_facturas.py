@@ -18,6 +18,8 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
     pares_de_la_barra(html) -> str   # lo que trae la barra desplegada
     linea_de_la_barra(pares, numero), par_de_la_barra(pares, numero, folio) -> str
     veredicto_del_par(par) -> (color, texto); casilla_del_par(par, dato) -> str
+    lo_que_dice_la_que_no_viene(client, quien, e, numero, folio=…, marcada=…) -> str
+    lo_que_queda_por_linea(client, quien, e, folio) -> [str]   # en «Lo que tiene el pedido»
 
 Constructora Encinal (PE) e Inmobiliaria Roble (IR); las obras Torre Arce y Bosque Sur; los
 proveedores validados Materiales del Bajío y Aceros del Norte.
@@ -98,7 +100,7 @@ from compras.tests.utiles import con_el_sintetico, requisitar
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from presupuesto.models import Insumo, TipoRecurso
-from tests.elementos import elemento, etiqueta, texto
+from tests.elementos import elemento, elementos, etiqueta, texto
 
 ENCINAL = "CEN150101AB1"
 ROBLE = "IRB160202CD2"
@@ -379,6 +381,23 @@ def veredicto_del_par(par: str) -> tuple[str, str]:
 def casilla_del_par(par: str, dato: str) -> str:
     """Lo que dice su casilla de `dato` («sku», «cantidad» o «precio»), sin su ícono."""
     return texto(elemento(elemento(par, f"[data-casilla-del-par={dato}]"), "[data-dice]"))
+
+
+def lo_que_dice_la_que_no_viene(
+    client, quien, e: "Encinal", numero: int, *, folio: str, marcada: str
+) -> str:
+    """Lo que dice la línea `numero` del pedido de `folio`, a la que `marcada` (un folio) no toca,
+    en la barra desplegada: su renglón en «Ver las líneas que no vienen en estas facturas»."""
+    respuesta = pedir_las_marcadas(client, quien, e, marcada, folio=folio, barra="desplegada")
+    no_vienen = elemento(pares_de_la_barra(respuesta.content.decode()), "[data-no-vienen]")
+    linea = elemento(no_vienen, f"[data-linea-de-la-barra={numero}]")
+    return texto(elemento(linea, "[data-como-queda]"))
+
+
+def lo_que_queda_por_linea(client, quien, e: "Encinal", folio: str) -> list[str]:
+    """Lo que queda de cada línea del pedido de `folio` en «Lo que tiene el pedido»."""
+    html = elemento(abrir_la_pestana(client, quien, e, folio=folio), "[data-lo-que-tiene]")
+    return [texto(queda) for queda in elementos(html, "[data-de-linea=queda]")]
 
 
 def en_diciembre(dia: int, hora: int = 10) -> datetime.datetime:
