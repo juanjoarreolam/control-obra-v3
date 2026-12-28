@@ -32,6 +32,7 @@ from presupuesto.tests.utiles import (
     con_edificios,
     con_el_firme_en_su_edificio,
     concepto_de_la_cimentacion,
+    dos_de_una_posicion_en_el_edificio_1,
     muros_del_edificio_1_al_2,
     muros_dentro_de_la_cimentacion,
     pantalla_de_partidas,
@@ -40,7 +41,6 @@ from presupuesto.tests.utiles import (
     prototipo_de_cuatro_niveles,
     publicar_sintetico,
     rama_modelo_dentro_del_1,
-    rama_modelo_rehecha,
     renglon_de_opus,
     subir_arriba_de_los_lotes,
     sucesor_sin_muro_n3,
@@ -89,14 +89,6 @@ def _llego_con_su_lote(obra, control):
     """El Edificio 3, la rama modelo, entra con sus dos partidas al Edificio 1, que ya tiene las
     suyas (`rama_modelo_dentro_del_1`)."""
     return rama_modelo_dentro_del_1(obra, control)
-
-
-def _de_mas(obra, control):
-    """«Muro N1» del sucesor (3020) sale solo al Edificio 1 rehecho, que ya tiene la suya (51020):
-    las dos quedan de más (como en `test_partidas_con_usos`)."""
-    presupuesto = rama_modelo_rehecha(obra, control)
-    publicar_sintetico(obra, con_edificios(4, rehechos=(1,), movidos={3020: 51000}))
-    return presupuesto
 
 
 def _la_clave_entro_a_la_rama(obra, control):
@@ -185,7 +177,7 @@ _ESCENARIOS = {
     "movida sola a otro lote": (_movida_sola, {21}, {23, 11, 31}),
     "movida a otro lote, sin réplicas": (_movida_sin_replicas, set(), {21, 23, 13}),
     "llegada con su lote a otro lote": (_llego_con_su_lote, {31, 33}, {21, 23, 11}),
-    "de más en su posición": (_de_mas, {51020, 3020}, {4020, 51010}),
+    "de más en su posición": (dos_de_una_posicion_en_el_edificio_1, {51020, 3020}, {4020, 51010}),
     "la clave que entró al lote de la rama modelo": (
         _la_clave_entro_a_la_rama,
         {1020},
@@ -324,7 +316,10 @@ _CAUSAS = {
         _llego_con_su_lote,
         {33: _C.COMPARTE_LOTE, 31: _C.COMPARTE_LOTE},
     ),
-    "de más en su posición": (_de_mas, {51020: _C.COMPARTE_LOTE, 3020: _C.COMPARTE_LOTE}),
+    "de más en su posición": (
+        dos_de_una_posicion_en_el_edificio_1,
+        {51020: _C.COMPARTE_LOTE, 3020: _C.COMPARTE_LOTE},
+    ),
     "la clave que entró al lote de la rama modelo": (
         _la_clave_entro_a_la_rama,
         {1020: _C.COMPARTE_LOTE},

@@ -26,6 +26,27 @@ def test_un_texto_sale_como_texto_tal_cual(texto):
     assert (celda.data_type, celda.value) == ("s", texto)
 
 
+@pytest.mark.parametrize("codigo", [0x02, 0x0B, 0x0C, 0x1F, 0xFFFE, 0xFFFF])
+def test_un_texto_con_un_caracter_que_excel_no_admite_sale_sin_el(codigo):
+    invisible = chr(codigo)
+    hoja = Hoja("Artículos")
+    hoja.fila("Folio", f"Guantes {invisible}de carnaza", f"={invisible}1", invisible)
+
+    celdas = _celdas(hoja)
+
+    assert [c.value for c in celdas] == ["Folio", "Guantes de carnaza", "=1", None]
+    assert [c.data_type for c in celdas[:3]] == ["s", "s", "s"]
+
+
+def test_el_tabulador_y_el_salto_de_linea_se_quedan_en_el_texto():
+    hoja = Hoja("Artículos")
+    hoja.fila("Guantes\tde carnaza\npara el almacén")
+
+    (celda,) = _celdas(hoja)
+
+    assert celda.value == "Guantes\tde carnaza\npara el almacén"
+
+
 def test_junto_a_un_texto_los_numeros_y_las_fechas_siguen_como_tales():
     hoja = Hoja("Artículos")
     hoja.fila("=1+1", D("10.255"), Cantidad(D("2.125")), 7, datetime.date(2026, 10, 14))

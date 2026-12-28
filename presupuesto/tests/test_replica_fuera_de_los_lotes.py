@@ -148,7 +148,7 @@ def test_la_que_quedo_fuera_deja_de_estar_pendiente_si_control_de_obra_la_quita(
 
     respuesta = client.post(pantalla_de_partidas(presupuesto), {"quitar": replica.pk}, follow=True)
 
-    assert "1 partida de control quitada." in elemento(respuesta.text, "[data-mensajes]")
+    assert "Cimentación quitada." in elemento(respuesta.text, "[data-mensajes]")
     assert "data-fuera-de-los-lotes" not in elemento(respuesta.text, "[data-pendientes]")
     # Control: la quitada es solo esa; las demás de su posición siguen.
     assert [p.renglon.opus_id for p in vigente.partidas(presupuesto)] == [23, 21, 11, 33, 31]

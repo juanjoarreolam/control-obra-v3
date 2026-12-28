@@ -65,7 +65,7 @@
 
   <section class="seccion" aria-labelledby="ultimas">
     <div class="seccion__cab">
-      <h2 id="ultimas">Últimas recepciones</h2>
+      <h2 id="ultimas">{% if recepciones|length == tope_de_recepciones %}Las últimas {{ tope_de_recepciones }} recepciones{% else %}Últimas recepciones{% endif %}</h2>
     </div>
     {% if recepciones %}
       <div class="tabla tabla--ligada tabla--lista">

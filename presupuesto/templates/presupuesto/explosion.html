@@ -13,7 +13,7 @@
       </ol>
     </nav>
     {% if explosion.con_insumos %}<div class="cabecera__acciones">
-      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_excel' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-exportar-a-excel>{% include "_icono.html" with nombre="descargar" %}Exportar a Excel</a>
+      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_excel' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-exportar-a-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</a>
       <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_impresa' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-imprimir>Imprimir</a>
     </div>{% endif %}
   </header>
@@ -30,6 +30,7 @@
 
   {% if explosion.con_insumos %}
     {% include "presupuesto/_opciones_de_la_explosion.html" %}
+    {% if insumos_de_hoy %}<p class="mensaje mensaje--info explosion__insumos-de-hoy" data-insumos-de-hoy>{{ insumos_de_hoy }}</p>{% endif %}
     {% include "presupuesto/_sin_salarios_de_la_explosion.html" %}
 
     {% include "presupuesto/_total_de_la_explosion.html" with titulo="Total del renglón" %}

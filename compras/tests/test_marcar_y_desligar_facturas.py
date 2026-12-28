@@ -362,6 +362,26 @@ def test_en_ligadas_el_pedido_y_su_obra_solo_los_ve_quien_abre_los_pedidos_de_es
     assert ligada(compras) == "Ligada al pedido COD-7 · Real de Minas · compras · 7 Nov 2026, 23:30"
 
 
+@pytest.mark.parametrize("accion", ["marcar_factura", "regresar_factura"])
+def test_al_rechazarla_por_ligada_el_pedido_solo_se_le_nombra_a_quien_abre_los_de_esa_obra(
+    accion, client, admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    arcos = _liga_en_los_arcos(admin, demo, rosales)
+    (factura,) = _subir(admin, xml("ingreso"))
+    pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
+    facturas.ligar(compras, factura, pedido)
+
+    def rechazo(quien) -> str:
+        client.force_login(quien)
+        respuesta = client.post(reverse(f"compras:{accion}", args=[factura.pk]), follow=True)
+        return _texto(elemento(respuesta.text, "[data-mensajes]"))
+
+    assert rechazo(arcos) == "La factura A1532 ya está ligada a un pedido de otra obra."
+    # Control: quien abre los pedidos de Real de Minas lee cuál.
+    assert rechazo(compras) == LIGADA
+    assert _decision(factura) == (SituacionDeLaFactura.LIGADA, pedido, compras)
+
+
 SIN_REGISTRAR = "GOPJ800101AB3"  # un emisor que no es proveedor: la bandeja no lo muestra
 
 

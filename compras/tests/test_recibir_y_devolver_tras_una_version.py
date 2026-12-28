@@ -99,11 +99,8 @@ def _acreditado(recepcion, nombres) -> dict[str, D]:
 
 
 def _por_recibir(pedido) -> D:
-    llegado = recepciones.recibido(pedido)
-    return sum(
-        (recepciones.por_recibir(r, llegado.get(r.pk, D(0))) for r in pedido.renglones.all()),
-        D(0),
-    )
+    faltan = recepciones.por_recibir(pedido.renglones.all(), recepciones.recibido(pedido))
+    return sum(faltan.values(), D(0))
 
 
 # Recibir.

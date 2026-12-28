@@ -312,6 +312,8 @@ a.marca:hover { color: var(--text); }
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+/* El sello no cede: el nombre de la obra se corta antes que él. */
+.barra .marca { flex: none; }
 .barra__obra {
   min-width: 0;
   overflow: hidden;
@@ -321,6 +323,9 @@ a.marca:hover { color: var(--text); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* La liga a «Todas mis obras»: tan alta como pide el dedo, y el nombre se sigue cortando. */
+a.barra__obra { line-height: 2.75rem; }
+a.barra__obra:hover { color: var(--text); }
 
 /* En el celular no hay panel: el fondo de toda la página es la hoja blanca. */
 @media (max-width: 63.99rem) { body.app:not(.app--sin-sesion) { background: var(--surface); } }
@@ -860,7 +865,10 @@ a.marca:hover { color: var(--text); }
 .tabla .renglon__descripcion { min-width: 14rem; }
 /* Las diferencias del cuadre de un pedido en el cuadre de los pedidos (`compras/cuadre_de_los_pedidos.html`): una por línea. */
 .tabla .celda--diferencias > * { display: block; }
-.tabla .tenue { display: inline-block; margin-top: 0.0625rem; }
+/* La empresa del pedido, bajo su proveedor: sin columna propia caben las cifras en una laptop. */
+@media (min-width: 40rem) { .tabla .cuadre__empresa { display: block; white-space: normal; } }
+/* Solo lo tenue dentro de una celda: la celda que es tenue sigue siendo celda. */
+.tabla .tenue:where(:not(td, th)) { display: inline-block; margin-top: 0.0625rem; }
 .tabla td > strong:first-child { font-weight: 550; }
 /* Banda de grupo (`templates/_banda_de_grupo.html`): una fila tenue a lo ancho con la etiqueta
    del grupo y su cuenta; abajo, si el grupo lleva subtotal, el pie con el monto. */
@@ -920,7 +928,7 @@ a.marca:hover { color: var(--text); }
     border-bottom: 1px solid var(--border);
   }
   .tabla--lista tbody tr:last-child { border-bottom: 0; }
-  .tabla--lista tbody td { display: block; padding: 0; border: 0; min-width: 0; }
+  .tabla--lista tbody :is(td, th) { display: block; padding: 0; border: 0; min-width: 0; }
   .tabla--lista tbody tr:hover > * { background: none; }
   .tabla--lista tbody tr:has(.etiqueta--por_autorizar) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
   .tabla--lista tbody tr:has(.etiqueta--por_autorizar) > * { background: none; }
@@ -978,6 +986,12 @@ a.marca:hover { color: var(--text); }
   .tabla--apilada tfoot td[data-etiqueta]::before { content: none; }
   .tabla--apilada tfoot tr:first-child { padding-top: 0.75rem; }
   .tabla--apilada tfoot tr:last-child { padding-bottom: 0.75rem; }
+  /* Con varias cifras al pie, el total lleva su nombre a lo ancho y debajo cada cifra con su
+     rótulo, como un renglón. */
+  .tabla--apilada :is(tbody, tfoot) tr > th[scope="row"] { grid-column: 1 / -1; }
+  .tabla--pie-apilado tfoot tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1rem; }
+  .tabla--pie-apilado tfoot td[data-etiqueta] { display: flex; }
+  .tabla--pie-apilado tfoot td[data-etiqueta]::before { content: attr(data-etiqueta); }
 }
 
 /* ───────────── Hoja de un registro: el trabajo al centro, sus datos a la derecha ───────────── */
@@ -1112,11 +1126,9 @@ a.marca:hover { color: var(--text); }
 /* Una acción con motivo se queda en 32rem; la que es una captura entera (`accion--captura`:
    corregir una cotización, con su tabla de precios) toma el ancho de la columna. */
 @media (min-width: 64rem) { .zona .accion[open]:not(.accion--captura) { max-width: 32rem; } }
-.espera .acciones:has(.accion[open]) { flex-basis: 100%; }
-.espera .acciones .accion[open] { flex-basis: 100%; background: var(--surface); }
 p.espera { justify-content: flex-start; color: var(--warning-text); font-size: var(--t-chico); font-weight: 500; }
 
-/* Una acción con motivo que se abre sobre la pantalla (popover): cerrar con faltante. */
+/* Una acción con motivo que se abre sobre la pantalla (popover): cerrar con faltante, rechazar lo que espera autorización. */
 .emergente {
   width: min(28rem, calc(100vw - 2rem));
   padding: 1.25rem;
@@ -1195,8 +1207,8 @@ p.espera { justify-content: flex-start; color: var(--warning-text); font-size: v
 /* La sección de autorización del pedido: el motivo y las señales, cada uno separado de lo de arriba
    como dentro de una sección. */
 .espera__texto :is(.propiedades, .historial) { margin-top: 0.625rem; }
+.espera__texto .historial .historial { margin-top: 0.25rem; }
 .espera .acciones { flex: 0 1 auto; }
-.espera .accion[open] { flex-basis: 100%; background: var(--surface); }
 
 /* ───────────── Folio, cifra, medida y firmas ───────────── */
 
@@ -1336,6 +1348,7 @@ progress::-moz-progress-bar { background: var(--primary); }
 .historial { display: flex; flex-direction: column; gap: 0.25rem; padding: 0; margin: 0; list-style: none; font-size: var(--t-chico); color: var(--text-muted); }
 .historial li { padding-left: 0.75rem; border-left: 1px solid var(--border-strong); }
 .listo { font-size: var(--t-chico); font-weight: 550; color: var(--success-text); }
+.listo a, .tabla--ligada .listo .sobre-renglon { color: inherit; }
 
 /* Una acción que se despliega en su lugar (cancelar, rechazar con motivo…). */
 .accion { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -1433,6 +1446,10 @@ input[type="file"]::file-selector-button {
   border-radius: var(--radio);
 }
 .errores p { margin: 0; }
+/* Sin conexión, junto al botón que no envió (static/js/enviar-una-vez.js): un renglón propio en el
+   formulario y dentro de la barra de envío, que así lo deja a la vista. */
+.sin-conexion { flex: 1 1 100%; grid-column: 1 / -1; }
+.envio:has(> .sin-conexion) { flex-wrap: wrap; }
 .en-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .en-linea input[type="number"] { width: 8rem; }
 .en-linea select { width: auto; min-width: 6rem; }
@@ -1528,7 +1545,7 @@ a.avance__paso:focus-visible { z-index: 2; }
 .avance__campo-cantidad input { width: 9rem; min-height: var(--control); font-variant-numeric: tabular-nums; }
 /* El control del valor (avance/_valor_de_avance.html) no es una caja: la cantidad y los atajos se
    acomodan como si fueran hijos de quien lo lleva. El % en vivo, junto al total. */
-.avance__control { display: contents; }
+.avance__control, .avance__o-el-porciento { display: contents; }
 .avance__en-vivo { font-weight: 650; font-variant-numeric: tabular-nums; }
 .avance__maistro { display: flex; flex-direction: column; gap: 0.375rem; margin-bottom: 1rem; }
 .avance__maistro label { font-weight: 550; }
@@ -1548,8 +1565,12 @@ a.avance__paso:focus-visible { z-index: 2; }
 .programa__alcanzado { margin: 0; font-size: var(--t-chico); font-weight: 550; font-variant-numeric: tabular-nums; }
 .fotos-de-avance { display: flex; flex-direction: column; gap: 0.625rem; padding: 1rem; background: var(--surface-alt); border: 1px dashed var(--border-strong); border-radius: var(--radio); }
 .fotos-de-avance__lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 0.5rem; padding: 0; margin: 0; list-style: none; }
+/* Dentro de un .formulario, cuya regla de listas (`.formulario ul`) la pondría una bajo otra. */
+.formulario .fotos-de-avance__lista { display: grid; }
 .fotos-de-avance__lista:empty { display: none; }
 .fotos-de-avance__lista img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radio); }
+/* Del ancho de su miniatura, también dentro del panel de la hoja, donde un botón pide 14rem. */
+.fotos-de-avance__lista li > .boton[data-quitar-foto] { width: 100%; min-width: 0; margin-top: 0.375rem; }
 /* Vista previa de la estimación al cliente: el plano a lo ancho y las fotos de dos en dos. */
 .croquis { margin: 0 0 1rem; }
 .croquis img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radio); }
@@ -1808,6 +1829,16 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 /* Lo que el resumen en vivo cuenta (static/js/editar-cantidades.js): el campo que cambió. */
 .por-insumo__campo input.por-insumo__cambiado { background: var(--primary-subtle); border-color: var(--primary); }
 .por-insumo__resumen { font-weight: 650; }
+/* En el celular, al editar las cantidades, el resumen, «Guardar este insumo» y «Cancelar» van en una
+   barra fija al pie, con la caja de la barra de envío: los campos pueden pasar de una pantalla. El
+   resumen arriba, los botones debajo; el panel deja abajo ese alto y el margen de foco la cubre. */
+@media (max-width: 63.99rem) {
+  .por-insumo__guardar { position: fixed; z-index: 5; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); padding: 0.625rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
+  .por-insumo__guardar .por-insumo__resumen { flex: 1 1 100%; font-variant-numeric: tabular-nums; }
+  .por-insumo__guardar [data-guardar-insumo] { flex: 1; }
+  html:has(.por-insumo__guardar) { scroll-padding-bottom: calc(var(--alto-navinf) + 8rem + env(safe-area-inset-bottom)); }
+  .contenido:has(.por-insumo__guardar) { padding-bottom: calc(var(--alto-navinf) + 8rem + env(safe-area-inset-bottom)); }
+}
 /* La unidad del insumo que se edita, en su encabezado: «Unidad [selector] Otra unidad…». */
 .por-insumo__cab [data-selector-de-unidad] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .por-insumo__cab [data-selector-de-unidad] > label { font-weight: 550; }
@@ -1818,6 +1849,7 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__motivo[data-motivo-de] { display: flex; flex-direction: column; gap: 0.25rem; }
 .por-insumo__motivo[data-motivo-de] .error-de-campo { margin-top: 0; text-align: left; }
 .por-insumo__cab .por-insumo__no-llega { flex-basis: 100%; margin-top: 0; text-align: left; }
+.por-insumo__cab .por-insumo__vencida { flex-basis: 100%; margin: 0; }
 /* El saldo de la obra del insumo y el aviso de rebasarlo, cada uno en su línea. */
 .por-insumo__cab .por-insumo__de-la-obra { flex-basis: 100%; margin: 0; }
 .por-insumo__otra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
@@ -1842,12 +1874,19 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__llenar { all: unset; position: relative; z-index: 1; display: inline-flex; align-items: center; min-height: var(--tactil); font-size: var(--t-chico); font-weight: 600; color: var(--primary); cursor: pointer; }
 .por-insumo__llenar:hover { text-decoration: underline; }
 .por-insumo__llenar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.por-insumo__a-cada-lote { display: block; margin-bottom: 0.25rem; }
+.por-insumo__a-cada-lote { display: block; margin-bottom: 0.25rem; white-space: nowrap; }
+/* El aviso de que se convirtió el precio al cambiar de unidad (static/js/capturas.js), bajo su
+   campo, con «Dejar …» como botón de texto. No ensancha su columna: se parte en la que hay. */
+.precio-convertido { contain: inline-size; margin: 0.25rem 0 0; font-size: var(--t-chico); white-space: normal; color: var(--warning-text); }
+.precio-convertido button { all: unset; display: inline-flex; align-items: center; min-height: var(--tactil); font-weight: 600; color: var(--primary); cursor: pointer; }
+.precio-convertido button:hover { text-decoration: underline; }
+.precio-convertido button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .por-insumo__a-cada-lote input { width: 7rem; text-align: right; }
 .por-insumo__capturado { grid-column: 2; font-size: var(--t-chico); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .por-insumo__campo input[data-rebasa] { border-color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
 .por-insumo__partidas .solicitud__que > strong { display: block; font-weight: 550; }
 .por-insumo__partidas .numero { width: 1%; white-space: nowrap; }
+.por-insumo__partidas [data-si-lote="todos"] .numero { width: 60%; white-space: normal; }
 .por-insumo__partidas tbody tr.renglon--marcado > * { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
 /* La enviada, con un lote elegido (#645, #646): cada renglón con su estado y el botón que le toca
    en cuatro columnas, como el prototipo, donde caben. Donde su caja mide menos de 32rem (en el
@@ -1855,9 +1894,10 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
    cada renglón se apila: la partida y lo que dice a la izquierda; a la derecha, uno debajo del
    otro, su cantidad, su estado y su botón. El corte va por la caja: la tabla es su contenedor. */
 .por-insumo__partidas--con-estado { container-type: inline-size; }
-/* La enviada y el pedido creado (#749): con un lote elegido, «Partida · {lote}» se parte en dos
-   líneas antes que llevar la tabla más allá de la pantalla del celular. */
+/* La enviada, el pedido creado (#749) y las cantidades que se editan: con un lote elegido, «Partida ·
+   {lote}» se parte en dos líneas antes que llevar la tabla más allá de la pantalla del celular. */
 .por-insumo__partidas--con-estado thead th:first-child,
+.por-insumo__edicion .por-insumo__partidas thead th:first-child,
 .por-insumo--todos .por-insumo__partidas thead th:first-child { white-space: normal; }
 @container (max-width: 31.99rem) {
   .por-insumo__partidas--con-estado thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -1960,7 +2000,6 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .bloque__campos .en-linea { flex-direction: row; flex-wrap: nowrap; align-items: center; }
 @media (min-width: 48rem) {
   .bloque__campos.campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bloque__campos.campos > [data-motivo] { grid-column: 1 / -1; }
 }
 
 /* ───────────── Cotizaciones ───────────── */
@@ -2209,9 +2248,28 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .hoja__lado .vacio { font-size: var(--t-chico); }
 
 /* ───────────── Pagos: el total por pagar, compacto bajo el título, y la proximidad ───────────── */
+/* Las sumas por proximidad y el total: en el celular, un renglón cada una; desde 40rem, una junto a
+   otra, para que la lista empiece arriba. Cada par va en su `<div>`, que en la rejilla no cuenta. */
 .pagos__total { width: fit-content; max-width: 100%; }
+.pagos__total > div { display: contents; }
 .pagos__total dd { padding-left: 1.5rem; }
-.pagos__fecha { white-space: nowrap; }
+.pagos__total > div:not(:last-child) > :is(dt, dd) { border-bottom: 1px solid var(--border); }
+@media (min-width: 40rem) {
+  .pagos__total { display: flex; flex-wrap: wrap; }
+  .pagos__total > div { display: flex; flex-direction: column; flex: 1 0 auto; padding: 0.4375rem 1rem; }
+  .pagos__total > div + div { border-left: 1px solid var(--border); }
+  .pagos__total > div:not(:last-child) > :is(dt, dd), .pagos__total > div > :is(dt, dd) { padding: 0; border: 0; text-align: left; }
+}
+/* Lo que se lee de un golpe no se parte: el folio de la factura, las fechas y «Mover fechas». */
+.pagos__fecha, .pagos__folio { white-space: nowrap; }
+.pagos__documento { font-weight: 550; }
+/* En una laptop las celdas se juntan y los rótulos se parten, para que el saldo y «Mover fechas»
+   queden dentro de la caja. */
+@media (min-width: 40rem) and (max-width: 89.99rem) {
+  .pagos__tabla :is(th, td) { padding-inline: 0.5rem; }
+  .pagos__tabla thead th { white-space: normal; }
+}
+@media (min-width: 40rem) { .pagos__de-quien > * { display: block; } }
 /* La proximidad de lo por pagar: vencido en rojo, esta semana en ámbar, la próxima en amarillo y
    después sin color, cada una con su punto y su texto. El renglón vencido se tiñe con el velo
    ámbar de lo que espera, como el de la etiqueta «vencido»; en el celular, como el renglón por
@@ -2223,8 +2281,8 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .proximidad--despues::before { display: none; }
 .tabla tbody tr:has(.proximidad--vencido) > * { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
 @media (max-width: 39.99rem) {
-  .tabla--lista tbody tr:has(.proximidad--vencido) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
-  .tabla--lista tbody tr:has(.proximidad--vencido) > * { background: none; }
+  .tabla--apilada tbody tr:has(.proximidad--vencido) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
+  .tabla--apilada tbody tr:has(.proximidad--vencido) > * { background: none; }
 }
 
 /* ───────────── Entregas directas: el total por insumo de cada partida ─────────────
@@ -2382,21 +2440,26 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 /* El resumen por veredicto (ticket #158): entre lo marcado y los botones; en el celular, solo con
    la barra desplegada, para que plegada siga en dos renglones. */
 .barra-comparar__resumen { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-/* Los avisos van juntos en un bloque con tope: cuatro renglones y pico (el que queda a medias dice
-   que hay más), que se recorren por dentro si no caben. */
+/* Los avisos y lo que empezaría a restar con otra van juntos en un bloque con tope: cuatro renglones
+   y pico (el que queda a medias dice que hay más), que se recorren por dentro si no caben. En el
+   celular, donde lo tenue no sale, solo si hay algún aviso. */
 html:has(.barra-comparar__avisos) { --alto-de-los-avisos: calc(4.75 * 1.45 * var(--t-chico)); }
 .barra-comparar__avisos { display: flex; flex-direction: column; gap: 0.125rem; max-height: var(--alto-de-los-avisos); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* Lo que la barra plegada tapa al pie de la ventana, a lo más: con los botones en dos renglones,
-   como cuando Ligar dice por cuánto rebasa, y con los avisos en su tope. El panel lo deja abajo,
+   como cuando Ligar dice por cuánto rebasa (en el celular más angosto, su texto se parte en tres), y
+   con los avisos en su tope. El panel lo deja abajo,
    para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre; en una ventana
    muy baja (el celular acostado), sin comerse el lugar de lo que toma el foco entre las barras. */
-html:has(.barra-comparar) { --bajo-la-barra: calc(var(--alto-navinf) + 10.25rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); scroll-padding-bottom: min(var(--bajo-la-barra), 100dvh - var(--alto-barra) - 5.5rem); }
+html:has(.barra-comparar) { --bajo-la-barra: calc(var(--alto-navinf) + 11.25rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); scroll-padding-bottom: min(var(--bajo-la-barra), 100dvh - var(--alto-barra) - 5.5rem); }
 .contenido:has(.barra-comparar) { padding-bottom: var(--bajo-la-barra); }
 @media (max-width: 63.99rem) {
-  .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
+  .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas], .barra-comparar__avisos:not(:has(.aviso-exceso)) { display: none; }
+  html:has(.barra-comparar__avisos):not(:has(.barra-comparar__avisos .aviso-exceso)) { --alto-de-los-avisos: 0rem; }
   .barra-comparar__acciones { width: 100%; }
   .barra-comparar__acciones .boton, .barra-comparar__comparacion { flex: 1; }
   .barra-comparar__comparacion > summary { width: 100%; }
+  /* Si no cabe en un renglón, Ligar baja al suyo y su texto se parte, sin salirse de la barra. */
+  .barra-comparar__acciones [data-ligar-marcadas] { min-width: fit-content; white-space: normal; }
 }
 @media (min-width: 64rem) {
   .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
@@ -2465,8 +2528,26 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + 1.5rem); }
 }
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
-.ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
+.ligar__cuerpo { container-type: inline-size; display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .ligar__cuerpo h3 { margin: 0; font-size: var(--t-chico); }
+/* Los conceptos de una factura por ligar, en una columna que no da para la tabla de cinco: cada uno
+   se apila como en el celular, y debajo de la descripción van también su valor unitario y su número
+   de identificación, con su rótulo. En el celular lo hace la tabla de renglones, igual que siempre. */
+@media (min-width: 40rem) {
+  @container (max-width: 47.99rem) {
+    .ligar__cuerpo .tabla--renglones thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .ligar__cuerpo .tabla--renglones table, .ligar__cuerpo .tabla--renglones tbody { display: block; }
+    .ligar__cuerpo .tabla--renglones tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; padding: 0.625rem 0.75rem; border-bottom: 1px solid var(--border); }
+    .ligar__cuerpo .tabla--renglones tbody tr:last-child { border-bottom: 0; }
+    .ligar__cuerpo .tabla--renglones td { display: block; grid-column: 1 / -1; width: auto; padding: 0; border: 0; font-size: var(--t-chico); color: var(--text-muted); text-align: left; }
+    .ligar__cuerpo .tabla--renglones td:empty { display: none; }
+    .ligar__cuerpo .tabla--renglones .renglon__descripcion { grid-column: 1 / 3; grid-row: 1; min-width: 0; max-width: none; font-size: inherit; color: var(--text); }
+    .ligar__cuerpo .tabla--renglones .renglon__importe { grid-column: 3; grid-row: 1; font-size: inherit; font-weight: 600; color: var(--text); }
+    .ligar__cuerpo .tabla--renglones .renglon__dato { grid-column: 1; grid-row: 2; }
+    .ligar__cuerpo .tabla--renglones .concepto__valor { grid-column: 2 / -1; grid-row: 2; }
+    .ligar__cuerpo .tabla--renglones td[data-etiqueta]::before { content: attr(data-etiqueta); margin-right: 0.375rem; }
+  }
+}
 /* La petición de htmx en curso (README, «Convenciones»): htmx le pone `htmx-request` al formulario
    que la pide, y sus botones lo dicen hasta que llega la respuesta. */
 .htmx-request .boton { opacity: 0.7; cursor: progress; }
@@ -2554,7 +2635,7 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   .tabla--insumos .celda--cifra { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; font-weight: 650; }
   .tabla--insumos .celda--cifra .tenue { font-weight: 450; }
   .tabla--insumos .celda--boton { width: auto; align-self: center; }
-  .tabla--insumos td[data-etiqueta] { font-size: var(--t-chico); }
+  .tabla--insumos td[data-etiqueta] { font-size: var(--t-chico); white-space: normal; }
   .tabla--insumos td[data-etiqueta]::before { content: attr(data-etiqueta); margin-right: 0.5rem; font-weight: 500; color: var(--text-muted); }
   .tabla--insumos td[data-etiqueta] { text-align: left; }
   .tabla--insumos td[data-etiqueta] .tenue { display: inline; margin-left: 0.375rem; }
@@ -2576,6 +2657,17 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   .tabla--elegir tbody tr { min-height: var(--tactil); }
 }
 
+/* La salida a varias partidas: en el celular el nombre va entero y a lo ancho, y debajo lo que le
+   toca, tenue, y el campo de lo que sale, cada uno con su rótulo. */
+@media (max-width: 39.99rem) {
+  .tabla--por-concepto tbody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 10rem); align-items: end; }
+  .tabla--por-concepto .celda--titulo { grid-column: 1 / -1; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .tabla--por-concepto td[data-etiqueta] { grid-row: 2; text-align: left; white-space: normal; }
+  .tabla--por-concepto td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; font-size: var(--t-chico); font-weight: 500; color: var(--text-muted); }
+  .tabla--por-concepto td[data-referencia] { min-height: var(--tactil); }
+  .tabla--por-concepto td[data-campo] input { width: 100%; }
+}
+
 /* ───────────── Salidas: lista ─────────────
    En el celular: insumo y cantidad arriba; partida y fecha abajo; «fuera de explosión» y «con
    fotos» al final, tras la partida. «Con fotos» no es un estado: lleva el punto neutro de la
@@ -2583,10 +2675,10 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 .etiqueta--fuera-de-explosion { --punto: var(--warning-dot); color: var(--warning-text); }
 .etiqueta--de-mas { --punto: var(--warning-dot); color: var(--warning-text); }
 /* En el escritorio partida y personas se acomodan en dos líneas si hace falta: la fecha y la
-   cantidad no se salen de la tabla. */
+   cantidad no se salen de la tabla, y el rol de la persona se lee entero. */
 @media (min-width: 40rem) {
   .tabla--salidas .celda--folio { white-space: normal; min-width: 10rem; }
-  .tabla--salidas .salidas__persona { min-width: 8rem; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabla--salidas .salidas__persona { min-width: 8rem; max-width: 12rem; }
 }
 @media (max-width: 39.99rem) {
   .tabla--salidas tbody tr { grid-template-columns: minmax(0, 1fr) auto; }
@@ -2623,6 +2715,11 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 .existencias__ver select { flex: 1 1 auto; width: auto; min-width: 0; }
 .existencias__ver .boton { flex: none; }
 .existencias__ver > div > a { order: 1; font-size: var(--t-chico); white-space: nowrap; }
+/* Las ligas sueltas de la captura se tocan con el dedo como un botón: 44 px en el celular. */
+[data-otra-unidad], [data-otro-concepto] { display: inline-flex; align-items: center; min-height: var(--tactil); }
+@media (min-width: 64rem) and (max-width: 89.99rem) {
+  .tabla--insumos :is(th, td) { padding-inline: 0.5rem; }
+}
 @media (min-width: 64rem) {
   /* «Ver en» y «Otra unidad…» en una sola línea del renglón. */
   .tabla--insumos td.celda--accion { white-space: nowrap; }
@@ -2657,12 +2754,10 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 .ajuste__falta { font-weight: 550; color: var(--warning-text); }
 .ajuste__falta::before { content: ""; display: inline-block; width: 0.4375rem; height: 0.4375rem; margin-right: 0.375rem; vertical-align: 0.0625rem; background: var(--warning-dot); border-radius: 999px; }
 .ajuste__firma--recien { animation: firma-recien 900ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both; }
-.tabla--insumos .celda--accion .acciones { flex-wrap: nowrap; align-items: flex-start; }
-.tabla--insumos .celda--accion .accion[open] { min-width: 16rem; }
+.tabla--insumos .celda--accion .acciones { flex-wrap: nowrap; }
 @media (max-width: 39.99rem) {
   .tabla--insumos .celda--accion .acciones { flex-wrap: wrap; }
   .tabla--insumos .celda--accion .acciones > .boton { flex: 1 1 auto; }
-  .tabla--insumos .celda--accion .accion[open] { flex-basis: 100%; min-width: 0; }
   .ajustes__contar form { flex: 1 1 100%; }
   .ajustes__contar .boton { width: 100%; }
 }
@@ -2716,10 +2811,17 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .filtros { gap: 0.375rem 0.625rem; }
 .filtros label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
 .filtros select { width: auto; min-width: 9rem; }
+@media (min-width: 40rem) { .filtros input[type="date"] { width: auto; } }
+/* Con la etiqueta y su campo en un bloque caben más de dos filtros: van de dos en dos, los que sean. */
+.filtros__campo { display: flex; align-items: center; gap: 0.375rem 0.625rem; min-width: 0; }
 @media (max-width: 39.99rem) {
   .filtros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; gap: 0.25rem 0.625rem; width: 100%; }
   .filtros select { width: 100%; min-width: 0; }
   .filtros .boton { grid-column: 1 / -1; grid-row: 3; margin-top: 0.375rem; }
+  .filtros:has(> .filtros__campo) { grid-template-rows: none; grid-auto-flow: row; gap: 0.5rem 0.625rem; }
+  .filtros:has(> .filtros__campo) .boton { grid-row: auto; }
+  .filtros__campo { flex-direction: column; align-items: stretch; }
+  .filtros__campo > input { width: 100%; min-width: 0; }
 }
 
 /* Etiquetas de estado propias: el saldo inicial guardado de un lote (el que falta ya es ámbar). */
@@ -2736,6 +2838,13 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   .hoja--suelta .hoja__lado { position: static; }
   .hoja--sola, .hoja:not(:has(> .hoja__lado)) { grid-template-columns: minmax(0, 1fr); }
   .propiedades.propiedades--ajusta dd { white-space: normal; }
+}
+/* Con el lado abajo en una laptop, sus bloques en fila: la tabla ancha del centro (las seis columnas
+   del reporte de costo) toma todo el ancho y no esconde la última. */
+@media (min-width: 64rem) and (max-width: 89.99rem) {
+  .hoja--lado-abajo { grid-template-columns: minmax(0, 1fr); }
+  .hoja--lado-abajo .hoja__lado { position: static; order: 0; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 1rem 1.5rem; }
+  .hoja--lado-abajo .hoja__lado > * { flex: 1 1 16rem; }
 }
 .propiedades.propiedades--ajusta dd { white-space: normal; font-variant-numeric: normal; }
 
@@ -2795,6 +2904,16 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 /* La explosión de insumos: el salario base y el FSR de la mano de obra, tenues junto a sus dos
    importes; en el celular, en una tercera línea con el importe a salario base a la derecha. */
 .tabla--explosion .opus__salario { width: 1%; white-space: nowrap; color: var(--text-muted); }
+/* Son nueve columnas: desde 40rem la nota que va en lugar de una cifra y el tipo se parten, y hasta
+   100rem la descripción cede y las celdas se juntan, para que el importe a salario real no quede
+   fuera de la caja en una laptop. */
+@media (min-width: 40rem) {
+  .tabla--explosion .numero .tenue, .tabla--explosion .opus__tipo { white-space: normal; }
+}
+@media (min-width: 40rem) and (max-width: 99.99rem) {
+  .tabla--explosion :is(th, td) { padding-inline: 0.5rem; }
+  .tabla--explosion .opus__descripcion { min-width: 11rem; }
+}
 @media (max-width: 39.99rem) {
   .tabla--explosion .opus__salario { grid-row: 3; font-size: var(--t-chico); text-align: left; }
   .tabla--explosion .opus__salario-base { grid-column: 1; }
@@ -2812,7 +2931,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .opciones-de-la-explosion input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0; }
 .opciones-de-la-explosion .avance__pasos { display: flex; flex-wrap: wrap; }
 .opciones-de-la-explosion .avance__paso { min-height: var(--control); padding: 0 0.875rem; white-space: nowrap; }
-.mensaje.explosion__sin-salarios { margin-bottom: 1rem; }
+.mensaje:is(.explosion__sin-salarios, .explosion__insumos-de-hoy) { margin-bottom: 1rem; }
 
 /* Su hoja de impresión (presupuesto/impresion_de_la_explosion.html): una página sin el marco de
    la app, con el encabezado de datos y opciones arriba y las tablas abiertas. En papel, tamaño
@@ -2865,7 +2984,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .tabla--rama .rama__para-agregar { margin-top: 0.375rem; font-size: var(--t-chico); font-weight: 500; }
 .tabla--rama .rama__guardar-conceptos { margin-top: 0.5rem; }
 .tabla--rama .rama__juntar { align-self: flex-start; }
-.tabla--rama .rama__juntar .emergente { white-space: normal; font-weight: 400; }
+.tabla--rama :is(.rama__juntar, .rama__accion) .emergente { white-space: normal; text-align: left; font-weight: 400; }
 @media (min-width: 40rem) {
   .tabla--rama tr.sangria-1 > td:first-child { padding-left: 2.125rem; }
   .tabla--rama tr.sangria-2 > td:first-child { padding-left: 3.25rem; }
@@ -2888,6 +3007,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   .tabla--rama .rama__nombre { flex: 1 0 100%; min-width: 0; }
   .tabla--rama .rama__ubicaciones { flex: 1 1 12rem; display: flex; flex-wrap: wrap; gap: 0.5rem; white-space: normal; }
   .tabla--rama .rama__ubicaciones > * + * { margin-left: 0; }
+  .tabla--rama .rama__accion { width: 100%; white-space: normal; text-align: left; }
   .tabla--rama input.rama__ubicacion, .tabla--rama select.rama__ubicacion { flex: 1 1 9rem; max-width: none; }
   .tabla--rama tr.sangria-1 { padding-left: calc(var(--espacio) + 0.75rem); }
   .tabla--rama tr.sangria-2 { padding-left: calc(var(--espacio) + 1.5rem); }
@@ -2971,11 +3091,21 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   .hoja-de-avance .avance__renglon .avance__valor .avance__pasos { flex: none; grid-template-columns: repeat(6, 3.25rem); }
   .hoja-de-avance .avance__renglon .avance__paso { min-height: var(--control); }
   .hoja-de-avance .avance__renglon > p { grid-column: 2 / -1; text-align: right; }
+  /* Con cantidad y con %: la cantidad junto a la partida y, debajo, «O elige el %:» con sus atajos. */
+  .hoja-de-avance .avance__cantidad { grid-column: 2 / -1; }
+  .hoja-de-avance .avance__o-el-porciento { grid-column: 1 / 3; display: flex; align-items: baseline; justify-content: flex-end; gap: 0.75rem; }
+  .hoja-de-avance .avance__o-el-porciento > p { flex: none; margin: 0; }
   .hoja-de-avance .avance__renglon > .boton { align-self: center; }
   .hoja-de-avance .avance__lista { overflow: hidden; }
   .hoja-de-avance .avance__renglon:hover { background: var(--surface-hover); }
   .hoja-de-avance .avance__renglon--solo:hover { background: var(--surface-alt); }
   .hoja-de-avance .avance__maistro { max-width: 28rem; }
+}
+/* En una laptop, el nombre de una partida sin medida no cabe junto a sus atajos, «Otra» y su botón:
+   va arriba, a todo lo ancho, y ellos debajo, como en la que lleva medida. */
+@media (min-width: 64rem) and (max-width: 89.99rem) {
+  .hoja-de-avance .avance__renglon:has(> .avance__control > .avance__valor) .avance__partida { grid-column: 1 / -1; }
+  .hoja-de-avance .avance__control > .avance__valor { grid-column: 1 / 3; }
 }
 
 /* La rejilla de captura (avance/hoja.html, static/js/rejilla-de-avance.js; `DESIGN.md`,
@@ -3093,9 +3223,10 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   .hoja-inferior__completo a { display: inline-flex; align-items: center; min-width: var(--tactil); min-height: var(--tactil); }
   .hoja-inferior__atajos { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .hoja-inferior__atajos .avance__paso { min-height: 3rem; }
-  .hoja-inferior__captura { display: flex; align-items: center; gap: 0.5rem; }
-  .hoja-inferior__campo { display: flex; flex: 1 1 auto; align-items: center; gap: 0.375rem; min-width: 0; }
-  .hoja-inferior__campo input { flex: 1 1 auto; width: 100%; min-width: 0; height: 3rem; font-size: 1.25rem; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+  .hoja-inferior__captura { display: flex; align-items: flex-end; gap: 0.5rem; }
+  .hoja-inferior__campo { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.375rem; min-width: 0; }
+  .hoja-inferior__rotulo { grid-column: 1 / -1; font-size: var(--t-chico); color: var(--text-muted); }
+  .hoja-inferior__campo input { width: 100%; min-width: 0; height: 3rem; font-size: 1.25rem; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
   .hoja-inferior__sufijo { min-width: 2rem; font-weight: 600; color: var(--text-muted); }
   .hoja-inferior__modo { display: inline-flex; flex: none; }
   .hoja-inferior__modo .avance__paso { min-width: var(--tactil); min-height: 3rem; padding: 0 0.75rem; }
@@ -3736,6 +3867,10 @@ details.cobro-ligadas > summary { width: fit-content; }
 /* Paneles de cifras (contrato, carátula): la cifra toma su ancho y la etiqueta larga se parte. */
 :is(.propiedades--contrato, .caratula) { grid-template-columns: minmax(0, 1fr) auto; }
 :is(.propiedades--contrato, .caratula) dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* En los datos del contrato, la empresa es un nombre largo: se parte y las columnas van a la mitad,
+   para que las etiquetas no queden a una palabra por renglón. */
+.propiedades--contrato { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.propiedades--contrato [data-empresa-del-contrato] { white-space: normal; }
 /* La nota bajo una cifra (sobre el importe sin IVA, el motivo de una sobrescritura) se parte en su
    ancho y no ensancha la columna de las cifras. */
 :is(.propiedades--contrato, .caratula) dd .tenue { max-width: 10rem; margin-left: auto; white-space: normal; text-align: right; }
@@ -3753,7 +3888,7 @@ details.cobro-ligadas > summary { width: fit-content; }
 .alcance__lista { padding: 0; margin: 0; list-style: none; font-variant-numeric: tabular-nums; }
 .alcance__lista li + li { margin-top: 0.125rem; }
 .tabla--alcance .alcance__monto { font-weight: 550; }
-/* Lo devengado de lo que salió, bajo el monto del renglón: se parte en su ancho. */
+/* Lo que descuenta y lo devengado de lo que salió, bajo el monto del renglón: se parte en su ancho. */
 .tabla--alcance .alcance__monto .tenue { display: block; max-width: 10rem; margin-left: auto; font-weight: 450; white-space: normal; text-align: right; }
 /* Los lotes de un renglón, plegados por etapa o manzana: «Etapa 2 · 12 lotes». */
 .alcance__plegado > summary { font-variant-numeric: tabular-nums; }
@@ -3798,11 +3933,9 @@ details.cobro-ligadas > summary { width: fit-content; }
 .cambio__que .historial { margin-top: 0.125rem; }
 .cambio__motivo { font-size: var(--t-chico); overflow-wrap: anywhere; }
 .cambio__vida .vida__paso { padding-bottom: 0.5rem; }
-.cambio__acciones .accion[open] { flex-basis: 100%; }
 @media (min-width: 64rem) {
   .cambio { grid-template-columns: minmax(0, 1fr) 15rem; }
   .cambio__acciones { grid-column: 1 / -1; }
-  .cambio__acciones .accion[open] { max-width: 32rem; }
 }
 
 /* ───────────── Subcontratos: elegir la posición y sus lotes ───────────── */
@@ -3831,9 +3964,8 @@ details.cobro-ligadas > summary { width: fit-content; }
 .caratula .caratula__fuerte { font-weight: 600; color: var(--text); }
 .caratula .caratula__total { background: var(--surface-alt); }
 .caratula dt.caratula__total { font-weight: 600; color: var(--text); }
-/* Los saldos del contrato y las estimaciones anteriores, al centro. */
+/* Los saldos del contrato, al centro. */
 .caratula__contrato { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.caratula__contrato + .caratula__contrato { margin-top: 0.75rem; }
 .caratula__contrato h3 { font-size: var(--t-chico); font-weight: 600; color: var(--text-muted); }
 @media (min-width: 64rem) { .caratula__contrato > .propiedades { max-width: 34rem; } }
 .tabla--caratula .caratula__estimacion { white-space: nowrap; }
@@ -3908,7 +4040,7 @@ details.cobro-ligadas > summary { width: fit-content; }
 @media print {
   .hoja--estimacion { display: block; }
   .hoja--estimacion > .hoja__lado { position: static; margin-top: 1rem; }
-  .tabla--estimados, .caratula__contrato { break-inside: avoid; }
+  .tabla--estimados, .caratula__contrato, .tabla--caratula { break-inside: avoid; }
 }
 
 /* ───────────── Nómina: la semana y pagado contra ganado ───────────── */
@@ -4247,6 +4379,11 @@ details.cobro-ligadas > summary { width: fit-content; }
    renglón es un bloque entre reglas: arriba lo que es y debajo sus cifras de tres en tres, cada
    una con su rótulo. */
 .tabla--costo .costo__que { min-width: 13rem; }
+/* En una laptop, la descripción cede y las celdas se juntan antes que esconder la última cifra. */
+@media (min-width: 40rem) and (max-width: 89.99rem) {
+  .tabla--costo :is(th, td) { padding-inline: 0.5rem; }
+  .tabla--costo .costo__que { min-width: 10rem; }
+}
 .tabla--costo .costo__que .tenue { max-width: 30rem; font-weight: 400; }
 .tabla--costo .costo__semana { white-space: nowrap; }
 /* Por partida, agrupado por presupuesto › lote (`_banda_de_grupo.html`): el subtotal de cada grupo

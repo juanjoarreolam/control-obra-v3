@@ -36,7 +36,7 @@
             <tr data-obra="{{ obra.pk }}">
               <td class="celda--titulo">{% if la_ve %}<a class="folio" href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a>{% else %}<span class="folio">{{ obra.nombre }}</span>{% endif %}</td>
               <td class="celda--fecha"><time datetime="{{ obra.fecha_de_corte|date:'Y-m-d' }}">{{ obra.fecha_de_corte|date:"j M Y" }}</time></td>
-              {% if administra %}<td class="numero celda--accion"><span class="ligas-del-renglon"><a class="sobre-renglon" href="{% url 'obras:ficha' obra.pk %}">Ficha</a> <a class="sobre-renglon" href="{% url 'obras:editar' obra.pk %}">Editar</a></span></td>{% endif %}
+              {% if administra %}<td class="numero celda--accion"><span class="ligas-del-renglon"><a class="sobre-renglon" href="{% url 'obras:ficha' obra.pk %}">Ficha</a> <a class="sobre-renglon" href="{% url 'obras:editar' obra.pk %}">Editar</a>{% if publica %} {% include "_publicar_version.html" %}{% endif %}</span></td>{% endif %}
             </tr>
           {% endfor %}
         </tbody>

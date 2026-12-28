@@ -29,6 +29,7 @@ from almacen.cifras import cifra, equivale, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
 from almacen.models import Movimiento, UnidadDeCompra
 from cuentas import enviados
+from cuentas.pesos import precio as en_pesos
 from presupuesto.models import Insumo
 
 _MAS_DECIMALES = 10  # los de una cantidad guardada
@@ -108,7 +109,9 @@ def convertir(request, insumo_pk):
       `topes`, lo más que acepta el libro en `a` (`unidades.lo_mas_que_sale`), en el campo y como lo
       escribe el aviso, hacia abajo a 4 decimales (`topes.en_el_aviso`).
     - `precio`, lo escrito por una de `de` (la cotización, las compras previas): el que vale lo
-      mismo por una de `a`, a los `decimales_del_precio` de su campo.
+      mismo por una de `a`, a los `decimales_del_precio` de su campo. Si cambió, también cómo se
+      lee el escrito (`el_precio_era`) y la frase que dice la conversión (`se_convirtio`): la
+      captura la muestra, porque quien copia el papel del proveedor pudo escribirlo ya en `a`.
 
     Responde también el `nombre` de `a`; si algo no es una cifra (la coma, solo la de miles en
     grupos de tres: «1,500» es 1500; «1,5» y «12,5» no son cifras) o una unidad del insumo, o si
@@ -157,13 +160,17 @@ def convertir(request, insumo_pk):
             )
             respuesta["cantidad"] = exacta(convertida)
         if precio := datos.get("precio", "").strip():
+            escrito, de = _leida(precio), _unidad(datos.get("de", ""), insumo)
             convertido = unidades.convertir_el_precio(
-                _leida(precio),
-                _unidad(datos.get("de", ""), insumo),
-                a,
-                decimales=_decimales(datos.get("decimales_del_precio")),
+                escrito, de, a, decimales=_decimales(datos.get("decimales_del_precio"))
             )
             respuesta["precio"] = exacta(convertido)
+            if convertido != escrito:
+                respuesta["el_precio_era"] = en_pesos(escrito)
+                respuesta["se_convirtio"] = (
+                    f"Convertimos {en_pesos(escrito)} por {de.nombre_en(insumo)} a "
+                    f"{en_pesos(convertido)} por {a.nombre_en(insumo)}."
+                )
     except _NoSeConvierte as error:
         return _error(str(error))
     except InvalidOperation:  # cabe como se escribió y no en la unidad nueva

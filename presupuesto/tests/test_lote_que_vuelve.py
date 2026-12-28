@@ -13,16 +13,20 @@ from html import unescape
 import pytest
 
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
-from presupuesto import partidas, vigente
+from presupuesto import lotificacion, partidas, vigente
 from presupuesto.models import ConceptoDeLaPartida, PartidaDeControl
 from presupuesto.publicacion import revisar, subir
 from presupuesto.tests import opus_sintetico
+from presupuesto.tests.test_replica_fuera_de_los_lotes import _revisar_y_publicar
+from presupuesto.tests.test_revision_de_la_rama_modelo import _en_una_obra, _pendientes_de
 from presupuesto.tests.utiles import (
     CONTRALIGAS,
     CT0_25X35,
     CT0_25X40,
     CT2_25X35,
     CT3_25X40,
+    NIVELES_DE_CUATRO,
+    administrador_que_publica,
     archivo_sintetico,
     cimentacion,
     con_cimentacion_y_losas,
@@ -42,7 +46,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
     usos_dobles,
 )
-from tests.elementos import elegida, elemento, elementos, mensajes
+from tests.elementos import elegida, elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -580,3 +584,129 @@ def test_en_la_pantalla_la_clave_que_entro_a_la_rama_modelo_sale_pendiente_y_gua
     assert mensajes(respuesta.text) == [
         "Marca al menos un agrupador o un concepto, o cambia una etiqueta o un nombre corto."
     ]
+
+
+# Lo que se elige en la rama modelo mientras un lote está retirado le llega cuando vuelve.
+
+CON_ESCALERA = (*NIVELES_DE_CUATRO, "Escalera")
+
+
+def _la_escalera_elegida_sin_el_5(obra, control):
+    """Cinco edificios, cada uno con su «Escalera» (el renglón 1000·n + 50), y los cuatro muros del
+    1, la rama modelo, con sus réplicas. La versión 2 retira el 5 y control de obra elige entonces
+    la «Escalera», con su nombre corto. Devuelve el presupuesto."""
+    presupuesto = prototipo_de_cuatro_niveles(obra, control, edificios=5, niveles=CON_ESCALERA)
+    publicar_sintetico(obra, con_edificios(5, sin=(5,), niveles=CON_ESCALERA))
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 1050)])
+    partidas.nombrar(control, presupuesto, {partida_de_opus(1050): "Escalera de servicio"})
+    return presupuesto
+
+
+def test_el_lote_que_vuelve_recibe_la_partida_elegida_mientras_no_estaba(control):
+    obra = crear_obra()
+    presupuesto = _la_escalera_elegida_sin_el_5(obra, control)
+    los_muros = [partida_de_opus(5000 + 10 * i).pk for i in (1, 2, 3, 4)]
+
+    publicada = publicacion_sintetica(obra, con_edificios(5, niveles=CON_ESCALERA))
+
+    posicion = vigente.posicion(partida_de_opus(1050))
+    assert _ids(posicion.partidas) == [1050, 2050, 3050, 4050, 5050]
+    assert posicion.manda == partida_de_opus(1050)
+    assert etiqueta_y_nombre_corto(5050) == [("", "Escalera de servicio")]
+    assert not partidas.pendientes(presupuesto)
+    # Los muros, que ya tenía, son los mismos, y no se avisa de ellos como si no cupieran.
+    assert [partida_de_opus(5000 + 10 * i).pk for i in (1, 2, 3, 4)] == los_muros
+    assert _ids(publicada.replica.creadas) == [5050]
+    assert (publicada.replica.sin_casar, publicada.replica.ya_ocupados) == ([], [])
+
+
+def test_en_el_lote_que_vuelve_no_nace_la_de_una_posicion_que_no_casa_y_se_avisa(control):
+    """Vuelve sin su «Escalera»: nada que ocupar ahí, como en un lote nuevo que no la trae."""
+    obra = crear_obra()
+    _la_escalera_elegida_sin_el_5(obra, control)
+
+    publicada = publicacion_sintetica(
+        obra, con_edificios(5, niveles=CON_ESCALERA, formas={5: NIVELES_DE_CUATRO})
+    )
+
+    assert publicada.replica.creadas == []
+    assert [(lote.nombre, p.renglon.opus_id) for lote, p in publicada.replica.sin_casar] == [
+        ("Entrega de Edificio 5", 1050)
+    ]
+
+
+def test_la_revision_cuenta_la_replica_que_nacera_en_el_lote_que_vuelve(control):
+    """Con dos edificios, la «Escalera» se elige cuando el 2 no está: es la única de su posición.
+    El archivo que trae el 2 de vuelta le da otra, y la revisión ya la cuenta."""
+    obra = crear_obra()
+    presupuesto = prototipo_de_cuatro_niveles(obra, control, edificios=2, niveles=CON_ESCALERA)
+    publicar_sintetico(obra, con_edificios(2, sin=(2,), niveles=CON_ESCALERA))
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 1050)])
+
+    def con_otra(contenido) -> bool:
+        archivo = subir(administrador_que_publica(), obra, "version.json.gz", contenido)
+        arbol = revisar(archivo, presupuesto, con_avisos=False).arbol_para_los_avisos
+        vuelven = lotificacion.que_vuelven(presupuesto, arbol)
+        al_publicar = partidas.pendientes_al_publicar(presupuesto, arbol, None, vuelven)
+        return al_publicar.con_otra_de_su_posicion(partida_de_opus(1050))
+
+    assert con_otra(con_edificios(2, niveles=CON_ESCALERA))
+    # Control: si el archivo no lo trae de vuelta, sigue siendo la única.
+    assert not con_otra(con_edificios(2, sin=(2,), niveles=CON_ESCALERA))
+
+
+def _muro_n3_en_su_propio_lote(obra, control):
+    """Los Edificios 1, la rama modelo, y 2, sin «Muro N3»; el 3, con el suyo, y otro «Muro N3»
+    (4040) que es un lote él solo. La versión 2 retira el 3 y control de obra elige entonces el
+    4040, la única partida de su posición. Devuelve el presupuesto."""
+    presupuesto = publicar_sintetico(
+        obra, _con_el_muro_n3_suelto(sin=(4,)), nivel_de_lotificacion=2
+    ).presupuesto
+    de_la_rama = [renglon_de_opus(presupuesto, i) for i in (1010, 1020, 1030)]
+    partidas.elegir(control, presupuesto, de_la_rama)
+    publicar_sintetico(obra, _con_el_muro_n3_suelto(sin=(3, 4)))
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 4040)])
+    return presupuesto
+
+
+def _con_el_muro_n3_suelto(*, sin: tuple[int, ...], **opciones) -> bytes:
+    sin_n3 = ("PB", "N1", "N2")
+    return con_edificios(4, sin=sin, formas={1: sin_n3, 2: sin_n3}, suben=(4040,), **opciones)
+
+
+@pytest.mark.parametrize("vuelve", [True, False], ids=["vuelve el 3", "control: el 3 no vuelve"])
+def test_la_pantalla_de_la_revision_cuenta_la_replica_que_nacera_en_el_lote_que_vuelve(
+    client, vuelve
+):
+    """El archivo mete el 4040 con su lote en el Edificio 1. Si además trae de vuelta el 3, ahí nace
+    una réplica suya: su posición tiene otra partida, así que el que llegó con su lote queda
+    pendiente, y la revisión lo anuncia antes de publicar. Si el 3 no vuelve, sigue siendo el único
+    y no queda pendiente."""
+    presupuesto = _en_una_obra(_muro_n3_en_su_propio_lote)
+    llega = partida_de_opus(4040)
+
+    revision = _revisar_y_publicar(
+        client,
+        presupuesto,
+        _con_el_muro_n3_suelto(sin=(4,) if vuelve else (3, 4), movidos={4040: 1000}),
+    )
+
+    al_llegar = elementos(revision, "[data-pendientes-al-llegar-con-su-lote]")
+    anunciados = [texto(p) for s in al_llegar for p in elementos(s, "[data-partida]")]
+    assert anunciados == (["Muro N3 · de Muro N3 a Entrega de Edificio 1"] if vuelve else [])
+    # Lo anunciado es lo que «Por revisar» lista después de publicar.
+    assert _pendientes_de(client, presupuesto) == ({llega.pk} if vuelve else set())
+    assert _ids(vigente.posicion(llega).partidas) == ([4040, 3040] if vuelve else [4040])
+    assert "La versión nueva queda vigente al publicarla." in texto(revision)
+
+
+def test_el_lote_que_vuelve_puede_suceder_a_la_rama_modelo(control):
+    """No es un lote nuevo: la versión que lo trae retira el 1, y el 3 es el de más réplicas."""
+    obra = crear_obra()
+    presupuesto = prototipo_de_cuatro_niveles(obra, control, edificios=3)
+    partidas.quitar(control, partida_de_opus(2010))
+    publicar_sintetico(obra, con_edificios(3, sin=(3,)))
+
+    publicar_sintetico(obra, con_edificios(3, sin=(1,)))
+
+    assert vigente.rama_modelo(presupuesto).lote.renglon.opus_id == 3000

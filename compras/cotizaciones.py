@@ -5,6 +5,9 @@
     Precio(item, precio, unidad=None)  # item: Insumo o ArticuloDeLaBolsa de la obra
     Condiciones(vigencia, dias_de_entrega, flete, forma_de_pago, dias_de_credito, otras)
 
+La fecha es la de la cotización, hoy o antes: una futura taparía en el comparativo, hasta ese día,
+los precios que el proveedor dé después.
+
 El precio es por unidad y sin IVA. Un insumo se cotiza en su unidad de Opus (`unidad=None`) o en
 una de sus unidades de compra; cada renglón guarda el nombre y el factor con que se capturó. Un
 artículo de la bolsa se cotiza en su propia unidad, sin factor (no hay costo de Opus). Si se
@@ -180,7 +183,8 @@ def _datos(cotizacion: Cotizacion) -> dict[str, Dato]:
 
 
 def _condiciones(condiciones: Condiciones, fecha: datetime.date) -> dict:
-    """Los campos de la cotización para `condiciones`, o `CotizacionRechazada`."""
+    """Los campos de la cotización de esa `fecha` (hoy o antes) para `condiciones`, o
+    `CotizacionRechazada`."""
     if condiciones.flete and condiciones.flete not in Flete.values:
         raise CotizacionRechazada("Elige si el flete va incluido o aparte.")
     if condiciones.forma_de_pago and condiciones.forma_de_pago not in FormaDePago.values:
@@ -196,6 +200,9 @@ def _condiciones(condiciones: Condiciones, fecha: datetime.date) -> dict:
             )
     if condiciones.dias_de_entrega is not None and condiciones.dias_de_entrega < 0:
         raise CotizacionRechazada("Los días de entrega no pueden ser negativos.")
+    if fecha > timezone.localdate():
+        # El comparativo toma el último precio de cada proveedor por la fecha de su cotización.
+        raise CotizacionRechazada("La fecha de la cotización no puede ser futura.")
     if condiciones.vigencia is not None and condiciones.vigencia < fecha:
         raise CotizacionRechazada("La vigencia no puede ser anterior a la fecha de la cotización.")
     return {

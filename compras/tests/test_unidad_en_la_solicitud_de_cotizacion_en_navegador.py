@@ -21,7 +21,7 @@ from playwright.sync_api import expect
 from almacen import unidades
 from almacen.models import UnidadPorOmision
 from compras import bolsa, empresas, requisiciones
-from compras.tests.pdf_de_la_solicitud import cantidad_y_unidad, lineas_del_pdf
+from compras.tests.pdf_de_la_solicitud import cantidad_y_unidad
 from compras.tests.utiles import arboleda, cemento_en_ton_con_pza, pza_deja_de_aplicar
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, opciones
@@ -104,12 +104,12 @@ def _selector(renglon):
     return renglon.locator("select[name^=unidad]")
 
 
-def _descargar(pagina) -> list[str]:
-    """Llena la fecha límite, descarga el PDF y lo lee: cada celda sale en su línea."""
+def _descargar(pagina) -> bytes:
+    """Llena la fecha límite y descarga el PDF."""
     pagina.locator("input[name=fecha_limite]").fill("2026-11-26")
     with pagina.expect_download() as descarga:
         pagina.get_by_role("button", name="Descargar PDF").click()
-    return lineas_del_pdf(Path(descarga.value.path()).read_bytes())
+    return Path(descarga.value.path()).read_bytes()
 
 
 def _anotadas() -> list[tuple]:
@@ -153,10 +153,10 @@ def test_la_cantidad_convertida_se_edita_y_el_pdf_sale_con_lo_escrito(
     expect(_cantidad(de_la_arena)).to_have_value("2")
     _cantidad(del_cemento).fill("298")
 
-    lineas = _descargar(pagina)
+    pdf = _descargar(pagina)
 
-    assert cantidad_y_unidad(lineas, "Cemento gris") == ("298", "PZA")
-    assert cantidad_y_unidad(lineas, "Arena") == ("2", "m3")
+    assert cantidad_y_unidad(pdf, "Cemento gris") == ("298", "PZA")
+    assert cantidad_y_unidad(pdf, "Arena") == ("2", "m3")
 
 
 # ───── «Otra unidad…» da de alta sin salir ─────

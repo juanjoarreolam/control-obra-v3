@@ -12,6 +12,7 @@ registrados: 10 cubeta son 0.2 m3."""
 from decimal import Decimal as D
 
 import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from almacen import conteos, libro, unidades
@@ -180,6 +181,36 @@ def test_con_dos_renglones_convirtiendo_espera_a_los_dos(
     expect(_mensaje(pagina)).to_have_text("Se guardó lo contado.")
     assert _contado_en_la_base(conteo, varilla) == (D("1.008"), None)
     assert _contado_en_la_base(conteo, arena) == (D("0.2"), None)
+
+
+def test_al_volver_con_atras_la_unidad_y_lo_contado_regresan_a_lo_guardado(
+    navegador, arboleda, almacenista
+):
+    """Salir sin guardar tras cambiar la unidad no deja la nueva junto a la cifra de antes."""
+    varilla = _con_existencia(arboleda, almacenista, "MAT-CEM", "TON", "5")
+    bulto = unidades.definir(almacenista, varilla, "bulto", D("0.05"))
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    pagina = _abrir(navegador, almacenista, conteo)
+    _contado(pagina, varilla).fill("5")
+    pagina.get_by_role("button", name="Guardar").click()
+    expect(_mensaje(pagina)).to_have_text("Se guardó lo contado.")
+    _selector(pagina, varilla).select_option(str(bulto.pk))
+    expect(_contado(pagina, varilla)).to_have_value("100")
+
+    pagina.goto(reverse("almacen:existencias", args=[arboleda.pk]))
+    pagina.go_back()
+
+    expect(_contado(pagina, varilla)).to_have_value("5")
+    expect(_selector(pagina, varilla)).to_have_value("")
+    pagina.get_by_role("button", name="Guardar").click()
+    expect(_mensaje(pagina)).to_have_text("Se guardó lo contado.")
+    assert _contado_en_la_base(conteo, varilla) == (D("5"), None)  # no 5 bulto
+    # Control: elegida y guardada, la unidad nueva sí se queda, con lo escrito convertido.
+    _selector(pagina, varilla).select_option(str(bulto.pk))
+    expect(_contado(pagina, varilla)).to_have_value("100")
+    pagina.get_by_role("button", name="Guardar").click()
+    expect(_selector(pagina, varilla)).to_have_value(str(bulto.pk))
+    assert _contado_en_la_base(conteo, varilla) == (D("100"), bulto)
 
 
 def test_mientras_convierte_el_inventario_inicial_no_se_envia_y_al_llegar_no_hay_sobrante(

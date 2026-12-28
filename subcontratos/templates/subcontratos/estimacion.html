@@ -7,7 +7,7 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratos</a></li>
         <li><a href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a></li>
         <li><span aria-current="page">{{ estimacion.folio }}</span></li>
       </ol>
@@ -48,15 +48,7 @@
           {% csrf_token %}
           <button type="submit" class="boton">Autorizar estimación</button>
         </form>
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'subcontratos:rechazar_estimacion' estimacion.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (vuelve a borrador y se recalcula al abrirlo)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar estimación</button>
-          </form>
-        </details>
+        {% url 'subcontratos:rechazar_estimacion' estimacion.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar estimación" pista="Motivo (vuelve a borrador y se recalcula al abrirlo)" %}
       </div>
     </section>
   {% elif es_su_autor %}
@@ -141,4 +133,6 @@
       </section>
     </aside>
   </div>
+
+  {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="estimaciones" %}
 {% endblock %}

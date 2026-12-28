@@ -19,12 +19,12 @@
   </header>
 
   <div class="titulo">
-    <h1>Salidas{% if salidas %} <span class="titulo-cuenta">{{ salidas|length }}</span>{% endif %}</h1>
+    <h1>Salidas{% if pagina %} <span class="titulo-cuenta" data-cuenta-de-salidas>{{ pagina.paginator.count }}</span>{% endif %}</h1>
     {% de_toda_la_obra obra %}
     <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
   </div>
 
-  {% if salidas %}
+  {% if pagina %}
     <div class="tabla tabla--ligada tabla--lista tabla--salidas">
       <table>
         <thead>
@@ -38,7 +38,7 @@
           </tr>
         </thead>
         <tbody>
-          {% for s in salidas %}
+          {% for s in pagina %}
             <tr data-salida="{{ s.pk }}">
               <td class="celda--titulo"><a class="folio" href="{% url 'almacen:salida' s.pk %}">{{ s.insumo.descripcion }}</a></td>
               <td class="celda--folio">{{ s.cargado_a }}{% if s.fuera_de_explosion %} <span class="etiqueta etiqueta--fuera-de-explosion">Fuera de explosión</span>{% endif %}{% if s.con_fotos %} <span class="etiqueta" data-con-fotos>Con fotos</span>{% endif %}</td>
@@ -54,4 +54,6 @@
   {% else %}
     <p class="vacio">Aún no hay salidas.</p>
   {% endif %}
+
+  {% include "_paginas.html" %}
 {% endblock %}

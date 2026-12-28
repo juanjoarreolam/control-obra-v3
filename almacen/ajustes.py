@@ -8,6 +8,7 @@ surten efecto al autorizarse.
     importes([ajuste], *, costo_de_sobrante=None) -> {ajuste_pk: Decimal}  # `valuar` de varios
     AjusteRechazado                                # mensaje para el usuario
     pasa_por_el_almacen(insumo) -> bool            # si se ajusta y se cuenta (abajo)
+    por_el_conteo(insumo) -> str                   # por qué hoy no se ajusta: está en un conteo
 
 «Se almacena» es la regla de `presupuesto` (`se_compra`); «pasa por el almacén», la de aquí:
 se almacena o ya tiene existencia.
@@ -57,6 +58,7 @@ from almacen.models import (
     CONTEOS_ABIERTOS,
     Ajuste,
     EstadoDeAjuste,
+    EstadoDeConteo,
     Movimiento,
     RenglonDeConteo,
     TipoDeDocumento,
@@ -87,6 +89,29 @@ def exigir_que_pase_por_el_almacen(
         raise error(f"{insumo.descripcion} no pasa por el almacén: no se ajusta ni se cuenta.")
 
 
+def por_el_conteo(insumo) -> str:
+    """Por qué hoy no se solicita un ajuste suelto de `insumo`: está en un conteo abierto. El que
+    se está capturando se corrige ahí; el ya enviado no se edita, así que se espera a que lo
+    autoricen o lo rechacen. Vacío si no está en ninguno."""
+    renglon = (
+        RenglonDeConteo.objects.filter(insumo=insumo, conteo__estado__in=CONTEOS_ABIERTOS)
+        .select_related("conteo")
+        .first()
+    )
+    if renglon is None:
+        return ""
+    if renglon.conteo.estado == EstadoDeConteo.POR_AUTORIZAR:
+        return _espera_con(renglon.conteo, insumo)
+    return f"{insumo.descripcion} está en el conteo físico abierto: corrígelo en el conteo."
+
+
+def _espera_con(conteo, insumo) -> str:
+    return (
+        f"{insumo.descripcion} está en el {conteo}, que espera autorización. Podrás ajustarlo "
+        "cuando se autorice o se rechace."
+    )
+
+
 @transaction.atomic
 def solicitar(
     quien, insumo, cantidad: Decimal, *, en_mas: bool, motivo, detalle: str = "", unidad=None
@@ -103,13 +128,8 @@ def solicitar(
         exigir_sin_pendientes(trabajo, [insumo])
         # Una lectura, no un candado: el conteo que agregue el insumo después no lo contará
         # mientras este ajuste siga pendiente (`contar` ve el pendiente con el insumo bloqueado).
-        en_un_conteo = RenglonDeConteo.objects.filter(
-            insumo=insumo, conteo__estado__in=CONTEOS_ABIERTOS
-        )
-        if en_un_conteo.exists():
-            raise AjusteRechazado(
-                f"{insumo.descripcion} está en el conteo físico abierto: corrígelo en el conteo."
-            )
+        if en_un_conteo := por_el_conteo(insumo):
+            raise AjusteRechazado(en_un_conteo)
         if en_mas:
             en_opus = en_su_unidad.en_opus  # lo que registrará el libro
         else:  # lo que el libro sacaría hoy: se decide aquí y al aplicarse se mueve tal cual
@@ -277,9 +297,11 @@ def exigir_sin_pendientes(trabajo: libro.UnidadDeTrabajo, insumos) -> None:
     trabajo.exigir(insumos)
     pendiente = (
         Ajuste.objects.filter(insumo__in=insumos, estado=EstadoDeAjuste.POR_AUTORIZAR)
-        .select_related("insumo")
+        .select_related("insumo", "conteo")
         .first()
     )
+    if pendiente and pendiente.conteo:  # se resuelve con su conteo, no suelto
+        raise AjusteRechazado(_espera_con(pendiente.conteo, pendiente.insumo))
     if pendiente:
         raise AjusteRechazado(
             f"{pendiente.insumo.descripcion} ya tiene un ajuste por autorizar: que se autorice "

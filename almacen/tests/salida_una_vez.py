@@ -33,11 +33,17 @@ YA_ENVIADAS = (
     "abre el formulario de nuevo.",
     "info",
 )
-FUERA_DE_EXPLOSION = (
-    "Quedó fuera de explosión: con ella, lo cargado a la partida rebasa su explosión (o el insumo "
-    "no está en ella).",
-    "warning",
-)
+
+
+def fuera_de_explosion(cargado: str) -> tuple[str, str]:
+    """El aviso de la salida con que Muros del Edificio 1 queda con `cargado` bultos de cemento,
+    que rebasan los 4 de su explosión."""
+    return (
+        f"Quedó fuera de explosión: «Muros · Entrega de Edificio 1» lleva {cargado} bulto de "
+        "Cemento gris y su explosión es de 4. Si no era esa partida, devuélvela al almacén desde "
+        "la salida.",
+        "warning",
+    )
 
 
 @contextmanager
@@ -85,9 +91,11 @@ def mensajes(respuesta) -> list[tuple[str, str]]:
 
 
 def errores(respuesta) -> list[str]:
-    """Los errores generales del formulario de la salida que se volvió a pintar."""
-    lista = elemento(respuesta.content.decode(), "[data-errores-de-la-salida]")
-    return [texto(error) for error in re.findall(r"<li>.*?</li>", lista, re.S)]
+    """Los errores del formulario de la salida que se volvió a pintar: los generales y los de cada
+    campo, en su orden."""
+    formulario = elemento(respuesta.content.decode(), "[data-subida]")
+    listas = re.findall(r'<ul class="errorlist.*?</ul>', formulario, re.S)
+    return [texto(error) for lista in listas for error in re.findall(r"<li>.*?</li>", lista, re.S)]
 
 
 def en_la_salida(respuesta, salida) -> bool:

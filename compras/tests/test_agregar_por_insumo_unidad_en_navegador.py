@@ -286,6 +286,7 @@ def test_a_cada_lote_tambien_pasa_a_la_unidad_elegida_sin_pisar_sus_celdas(
     muros = seccion.locator('tbody[data-si-lote="todos"] tr[data-partida]', has_text="Muros")
     a_cada_lote = muros.locator("input[data-a-cada-lote]")
     a_cada_lote.fill("2")
+    expect(muros.locator("[data-por-lote]")).to_have_text("2 × 3 lotes = 6 bulto")
     _escribir(paso, cemento, g.muros(2), "3")
     seccion.locator('[data-lote="todos"] a').click()
     expect(a_cada_lote).to_be_visible()
@@ -298,6 +299,9 @@ def test_a_cada_lote_tambien_pasa_a_la_unidad_elegida_sin_pisar_sus_celdas(
     expect(_celda(paso, cemento, g.muros(3))).to_have_value("100")
     # «a cada lote» y las tres celdas de «Muros».
     _una_peticion(pedidas, 4)
+    # La cuenta, en la unidad elegida.
+    a_cada_lote.fill("120")
+    expect(muros.locator("[data-por-lote]")).to_have_text("120 × 3 lotes = 360 kilo")
 
 
 def test_sin_nada_escrito_elegir_kilo_no_pide_nada_ni_espera(paso, g, cemento, kilo, pedidas):

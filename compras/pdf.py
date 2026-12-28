@@ -86,14 +86,13 @@ from almacen.cifras import cifra
 from compras import imagenes
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
 from compras.models import (
-    CENTAVO,
     EstadoDePedido,
     Pedido,
     RenglonDePedido,
     UsoDelCfdi,
 )
 from cuentas.fechas import fecha
-from cuentas.pesos import pesos
+from cuentas.pesos import pesos, precio
 from presupuesto import vigente
 
 # Lo que queda entre márgenes, menos los 6 puntos de relleno que el marco de la hoja deja a cada
@@ -488,6 +487,40 @@ _ANCHOS = _con_la_descripcion(
 )
 
 
+# El relleno que `Table` deja en una celda, entre los dos lados.
+_RELLENO_DE_LA_CELDA = 12
+# Lo más que ocupa de alto una descripción. La del insumo no tiene tope (la de Opus), y un renglón
+# de la tabla no se parte entre dos hojas: con este tope siempre cabe en una, junto al encabezado
+# de la tabla y a los folios de sus requisiciones.
+_LINEAS_DE_LA_DESCRIPCION = 40
+
+
+def _descripcion(descripcion: str, ancho_de_la_columna: float) -> Paragraph:
+    """La descripción para su celda: completa o, si pasa de `_LINEAS_DE_LA_DESCRIPCION` líneas,
+    hasta donde cabe y con «…»."""
+    ancho = ancho_de_la_columna - _RELLENO_DE_LA_CELDA
+    tope = _LINEAS_DE_LA_DESCRIPCION * _NORMAL.leading
+
+    def cabe(parrafo: Paragraph) -> bool:
+        return parrafo.wrap(ancho, _ALTO)[1] <= tope
+
+    def recortada(largo: int) -> Paragraph:
+        return Paragraph(_texto(descripcion[:largo].rstrip() + "…"), _NORMAL)
+
+    completa = Paragraph(_texto(descripcion), _NORMAL)
+    if cabe(completa):
+        return completa
+    # El recorte más largo que cabe, por bisección: `cabe_hasta` cabe y `no_cabe` no.
+    cabe_hasta, no_cabe = 0, len(descripcion)
+    while no_cabe - cabe_hasta > 1:
+        a_la_mitad = (cabe_hasta + no_cabe) // 2
+        if cabe(recortada(a_la_mitad)):
+            cabe_hasta = a_la_mitad
+        else:
+            no_cabe = a_la_mitad
+    return recortada(cabe_hasta)
+
+
 def _tabla(insumos: list[InsumoDelPedido]) -> Table:
     """Un renglón por insumo del pedido, como lo cotizó el proveedor: su SKU (vacío si no lleva,
     spec #86); bajo su descripción, los folios de sus requisiciones (sin lotes); su importe, la
@@ -513,12 +546,12 @@ def _tabla(insumos: list[InsumoDelPedido]) -> Table:
                 Paragraph(str(numero), _NORMAL),
                 Paragraph(_texto(insumo.sku), _NORMAL),
                 [
-                    Paragraph(_texto(insumo.descripcion), _NORMAL),
+                    _descripcion(insumo.descripcion, _ANCHOS[2]),
                     Paragraph(_texto(_origen(insumo)), _CHICO),
                 ],
                 Paragraph(cifra(insumo.cantidad), _DERECHA),
                 Paragraph(_texto(insumo.unidad), _NORMAL),
-                Paragraph(_precio(insumo.precio), _DERECHA),
+                Paragraph(precio(insumo.precio), _DERECHA),
                 Paragraph(f"{insumo.tasa_de_iva} %", _DERECHA),
                 Paragraph(pesos(_importe_del_insumo(insumo)), _DERECHA),
             ]
@@ -647,13 +680,6 @@ def _nombre(usuario) -> str:
     return usuario.get_full_name() or usuario.get_username()
 
 
-def _precio(valor: Decimal) -> str:
-    """Con 2 decimales, o hasta 4 si los tiene."""
-    if valor == valor.quantize(CENTAVO):
-        return pesos(valor)
-    return f"${valor.normalize():,f}"
-
-
 def _texto(valor: str) -> str:
     return escape(valor or "").replace("\n", "<br/>")
 
@@ -743,7 +769,7 @@ def _tabla_por_cotizar(renglones: list[RenglonPorCotizar]) -> Table:
         filas.append(
             [
                 Paragraph(str(numero), _NORMAL),
-                Paragraph(_texto(renglon.descripcion), _NORMAL),
+                _descripcion(renglon.descripcion, _ANCHOS_POR_COTIZAR[1]),
                 Paragraph(cifra(renglon.cantidad), _DERECHA),
                 Paragraph(_texto(renglon.unidad), _NORMAL),
                 "",

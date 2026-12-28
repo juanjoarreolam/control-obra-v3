@@ -98,8 +98,9 @@
                   {% include "almacen/_selector_de_unidad.html" with campo=edicion.unidad insumo=insumo.insumo otra_unidad=otra_unidad decimales=edicion.DECIMALES %}{{ edicion.unidad_al_abrir }}
                 {% endif %}
                 {% if edita %}
-                <div class="acciones">
+                <div class="acciones{% if edicion %} por-insumo__guardar{% endif %}">
                   {% if edicion %}
+                    {% comment %}En el celular, esta caja es la barra fija del pie (static/css/app.css).{% endcomment %}
                     <span class="por-insumo__resumen" role="status" data-resumen hidden></span>
                     <button type="submit" class="boton" data-guardar-insumo>Guardar este insumo</button>
                     <a class="boton boton--secundario" href="?insumo={{ insumo.insumo.pk }}{% if lote %}&amp;lote={{ lote.clave }}{% endif %}{{ con_la_vista }}" data-cancelar-edicion>Cancelar</a>
@@ -130,7 +131,7 @@
                     {% endwith %}
                     <div class="acciones">
                       <button type="submit" class="boton boton--peligro" data-confirmar>Quitar el insumo</button>
-                      <button type="button" class="boton boton--secundario" popovertarget="quitar-insumo" popovertargetaction="hide" data-volver>Volver</button>
+                      <button type="button" class="boton boton--secundario" popovertarget="quitar-insumo" popovertargetaction="hide" data-volver autofocus>Volver</button>
                     </div>
                   </form>
                 </div>
@@ -240,16 +241,32 @@
         {% endif %}
       </section>
 
-      {% if edita %}
+      {% if edita %}{% if not edicion %}
         <section class="seccion zona" aria-label="Descartar" data-descartar>
           <div class="acciones">
-            <form method="post" action="{% url 'compras:descartar' requisicion.pk %}">
-              {% csrf_token %}
-              <button type="submit" class="boton boton--peligro">{% if requisicion.es_propuesta %}Descartar propuesta{% else %}Descartar borrador{% endif %}</button>
-            </form>
+            {% comment %}Con renglones, pregunta antes y dice cuántos se borran; sin ninguno no hay nada que perder. Mientras se editan cantidades no sale.{% endcomment %}
+            {% if renglones %}
+              <button type="button" class="boton boton--peligro" popovertarget="descartar-requisicion">{% if requisicion.es_propuesta %}Descartar propuesta{% else %}Descartar borrador{% endif %}</button>
+              <div id="descartar-requisicion" class="emergente" popover role="dialog" aria-labelledby="descartar-requisicion-titulo">
+                <form method="post" action="{% url 'compras:descartar' requisicion.pk %}" class="formulario">
+                  {% csrf_token %}
+                  <h2 id="descartar-requisicion-titulo">{% if requisicion.es_propuesta %}¿Descartar la propuesta?{% else %}¿Descartar el borrador?{% endif %}</h2>
+                  {% with cuantos=renglones|length %}<p data-cuanto-se-borra>{% if cuantos == 1 %}Se borra su renglón y no se puede recuperar.{% else %}Se borran sus {{ cuantos }} renglones y no se pueden recuperar.{% endif %}</p>{% endwith %}
+                  <div class="acciones">
+                    <button type="submit" class="boton boton--peligro">Descartar</button>
+                    <button type="button" class="boton boton--secundario" popovertarget="descartar-requisicion" popovertargetaction="hide" autofocus>Volver</button>
+                  </div>
+                </form>
+              </div>
+            {% else %}
+              <form method="post" action="{% url 'compras:descartar' requisicion.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="boton boton--peligro">{% if requisicion.es_propuesta %}Descartar propuesta{% else %}Descartar borrador{% endif %}</button>
+              </form>
+            {% endif %}
           </div>
         </section>
-      {% elif cancela and hay_que_cancelar %}
+      {% endif %}{% elif cancela and hay_que_cancelar %}
         <section class="seccion zona" aria-label="Cancelar" data-cancelar-lo-que-falta>
           <div class="acciones">
             <details class="accion">

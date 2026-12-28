@@ -24,9 +24,9 @@
   </div>
 
   {% if form %}
-    <section class="seccion formulario--angosto" aria-labelledby="subir">
+    <section class="seccion formulario--angosto" aria-labelledby="subir" data-subir-la-plantilla>
       <div class="seccion__cab"><h2 id="subir">Subir la plantilla</h2></div>
-      <p>Se sube una sola vez. <a href="{% url 'compras:plantilla_de_previas' obra.pk %}">Descargar la plantilla</a> con los insumos y las partidas de control de la obra, llenarla y subirla aquí. Si algo está mal, no se carga nada.</p>
+      <p>Se sube una sola vez: súbela antes de capturar a mano. <a href="{% url 'compras:plantilla_de_previas' obra.pk %}">Descargar la plantilla</a> con los insumos y las partidas de control de la obra, llenarla y subirla aquí. Si algo está mal, no se carga nada.</p>
       {% if errores %}
         <div class="errores">
           <p>El archivo no se cargó. Corrige estas filas y vuelve a subirlo:</p>
@@ -41,6 +41,8 @@
         <button type="submit" class="boton">Subir y cargar</button>
       </form>
     </section>
+  {% elif edita %}
+    <p class="tenue" data-sin-plantilla>La plantilla ya no se puede subir: la obra ya tiene compras previas, cargadas o capturadas a mano. Al quitarlas todas, vuelve a salir aquí.</p>
   {% endif %}
 
   <section class="seccion" aria-labelledby="cargadas" data-cargadas>

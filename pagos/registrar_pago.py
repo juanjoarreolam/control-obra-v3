@@ -40,8 +40,14 @@ nada de lo que se debe:
 El folio de su pedido liga a donde se autoriza (el pedido), a quien abre los pedidos de la obra. A
 quien no ve costos se le dice lo mismo, sin cifras.
 
+**Lo ya pagado que no cuenta** (`pagos_sin_pedido`): el pago de una factura que se desligó de uno
+de esos pedidos y sigue sin ninguno se va con ella (ADR 0029), y lo que pagó vuelve a salir por
+pagar en el pedido. La pantalla lo avisa, para no pagarlo otra vez; el monto, solo a quien ve costos
+en la obra del pedido. No cambia lo que se debe ni lo que se propone.
+
 Un número fijo de consultas, sean cuantos sean los pedidos: los pedidos, su lectura
-(`por_pagar.de_varios`) y las obras donde el usuario ve costos y donde abre los pedidos.
+(`por_pagar.de_varios`), los pagos sin pedido y las obras donde el usuario ve costos y donde abre
+los pedidos.
 """
 
 import datetime
@@ -55,8 +61,15 @@ from django.utils import timezone
 
 from compras import acceso as de_compras
 from compras import por_pagar
-from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
-from compras.pagos import monto_propuesto
+from compras.models import (
+    PEDIDOS_VIGENTES,
+    Comprobante,
+    Empresa,
+    Pedido,
+    Proveedor,
+    RenglonDeTransferencia,
+)
+from compras.pagos import monto_propuesto, sin_pedido
 from cuentas.enviados import entero
 from cuentas.pesos import CENTAVO
 from obras.models import Obra
@@ -161,11 +174,21 @@ class Documento:
 
 
 @dataclass(frozen=True)
+class PagoSinPedido:
+    """Un pago que nombra una factura que se desligó de `pedido` y sigue sin ninguno."""
+
+    pedido: Pedido
+    pago: RenglonDeTransferencia
+    monto: Decimal | None  # None a quien no ve costos en la obra del pedido
+
+
+@dataclass(frozen=True)
 class LoQueSeDebe:
     empresa: Empresa
     proveedor: Proveedor
     facturas: list[Documento]
     por_facturar: list[Documento]
+    pagos_sin_pedido: list[PagoSinPedido]
 
     @property
     def documentos(self) -> list[Documento]:
@@ -209,7 +232,13 @@ def de(
             abre_el_pedido=pedido.obra_id in abre_pedidos,
         ):
             (facturas if documento.factura is not None else por_facturar).append(documento)
-    return LoQueSeDebe(empresa, proveedor, facturas, por_facturar)
+    por_pk = {pedido.pk: pedido for pedido in pedidos}
+    sin_contar = [
+        PagoSinPedido(pedido, pago, monto=pago.monto if pedido.obra_id in ve_costos else None)
+        for pago in sin_pedido(pedidos)
+        for pedido in [por_pk[pago.factura.ultimo_pedido_id]]
+    ]
+    return LoQueSeDebe(empresa, proveedor, facturas, por_facturar, sin_contar)
 
 
 def _del_pedido(

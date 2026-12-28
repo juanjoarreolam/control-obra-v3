@@ -10,7 +10,8 @@
                                                           # menos lo devuelto al proveedor
     recibido_de_varios(pedidos) -> {renglon_de_pedido_pk: Decimal}   # lo mismo, en 2 consultas
     devuelto_al_proveedor(pedido) -> {renglon_de_pedido_pk: Decimal}
-    por_recibir(renglon_de_pedido, recibido) -> Decimal    # lo comprometido que no ha llegado
+    por_recibir(renglones, recibido) -> {renglon_de_pedido_pk: Decimal}   # lo comprometido que
+                                                           # no ha llegado, por insumo del pedido
     repartir(faltan, llego) -> cantidades                  # lo que llegó de un insumo, en orden
     sin_recibir(obra) -> {insumo_pk: Decimal}              # lo pedido que no ha llegado, en
                                                            # unidad de Opus (suministros, #216)
@@ -57,7 +58,7 @@ siembras, las pruebas de la operación) no aparta nada.
 
 import datetime
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -69,6 +70,7 @@ from django.utils import timezone
 
 import archivos
 from almacen import libro, unidades
+from almacen.cifras import cifra
 from almacen.models import TipoDeDocumento
 from compras import comprometido, reparto
 from compras.acceso import PEDIDOS
@@ -132,7 +134,7 @@ def recibir(
     foto = _foto(pedido, ficha_de_la_foto)
 
     with libro.unidad_de_trabajo([renglon.insumo for renglon, _ in llegaron]) as trabajo:
-        ya_recibido = recibido(pedido)
+        faltaban = {renglon.pk: falta for renglon, falta in _con_lo_que_falta(pedido)}
         recepcion = Recepcion.objects.create(
             pedido=pedido,
             foto=foto,
@@ -167,13 +169,13 @@ def recibir(
                     origen=renglon_de_recepcion,
                     quien=quien,
                 )
-            if cantidad > por_recibir(renglon, ya_recibido.get(renglon.pk, CERO)):
-                de_mas.append(renglon.descripcion)
+            if cantidad > faltaban[renglon.pk]:
+                de_mas.append(renglon)
 
     _avisar_si_difiere(quien, recepcion, de_mas)
     for revisar in TRAS_RECIBIR.values():
         revisar(quien, recepcion)
-    if all(por_recibir(r, v) == 0 for r, v in _con_recibido(pedido)):
+    if not any(falta for _, falta in _con_lo_que_falta(pedido)):
         _cerrar(quien, pedido, "")
     doble_envio.anotar(token, recepcion.pk)
     return recepcion
@@ -205,11 +207,7 @@ def cerrar_con_faltante(quien, pedido: Pedido, motivo: str = "") -> list[comprom
         )
     if not pedido.recepciones.exists():
         raise RecepcionRechazada(f"El {pedido} no tiene recepciones: cancélalo en su lugar.")
-    faltantes = [
-        (renglon, faltante)
-        for renglon, llegado in _con_recibido(pedido)
-        if (faltante := por_recibir(renglon, llegado)) > 0
-    ]
+    faltantes = [(renglon, falta) for renglon, falta in _con_lo_que_falta(pedido) if falta > 0]
     regresos = comprometido.regresar(faltantes)
     _cerrar(quien, pedido, (motivo or "").strip())
     return regresos
@@ -476,9 +474,31 @@ def _devuelto_hasta(obra, al: datetime.date):
     )
 
 
-def por_recibir(renglon: RenglonDePedido, recibido: Decimal) -> Decimal:
-    """Lo comprometido del renglón que no ha llegado (0 si ya llegó todo o más)."""
-    return max(renglon.comprometida - recibido, CERO)
+def por_recibir(
+    renglones: Iterable[RenglonDePedido], recibido: Mapping[int, Decimal]
+) -> dict[int, Decimal]:
+    """Lo comprometido de cada renglón que no ha llegado, por su pk (0 si ya llegó todo o más).
+    `renglones`: todos los de su pedido, o los de varios; `recibido`: lo llegado de cada uno
+    (`recibido`, `recibido_de_varios`).
+
+    Se cuenta por insumo del pedido (ADR 0027): lo que a un renglón le llegó de más cubre lo que le
+    falta a otro del mismo insumo, así que entre todos falta lo pedido menos lo recibido, y nada
+    si el insumo está completo. Pasa cuando lo malo se devuelve desde la recepción de un lote y su
+    reposición se acreditó a otro."""
+    por_insumo: dict[tuple, list[RenglonDePedido]] = defaultdict(list)
+    for renglon in sorted(renglones, key=lambda r: r.pk):
+        llave = (renglon.pedido_id, comprometido.llave_del_insumo(renglon))
+        por_insumo[llave].append(renglon)
+    faltan = {}
+    for suyos in por_insumo.values():
+        sobra = {r.pk: recibido.get(r.pk, CERO) - r.comprometida for r in suyos}
+        de_mas = sum((s for s in sobra.values() if s > 0), CERO)
+        for renglon in suyos:
+            falta = max(-sobra[renglon.pk], CERO)
+            cubierto = min(falta, de_mas)
+            de_mas -= cubierto
+            faltan[renglon.pk] = falta - cubierto
+    return faltan
 
 
 def repartir(
@@ -506,10 +526,10 @@ def sin_recibir(obra) -> dict[int, Decimal]:
         ).select_related("renglon_de_requisicion")
     )
     llegado = recibido_de_varios({r.pedido_id for r in renglones})
+    por_renglon = por_recibir(renglones, llegado)
     faltan: dict[int, Decimal] = defaultdict(Decimal)
     for renglon in renglones:
-        falta = por_recibir(renglon, llegado[renglon.pk])
-        if falta:
+        if falta := por_renglon[renglon.pk]:
             insumo = renglon.renglon_de_requisicion.insumo_id  # sin leer el insumo
             faltan[insumo] += unidades.Cantidad(falta, renglon.su_unidad).en_opus
     return {insumo: cantidad for insumo, cantidad in faltan.items() if cantidad}
@@ -568,16 +588,37 @@ def _validar_directos(pedido: Pedido, renglones: list[RenglonDePedido]) -> None:
             )
 
 
-def _con_recibido(pedido: Pedido) -> list[tuple[RenglonDePedido, Decimal]]:
+def _con_lo_que_falta(pedido: Pedido) -> list[tuple[RenglonDePedido, Decimal]]:
+    """Los renglones del pedido, cada uno con lo que le falta por recibir (`por_recibir`)."""
+    renglones = list(pedido.renglones.select_related("renglon_de_requisicion", "articulo"))
+    faltan = por_recibir(renglones, recibido(pedido))
+    return [(renglon, faltan[renglon.pk]) for renglon in renglones]
+
+
+def _lo_que_va(pedido: Pedido, de_mas: list[RenglonDePedido]) -> list[str]:
+    """De cada insumo del pedido de `de_mas`, lo pedido y lo que va recibido entre todos sus
+    renglones: «Cemento gris» (se pidieron 15 bulto, van 17)."""
+    por_insumo: dict[tuple, list[RenglonDePedido]] = defaultdict(list)
+    for renglon in pedido.renglones.select_related("renglon_de_requisicion", "articulo"):
+        por_insumo[comprometido.llave_del_insumo(renglon)].append(renglon)
     llegado = recibido(pedido)
-    return [(r, llegado.get(r.pk, CERO)) for r in pedido.renglones.all()]
+    textos = []
+    for llave in dict.fromkeys(comprometido.llave_del_insumo(r) for r in de_mas):
+        suyos = por_insumo[llave]
+        pedidos = sum((r.comprometida for r in suyos), CERO)
+        van = sum((llegado.get(r.pk, CERO) for r in suyos), CERO)
+        textos.append(
+            f"«{suyos[0].descripcion}» (se pidieron {cifra(pedidos)} {suyos[0].unidad}, "
+            f"van {cifra(van)})"
+        )
+    return textos
 
 
-def _avisar_si_difiere(quien, recepcion: Recepcion, de_mas: list[str]) -> None:
+def _avisar_si_difiere(quien, recepcion: Recepcion, de_mas: list[RenglonDePedido]) -> None:
     pedido = recepcion.pedido
     partes = []
     if de_mas:
-        partes.append(f"llegó más de lo pedido de {', '.join(f'«{d}»' for d in de_mas)}")
+        partes.append(f"llegó más de lo pedido de {', '.join(_lo_que_va(pedido, de_mas))}")
     if recepcion.nota:
         partes.append(f"llegó distinto: {recepcion.nota}")
     if partes:

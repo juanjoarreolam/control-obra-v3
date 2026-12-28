@@ -480,6 +480,11 @@ def _ya_vencio(vigencia) -> bool:
     return vigencia is not None and vigencia < timezone.localdate()
 
 
+def credito_en_palabras(dias: int) -> str:
+    """Los días de crédito como se leen: «Crédito a 15 días» o, sin días, «De contado»."""
+    return f"Crédito a {dias} día{'s' * (dias != 1)}" if dias else "De contado"
+
+
 class Flete(models.TextChoices):
     INCLUIDO = "incluido", "Flete incluido"
     APARTE = "aparte", "Flete aparte"
@@ -552,7 +557,7 @@ class Cotizacion(models.Model):
         if self.flete:
             dichas.append(self.get_flete_display())
         if self.dias_de_credito:
-            dichas.append(f"Crédito a {self.dias_de_credito} días")
+            dichas.append(credito_en_palabras(self.dias_de_credito))
         elif self.forma_de_pago:
             dichas.append(self.get_forma_de_pago_display())
         return dichas
@@ -1106,6 +1111,11 @@ class Pedido(models.Model):
         return self.con_iva_de({r.pk: r.cantidad for r in self.renglones.all()})
 
     @property
+    def credito(self) -> str:
+        """Sus días de crédito como se leen (`credito_en_palabras`)."""
+        return credito_en_palabras(self.dias_de_credito)
+
+    @property
     def rotulo_del_motivo(self) -> str:
         """Cómo se rotula `motivo` en su pantalla: del rechazo, de la cancelación o, en uno
         cerrado con faltante, del cierre."""
@@ -1148,7 +1158,8 @@ class RenglonDePedido(models.Model):
     articulo = models.ForeignKey(
         ArticuloDeLaBolsa, on_delete=models.PROTECT, null=True, related_name="pedidos"
     )
-    descripcion = models.CharField(max_length=300, help_text="Como sale en el PDF.")
+    # Sin tope, como la del insumo: la copia al crear el pedido la guarda completa.
+    descripcion = models.TextField(help_text="La del insumo o el artículo al crear el pedido.")
     unidad_de_compra = models.ForeignKey(
         UnidadDeCompra,
         on_delete=models.PROTECT,

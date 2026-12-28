@@ -108,6 +108,8 @@ vigila `tests/test_el_presupuesto_visto_desde_fuera.py`):
     lotes_retirados(presupuesto)    -> los Lote cuyo agrupador ya no está en la vigente o en su
                                        nivel de lotificación
     cuantas_partidas(presupuesto)   -> int: len(partidas(presupuesto)), contado en la base
+    cuantos_conceptos_sin_partida(presupuesto) -> int: los de `partidas.conceptos_sin_partida`,
+                                       contados sin armar el árbol ni las partidas
     partidas_retiradas(presupuesto) -> las PartidaDeControl cuyo renglón ya no está en la vigente
                                        (una de varios conceptos, ninguno de sus conceptos)
     partidas_y_retiradas(presupuesto) -> ([vigentes], [retiradas]): todas, en una consulta y sin
@@ -202,6 +204,7 @@ __all__ = [
     "con_posiciones_fuera_de_los_lotes",
     "cuantas_partidas",
     "cuantas_viviendas",
+    "cuantos_conceptos_sin_partida",
     "de_toda_la_obra",
     "estado_de_las_partidas",
     "etiquetas",
@@ -448,6 +451,30 @@ def cuantas_partidas(presupuesto: Presupuesto) -> int:
     if version is None:
         return 0
     return _las_suyas_en(version, presupuesto).count()
+
+
+def cuantos_conceptos_sin_partida(presupuesto: Presupuesto) -> int:
+    """Cuántos conceptos de la versión vigente no son de una partida ni cuelgan de una:
+    `len(partidas.conceptos_sin_partida(presupuesto))` por su lugar en el preorden, sin armar el
+    árbol ni traer las partidas. 0 sin vigente."""
+    version = versiones.vigente_de(presupuesto)
+    if version is None:
+        return 0
+    filas = RenglonDeVersion.objects.filter(version=version)
+    suyas = PartidaDeControl.objects.filter(presupuesto=presupuesto)
+    ocupados = filas.filter(
+        Q(renglon__in=suyas.values("renglon"))
+        | Q(renglon__in=ConceptoDeLaPartida.objects.filter(partida__in=suyas).values("renglon"))
+    )
+    # El `fin` de cada renglón que ocupa una partida, por su `orden`: cubre de uno al otro.
+    fines = dict(ocupados.values_list("orden", "fin"))
+    conceptos = set(filas.filter(tipo=TipoDeRenglon.CONCEPTO).values_list("orden", flat=True))
+    cuantos, cubierto_hasta = 0, -1
+    for orden in sorted(conceptos | fines.keys()):
+        cubierto_hasta = max(cubierto_hasta, fines.get(orden, -1))
+        if orden in conceptos and orden > cubierto_hasta:
+            cuantos += 1
+    return cuantos
 
 
 def _las_suyas_en(version, presupuesto, **filtro) -> QuerySet[PartidaDeControl]:

@@ -1,7 +1,8 @@
 """«Editar cantidades» con JavaScript, en Chromium (fixture `navegador`, #634): el resumen en vivo
 junto a «Guardar este insumo» («Sin cambios», «1 cantidad cambiada · 1 renglón quitado»…),
 «Editar cantidades» y «Cancelar» sin recargar, cambiar de lote mientras se edita sin perder lo
-escrito, y un envío que lleva solo los campos que cambiaron (static/js/editar-cantidades.js).
+escrito (tampoco lo que se escribe mientras carga) y quedarse en el último lote que se pidió, y un
+envío que lleva solo los campos que cambiaron (static/js/editar-cantidades.js).
 
 El borrador del residente en Arboleda (el de `test_editar_cantidades.py`): cemento gris (MAT-CEM)
 2 bulto en «Muros» del Edificio 1, 1 bulto en «Muros» del Edificio 2 y 3 bulto en «Cimentación»
@@ -17,7 +18,19 @@ from playwright.sync_api import expect
 from almacen import unidades
 from compras import requisiciones
 from compras.tests.utiles import arboleda, renglon_repetido
-from tests.navegador import CELULAR, LAPTOP, abrir
+from presupuesto.models import Renglon
+from tests.navegador import (
+    ALTO_DEL_PISO,
+    CELULAR,
+    LAPTOP,
+    abrir,
+    ancho_de_la_pagina,
+    dentro_de,
+    en_la_ventana,
+    en_un_renglon,
+    se_desborda,
+    se_lee_entero,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -333,6 +346,167 @@ def test_en_el_celular_se_edita_y_se_cancela_sin_salir_del_detalle(navegador, g,
     expect(pagina.locator("[data-editar-insumo]")).to_be_visible()
     expect(pagina.locator("[data-insumos]")).to_be_hidden()
     assert _no_se_recargo(pagina)
+
+
+@pytest.mark.parametrize("ancho", [360, CELULAR])
+def test_en_el_celular_con_un_lote_de_nombre_largo_la_cifra_se_ve_entera(
+    navegador, g, borrador, ancho
+):
+    """«Partida · {lote}» se parte en dos líneas: el campo y su unidad caben en la tabla."""
+    muros_1 = g.muros(1)
+    renglon = _renglon(g, borrador, muros_1)
+    nombre = "Lote 01 · Manzana 1 · Etapa 1"
+    Renglon.objects.filter(lote=muros_1.lote_id).update(descripcion=nombre)
+    pagina = _abrir_el_cemento(navegador, g, borrador, ancho=ancho, lote=muros_1.lote_id, editar=1)
+    tabla = pagina.locator("[data-partidas]")
+    expect(tabla.locator("thead th").first).to_contain_text(nombre)  # control
+
+    assert not se_desborda(tabla)
+    assert dentro_de(_campo(pagina, renglon), tabla)
+    assert dentro_de(pagina.locator(f"#renglon-{renglon.pk} [data-unidad-del-campo]"), tabla)
+    assert se_lee_entero(_campo(pagina, renglon))
+
+
+def test_en_el_celular_guardar_este_insumo_va_fijo_al_pie_con_su_resumen(navegador, g, con_ocho):
+    """Con ocho campos, el último queda más abajo que la pantalla: al llegar a él siguen a la vista
+    el resumen, «Guardar este insumo» y «Cancelar», y la barra no lo tapa."""
+    ruta = _ruta(con_ocho, insumo=g.insumo("MAT-CEM").pk, editar=1)
+    pagina = abrir(navegador, g.residente, ruta, CELULAR, ALTO_DEL_PISO)
+    campos = pagina.locator("[data-edicion] input[data-original]")
+    ultimo = campos.last
+    resumen = pagina.locator("[data-edicion] [data-resumen]")
+    guardar = pagina.locator("[data-guardar-insumo]")
+    cancelar = pagina.locator("[data-cancelar-edicion]")
+    # Control: arriba, el último campo no se ve.
+    assert en_la_ventana(ultimo).arriba > ALTO_DEL_PISO
+
+    ultimo.focus()
+    ultimo.fill("4")
+
+    expect(resumen).to_have_text("1 cantidad cambiada")
+    for de_la_barra in (resumen, guardar, cancelar):
+        assert en_la_ventana(de_la_barra).entero
+    assert en_un_renglon(guardar.or_(cancelar))
+    navinf = pagina.get_by_role("navigation", name="Accesos", exact=True)
+    assert en_la_ventana(guardar).abajo <= en_la_ventana(navinf).arriba
+    assert en_la_ventana(ultimo).entero
+    assert en_la_ventana(ultimo).abajo <= en_la_ventana(resumen).arriba
+    # Al final de la página, tampoco tapa lo último del panel.
+    pagina.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    lado = pagina.locator("[data-seguimiento]")
+    pagina.wait_for_function(
+        "e => e.getBoundingClientRect().bottom < innerHeight", arg=lado.element_handle()
+    )
+    assert en_la_ventana(lado).abajo <= en_la_ventana(resumen).arriba
+    assert ancho_de_la_pagina(pagina) <= CELULAR
+
+    guardar.click()
+
+    expect(pagina.locator("[data-mensajes]")).to_have_text("Cemento gris: 1 cantidad cambiada.")
+
+
+def test_en_el_escritorio_guardar_este_insumo_sigue_en_el_encabezado(navegador, g, borrador):
+    pagina = _abrir_el_cemento(navegador, g, borrador, editar=1)
+
+    guardar = en_la_ventana(pagina.locator("[data-guardar-insumo]"))
+    assert guardar.abajo <= en_la_ventana(pagina.locator("[data-lotes]")).arriba
+    assert guardar.arriba >= en_la_ventana(pagina.locator("[data-detalle]")).arriba
+
+
+def _detener_los_lotes(pagina) -> dict[str, object]:
+    """Detiene cada lote que pide la página, hasta que la prueba lo suelte (`_soltar`): por su
+    dirección, en el orden en que se piden."""
+    detenidos = {}
+
+    def detener(ruta):
+        if ruta.request.resource_type == "fetch":
+            detenidos[ruta.request.url] = ruta
+        else:
+            ruta.continue_()
+
+    pagina.route(lambda url: "lote=" in url, detener)
+    return detenidos
+
+
+def _pedir_el_lote(pagina, lote, detenidos: dict[str, object]) -> str:
+    """Clic en el lote, sin esperar su respuesta. Regresa la dirección que se pidió."""
+    ya_pedidos = len(detenidos)
+    pagina.locator(f'[data-lotes] [data-lote="{lote}"] a').click()
+    for _ in range(100):
+        if len(detenidos) > ya_pedidos:
+            direccion = list(detenidos)[-1]
+            assert f"lote={lote}" in direccion
+            return direccion
+        pagina.wait_for_timeout(50)
+    raise AssertionError(f"No se pidió el lote {lote}.")
+
+
+def _soltar(pagina, direccion: str, detenidos: dict[str, object]) -> None:
+    """Deja llegar la respuesta de `direccion` y corre lo que la página hace con ella."""
+    with pagina.expect_response(direccion):
+        detenidos[direccion].continue_()
+    pagina.wait_for_timeout(200)
+
+
+def test_lo_que_se_escribe_mientras_carga_otro_lote_es_lo_que_se_guarda(navegador, g, borrador):
+    muros_1 = _renglon(g, borrador, g.muros(1))
+    edificio_2 = g.muros(2).lote_id
+    pagina = _abrir_el_cemento(navegador, g, borrador, lote=g.muros(1).lote_id)
+    _marcar_la_pagina(pagina)
+    _editar(pagina)
+    detenidos = _detener_los_lotes(pagina)
+    _campo(pagina, muros_1).fill("1.5")
+    pedido = _pedir_el_lote(pagina, edificio_2, detenidos)
+
+    _campo(pagina, muros_1).fill("1.8")
+    _soltar(pagina, pedido, detenidos)
+
+    expect(pagina.locator(f'[data-lotes] [data-lote="{edificio_2}"]')).to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(pagina.locator("[data-edicion] [data-resumen]")).to_have_text("1 cantidad cambiada")
+    assert _no_se_recargo(pagina)
+    pagina.locator("[data-guardar-insumo]").click()
+    expect(pagina.locator("[data-mensajes]")).to_have_text("Cemento gris: 1 cantidad cambiada.")
+    muros_1.refresh_from_db()
+    assert muros_1.cantidad == D("1.8")
+
+
+@pytest.mark.parametrize("falla", [False, True], ids=["llega", "falla"])
+def test_queda_el_ultimo_lote_que_se_pidio_aunque_el_anterior_llegue_despues(
+    navegador, g, con_ocho, falla
+):
+    """Lo escrito es lo del formulario que está en pantalla al llegar el último. El anterior, que
+    llega después (o falla), no cambia la pantalla ni la dirección."""
+    en_el_1 = con_ocho.renglones.get(insumo=g.insumo("MAT-CEM"), partida=g.cimentacion(1))
+    edificio_2, edificio_3 = g.muros(2).lote_id, g.muros(3).lote_id
+    pagina = _abrir_el_cemento(navegador, g, con_ocho, lote=g.muros(1).lote_id)
+    _marcar_la_pagina(pagina)
+    _editar(pagina)
+    detenidos = _detener_los_lotes(pagina)
+    el_segundo = _pedir_el_lote(pagina, edificio_2, detenidos)
+    _campo(pagina, en_el_1).fill("2.5")
+    el_tercero = _pedir_el_lote(pagina, edificio_3, detenidos)
+    _campo(pagina, en_el_1).fill("2.8")
+    elegido = pagina.locator('[data-lotes] [aria-current="true"]')
+
+    _soltar(pagina, el_tercero, detenidos)
+    # Control: el último que se pidió sí cambia la pantalla y la dirección.
+    expect(elegido).to_have_attribute("data-lote", str(edificio_3))
+    assert pagina.url == el_tercero
+    if falla:
+        detenidos[el_segundo].abort()
+        pagina.wait_for_timeout(200)
+    else:
+        _soltar(pagina, el_segundo, detenidos)
+
+    expect(elegido).to_have_attribute("data-lote", str(edificio_3))
+    assert pagina.url == el_tercero
+    assert _no_se_recargo(pagina)
+    pagina.locator("[data-guardar-insumo]").click()
+    expect(pagina.locator("[data-mensajes]")).to_have_text("Cemento gris: 1 cantidad cambiada.")
+    en_el_1.refresh_from_db()
+    assert en_el_1.cantidad == D("2.8")
 
 
 # ───── Solo viajan los campos que cambiaron ─────

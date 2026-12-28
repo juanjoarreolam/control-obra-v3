@@ -8,7 +8,7 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratos</a></li>
         <li><span aria-current="page">{{ contrato.folio }}</span></li>
       </ol>
     </nav>
@@ -46,7 +46,7 @@
         {% include "_icono.html" with nombre="pendientes" %}
         <div>
           <strong id="autorizacion">Autorización</strong>
-          <span>Al autorizarlo, cada partida × lote de su alcance queda de este contratista con su avance de hoy como paso base.</span>
+          <span>Al autorizarlo, cada partida × lote de su alcance queda de este contratista con su avance de hoy como avance base.</span>
         </div>
       </div>
       <div class="acciones">
@@ -58,15 +58,7 @@
             <button type="submit" class="boton">Autorizar contrato</button>
           </form>
         {% endif %}
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'subcontratos:rechazar' contrato.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (vuelve a borrador y se avisa a quien lo capturó y a quien lo envió)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar contrato</button>
-          </form>
-        </details>
+        {% url 'subcontratos:rechazar' contrato.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar contrato" pista="Motivo (vuelve a borrador y se avisa a quien lo capturó y a quien lo envió)" %}
       </div>
     </section>
   {% elif es_su_autor %}
@@ -138,7 +130,7 @@
                       </td>
                       {% if ve_montos %}
                         <td data-etiqueta="Precio por lote" class="numero">${{ fila.precio|floatformat:"2g" }}</td>
-                        <td data-etiqueta="Monto" class="numero alcance__monto" data-monto-del-renglon>{{ fila.monto|pesos }}{% if fila.devengado_de_lo_que_salio %}<span class="tenue">incluye {{ fila.devengado_de_lo_que_salio|pesos }} devengados de lo que salió</span>{% endif %}</td>
+                        <td data-etiqueta="Monto" class="numero alcance__monto" data-monto-del-renglon>{{ fila.monto|pesos }}{% if fila.ya_hecho %}<span class="tenue">descuenta {{ fila.ya_hecho|pesos }} ya hechos{% if fila.lotes_con_avance %} en {{ fila.lotes_con_avance }} lote{{ fila.lotes_con_avance|pluralize }}{% endif %}</span>{% endif %}{% if fila.devengado_de_lo_que_salio %}<span class="tenue">incluye {{ fila.devengado_de_lo_que_salio|pesos }} devengados de lo que salió</span>{% endif %}</td>
                         <td data-etiqueta="{{ lectura_de_opus.rotulo }}" class="numero tenue-cifra" data-opus-del-renglon>${{ fila.opus|floatformat:"2g" }}</td>
                       {% endif %}
                     </tr>
@@ -168,11 +160,11 @@
             {% if lectura_de_opus.de_mano_de_obra %}
               <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: la mano de obra a salario {% if lectura_de_opus.a_salario_real %}real{% else %}base{% endif %} de esas mismas partidas × lotes, al 100 %, solo como referencia.</p>
             {% else %}
-              <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: el importe del presupuesto de esas mismas partidas × lotes, solo como referencia.</p>
+              <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: el importe del presupuesto de esas mismas partidas × lotes, al 100 %, solo como referencia.</p>
             {% endif %}
             {% include "subcontratos/_opus_a_salario_real.html" with lectura=lectura_de_opus %}
           {% endif %}
-          {% if conserva_devengado %}<p class="tenue" data-por-que-no-baja>Lo que salió con avance sigue en el monto por lo devengado hasta el paso con que salió: sacarlo no baja lo que ya se ganó.</p>{% endif %}
+          {% if conserva_devengado %}<p class="tenue" data-por-que-no-baja>Lo que salió con avance sigue en el monto por lo devengado hasta el avance con que salió: sacarlo no baja lo que ya se ganó.</p>{% endif %}
         {% else %}
           <p class="vacio">Sin alcance todavía.{% if edita %} Agrega la primera posición.{% endif %}</p>
         {% endif %}
@@ -280,15 +272,7 @@
                           <button type="submit" class="boton">Autorizar cambio</button>
                         </form>
                       {% endif %}
-                      <details class="accion">
-                        <summary class="boton boton--peligro">Rechazar</summary>
-                        <form method="post" action="{% url 'subcontratos:rechazar_cambio' cambio.pk %}" class="formulario">
-                          {% csrf_token %}
-                          <label for="rechazar-{{ cambio.pk }}">Motivo</label>
-                          <input type="text" name="motivo" id="rechazar-{{ cambio.pk }}" required>
-                          <button type="submit" class="boton boton--peligro">Rechazar cambio</button>
-                        </form>
-                      </details>
+                      {% url 'subcontratos:rechazar_cambio' cambio.pk as rechazar %}{% with pk=cambio.pk|stringformat:"s" %}{% include "_rechazar.html" with id="rechazar-"|add:pk accion=rechazar que="Rechazar cambio" pista="Motivo" cual=cambio.descripcion %}{% endwith %}
                     </div>
                   {% endif %}
                 </li>
@@ -316,7 +300,7 @@
           <dt>Ya estimado a la fecha de alta</dt><dd data-saldo-ya-estimado>${{ contrato.ya_estimado|floatformat:"2g" }}</dd>
           <dt>Anticipo por amortizar a la fecha de alta</dt><dd data-saldo-anticipo-por-amortizar>${{ contrato.anticipo_por_amortizar|floatformat:"2g" }}</dd>
           {% for r in retenciones %}
-            <dt>{{ r.nombre }} retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">{{ r.retenido_al_alta|pesos }}</dd>
+            <dt>{{ r.nombre }}: retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">{{ r.retenido_al_alta|pesos }}</dd>
           {% endfor %}
         {% endif %}
       </dl>

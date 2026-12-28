@@ -20,6 +20,7 @@ from cuentas.forms import (
     FormularioDeRol,
     FormularioDeUsuario,
 )
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.models import Cambio, Contratista, Rol, Usuario
 from cuentas.permisos import exigir, puede
 
@@ -88,8 +89,8 @@ def usuario_nuevo(request):
         except ValidationError as error:
             form.add_error(None, error)
         else:
-            messages.success(request, f"Usuario {nuevo.username} dado de alta.")
-            return redirect("cuentas:usuarios")
+            messages.success(request, f"Usuario {nuevo.username} dado de alta. Falta darle su rol.")
+            return redirect(usuarios.pagina_de_roles(nuevo) or "cuentas:usuarios")
     return render(request, "cuentas/usuario_nuevo.html", {"form": form})
 
 
@@ -101,13 +102,22 @@ def usuario(request, pk):
     form = FormularioDeUsuario(request.POST or None, instance=Usuario.objects.get(pk=pk))
     if request.method == "POST" and form.is_valid():
         try:
-            usuarios.cambiar(request.user, elegido, **form.cleaned_data)
+            cambio = usuarios.cambiar(
+                request.user, elegido, mostrado=form.lo_mostrado(), **form.cleaned_data
+            )
         except ValidationError as error:
             form.add_error(None, error)
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         else:
-            messages.success(request, f"Usuario {elegido.username} guardado.")
+            if cambio.get("is_active") == [True, False]:
+                hecho = f"{elegido.username} quedó dado de baja: ya no puede entrar."
+            else:
+                hecho = f"Usuario {elegido.username} guardado."
+            messages.success(request, hecho)
             return redirect("cuentas:usuarios")
-    return render(request, "cuentas/usuario.html", {"form": form, "elegido": elegido})
+    contexto = {"form": form, "elegido": elegido, "sus_roles": usuarios.pagina_de_roles(elegido)}
+    return render(request, "cuentas/usuario.html", contexto)
 
 
 def restablecer(request, pk):
@@ -149,11 +159,15 @@ def rol(request, pk):
     form = FormularioDeRol(request.POST or None, rol=elegido)
     if request.method == "POST" and form.is_valid():
         try:
-            roles.cambiar_rol(request.user, elegido, **form.cleaned_data)
+            guardado = roles.cambiar_rol(
+                request.user, elegido, mostrado=form.lo_mostrado(), **form.cleaned_data
+            )
         except ValidationError as error:
             form.add_error(None, error)
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         else:
-            messages.success(request, f"Rol {form.cleaned_data['nombre']} guardado.")
+            messages.success(request, f"Rol {guardado} guardado.")
             return redirect("cuentas:roles")
     return render(request, "cuentas/rol.html", {"form": form, "rol": elegido})
 

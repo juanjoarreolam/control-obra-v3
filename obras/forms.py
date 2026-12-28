@@ -5,8 +5,10 @@ from django.contrib.auth import get_user_model
 
 from cuentas.acciones import Accion
 from cuentas.campos import CampoDeFecha
+from cuentas.lo_mostrado import ConLoMostrado
 from cuentas.models import Rol
 from cuentas.permisos import quienes_tienen
+from cuentas.pesos import pesos
 from obras import ficha
 from obras.models import Obra
 
@@ -16,11 +18,14 @@ AVISO_DEL_RESIDENTE_DE_BAJA = (
 )
 
 
-class FormularioDeObra(forms.ModelForm):
-    """Los parámetros de control de la obra; al editarla los guarda `obras.parametros`.
+class FormularioDeObra(ConLoMostrado, forms.ModelForm):
+    """Los parámetros de control de la obra; al editarla los guarda `obras.parametros`, solo los
+    que cambió quien la edita (`cuentas.lo_mostrado`).
 
     La fecha de corte no se cambia si la obra ya la usa (`obras.ficha`); al guardarla lo vuelve a
     preguntar `obras.parametros`, con la obra ya tomada."""
+
+    SE_LEE = {"umbral_de_autorizacion": pesos}
 
     class Meta:
         model = Obra
@@ -90,10 +95,23 @@ class FormularioDeIndirectos(forms.Form):
     porcentaje_de_indirectos = Obra._meta.get_field("porcentaje_de_indirectos").formfield()
 
 
+EN_TODAS = "todas"  # el valor de «Todas las obras» al dar un rol
+
+
+def _donde_se_da_un_rol() -> list[tuple[object, str]]:
+    return [
+        ("", "Elige una obra"),
+        (EN_TODAS, "Todas las obras (incluidas las futuras)"),
+        *((obra.pk, str(obra)) for obra in Obra.objects.all()),
+    ]
+
+
 class FormularioDeAsignacion(forms.Form):
+    """Dar un rol en una obra o en todas (`obra` None). La obra abre sin elegir y es obligatoria:
+    el acceso más amplio se escoge a propósito, no por descuido."""
+
     rol = forms.ModelChoiceField(queryset=Rol.objects.all())
-    obra = forms.ModelChoiceField(
-        queryset=Obra.objects.all(),
-        required=False,
-        empty_label="Todas las obras (incluidas las futuras)",
+    obra = forms.TypedChoiceField(
+        choices=_donde_se_da_un_rol,
+        coerce=lambda valor: None if valor == EN_TODAS else Obra.objects.get(pk=valor),
     )

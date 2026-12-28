@@ -138,7 +138,7 @@ def test_el_excel_de_la_obra_trae_los_renglones_por_tipo_de_costo(client, con_no
         "Presupuesto",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Desviación %",
     )
     reporte = costo.de_la_obra(g.obra, AL, con_bolsa=True)
@@ -237,7 +237,7 @@ def test_el_excel_por_partida_trae_las_filas_y_el_total_del_lote_filtrado(client
         "Avance %",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Desviación %",
         "Mano de obra ganada",
         "Nota",
@@ -375,7 +375,7 @@ def test_el_excel_por_semana_trae_antes_de_la_app_y_cada_semana_con_sus_acumulad
         "Al",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Ganado acumulado",
         "Real acumulado",
         "% físico de la obra",
@@ -473,9 +473,12 @@ def test_por_partida_liga_su_excel_con_su_fecha_y_el_filtro(client, g):
 
 
 def _liga_al_excel(pagina: str, url: str) -> bool:
-    """La pantalla liga `url` con el rótulo «Excel» (el ícono de descargar puede ir antes)."""
+    """La pantalla liga `url` con el rótulo «Descargar Excel» (el ícono puede ir antes)."""
     href = re.escape(url.replace("&", "&amp;"))
-    return re.search(rf'href="{href}">\s*(?:<svg[^>]*>.*?</svg>\s*)?Excel</a>', pagina) is not None
+    return (
+        re.search(rf'href="{href}">\s*(?:<svg[^>]*>.*?</svg>\s*)?Descargar Excel</a>', pagina)
+        is not None
+    )
 
 
 # ADR 0004: las tres descargas exigen «ver reportes» y «ver costos».

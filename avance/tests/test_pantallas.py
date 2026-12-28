@@ -1053,12 +1053,21 @@ def test_sin_elegir_atajo_ni_otra_se_rechaza_y_no_registra_nada(
     losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
     client.force_login(residente)
 
-    respuesta = _por_la_partida(
-        client, losa, otro="60", foto=[_subir_foto(client, losa, archivos_en_memoria)]
-    )
+    respuesta = _por_la_partida(client, losa, foto=[_subir_foto(client, losa, archivos_en_memoria)])
 
     assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == "Elige el %."
     assert _paso_de(losa) == 50
+
+
+def test_lo_escrito_en_otra_sin_marcarla_se_captura(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    _por_la_partida(client, losa, otro="60", foto=[_subir_foto(client, losa, archivos_en_memoria)])
+
+    assert _paso_de(losa) == 60
 
 
 def test_manda_la_opcion_elegida_el_atajo_aunque_otra_tenga_un_numero_escrito(

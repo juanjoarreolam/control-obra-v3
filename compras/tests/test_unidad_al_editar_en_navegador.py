@@ -345,6 +345,33 @@ def test_a_una_unidad_de_factor_1_las_mismas_cifras_cuentan_como_cambiadas(
     expect(resumen).to_have_text("Sin cambios")
 
 
+# ───── Al volver con «Atrás» ─────
+
+
+@pytest.mark.parametrize("cambia_la_unidad", [True, False], ids=["en-kilo", "sin-cambiarla"])
+def test_al_volver_con_atras_el_selector_los_campos_y_los_rotulos_dicen_la_misma_unidad(
+    edicion, g, kilo, r, cambia_la_unidad
+):
+    """Salir sin guardar deja la edición como la pintó el servidor: lo que se escribe junto a
+    «bulto» se guarda en bulto."""
+    if cambia_la_unidad:
+        _selector(edicion).select_option(str(kilo.pk))
+        _dicen(edicion, r, EN_KILO, "kilo")
+
+    edicion.goto(reverse("compras:requisiciones", args=[g.obra.pk]))
+    edicion.go_back()
+
+    expect(edicion.locator("form[data-edicion]")).to_be_visible()
+    expect(_selector(edicion)).to_have_value("")
+    _dicen(edicion, r, EN_BULTO, "bulto")
+    expect(edicion.locator("[data-edicion] [data-resumen]")).to_have_text("Sin cambios")
+    _campo(edicion, r["Muros", 1]).fill("3")
+    _guardado(edicion, "1 cantidad cambiada")
+    assert [_guardado_en_bulto(r[clave]) for clave in SEIS] == [
+        (None, D(cifra)) for cifra in ("3", "1", "3", "4", "5", "6")
+    ]
+
+
 # ───── Mientras convierte, no se guarda ─────
 
 

@@ -22,7 +22,7 @@ from subcontratos.tests.utiles import (
     contrato,
     en_lotes,
 )
-from tests.elementos import elemento
+from tests.elementos import elemento, texto
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -181,6 +181,14 @@ def test_por_autorizar_dice_que_se_le_comparte_al_contratista_sin_prometer_un_av
 def test_rechazarla_la_devuelve_a_borrador_con_el_motivo(client, control, direccion, del_block):
     enviada = estimaciones.enviar(control, del_block)
     client.force_login(direccion)
+    # «Rechazar» va después de «Autorizar estimación» y pide el motivo en su ventana.
+    autorizacion = elemento(client.get(_url("estimacion", enviada.pk)).text, "[data-autorizacion]")
+    ventana = elemento(autorizacion, "#rechazar")
+    assert autorizacion.index("Autorizar estimación") < autorizacion.index(
+        'popovertarget="rechazar">Rechazar<'
+    )
+    assert _url("rechazar_estimacion", enviada.pk) in ventana and 'name="motivo"' in ventana
+    assert texto(elemento(ventana, "#rechazar-titulo")) == "Rechazar estimación"
 
     respuesta = client.post(_url("rechazar_estimacion", enviada.pk), {"motivo": "Revisa el lote"})
     assert respuesta.url == _url("estimaciones", del_block.pk)

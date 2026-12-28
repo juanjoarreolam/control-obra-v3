@@ -144,7 +144,7 @@ def test_con_costos_el_detalle_dice_cada_cifra_en_su_lugar(client, direccion, co
     for nombre, precio, monto in (
         ("Muro N1", "$20.10", "$60.30"),
         ("Muro N2", "$300.60", "$450.90 incluye $150.30 devengados de lo que salió"),
-        ("Muro PB", "$1,000.40", "$1,750.70"),
+        ("Muro PB", "$1,000.40", "$1,750.70 descuenta $250.10 ya hechos en 1 lote"),
     ):
         renglon = renglones[nombre]
         assert _cifra(renglon, '[data-etiqueta="Precio por lote"]') == precio

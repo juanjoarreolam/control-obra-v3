@@ -35,13 +35,14 @@
       <form method="post" action="{% url 'compras:proveedor' proveedor.pk %}" class="acciones" data-confirmar>
         {% csrf_token %}
         {% for campo in form %}{{ campo.as_hidden }}{% endfor %}
+        {{ form.lo_que_mostraba }}
         <input type="hidden" name="confirmar" value="1">
         <button type="submit" class="boton boton--peligro">Cambiar el RFC</button>
         <a class="boton boton--secundario" href="{% url 'compras:proveedor' proveedor.pk %}" data-cancelar>Cancelar</a>
       </form>
     </section>
   {% else %}
-    <section class="seccion formulario--angosto" aria-label="Datos del proveedor">
+    <section class="seccion formulario--angosto" aria-label="Datos del proveedor" data-datos-del-proveedor>
       {% include "_formulario.html" with boton="Guardar" %}
     </section>
   {% endif %}

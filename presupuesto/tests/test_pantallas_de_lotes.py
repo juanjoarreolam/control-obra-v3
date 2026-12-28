@@ -118,6 +118,32 @@ def test_solo_el_administrador_cambia_el_nivel(client, obra):
     )
 
 
+def test_la_ruta_de_las_pantallas_de_lotes_lleva_a_la_obra_solo_a_quien_la_ve(client, obra, admin):
+    """El administrador las abre sin rol en la obra: su ruta va a la lista de obras, que sí
+    abre."""
+    presupuesto = publicar_sintetico(obra, nivel_de_lotificacion=2).presupuesto
+    client.force_login(admin)
+    pantallas = [
+        reverse("presupuesto:lotificacion", args=[presupuesto.pk]),
+        reverse("presupuesto:lotes", args=[obra.pk]),
+        reverse("presupuesto:lote", args=[vigente.lotes(presupuesto)[0].pk]),
+        reverse("presupuesto:viviendas", args=[presupuesto.pk]),
+    ]
+    a_la_obra = f'href="{reverse("obras:obra", args=[obra.pk])}">{obra.nombre}</a>'
+    a_la_lista = f'href="{reverse("obras:lista")}">{obra.nombre}</a>'
+
+    def rutas():
+        return [elemento(client.get(url).text, "[data-migas]") for url in pantallas]
+
+    for ruta in rutas():
+        assert a_la_lista in ruta and a_la_obra not in ruta
+
+    asignar(admin, "residente", obra)  # control: con rol en la obra
+
+    for ruta in rutas():
+        assert a_la_obra in ruta and a_la_lista not in ruta
+
+
 def test_los_lotes_de_la_obra_van_presupuesto_por_presupuesto_en_el_orden_comun(
     client, obra, admin
 ):

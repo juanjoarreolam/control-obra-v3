@@ -11,9 +11,9 @@
 // una de otro factor pasa del tope por el residuo de convertir): su aviso compara contra él; las
 // demás capturas, contra data-tope. La requisición trae además data-sin-motivo (lo más que se
 // agrega sin motivo: lo por requisitar, que puede pasar del máx cuando el saldo de la obra es
-// menor) y data-aviso-de-motivo. Este script solo
-// copia esos textos y valores según la unidad elegida y los compara con lo tecleado: nunca
-// multiplica ni divide. Dentro de la captura:
+// menor) y data-aviso-de-motivo, con «{exceso}» (lo tecleado menos lo que queda) y «{pides}» (lo
+// tecleado) por llenar. Este script solo copia esos textos y valores según la unidad elegida y
+// los compara con lo tecleado: nunca multiplica ni divide. Dentro de la captura:
 //
 //   input[name^=cantidad]                        el campo de la cantidad (o …-cantidad, con el
 //                                                prefijo de su formulario, o input[data-cantidad])
@@ -26,7 +26,9 @@
 //   [data-aviso]                                 el aviso de que rebasa el tope (o lo por
 //                                                requisitar: dice cuál)
 //   [data-motivo]                                el campo de motivo (requisición): aparece al
-//                                                rebasar lo por requisitar
+//                                                rebasar lo por requisitar; dentro, lo que dijo
+//                                                el servidor al faltar, [data-falta-motivo], se
+//                                                oculta si el aviso ya lo dice o al escribirlo
 //
 // Un botón [data-todo] (la recepción: «Llegó todo») pulsa el «Máx» de cada captura de su
 // formulario.
@@ -41,6 +43,12 @@
 // arma su data-en-unidad. Si no se puede convertir, regresa a la unidad de antes, sin aviso.
 // Tampoco aquí se multiplica ni se divide.
 //
+// El precio que cambió lo dice: bajo su campo sale la frase del almacén («Convertimos $14,100.00
+// por m3 a $14,100,000.00 por millar.», [data-precio-convertido], que pone este script) y un botón
+// que regresa el que se escribió, ya en la unidad elegida: el papel del proveedor se copia en el
+// orden de la pantalla, primero el precio y luego la unidad. Se quita al escribir otro precio o al
+// volver a cambiar de unidad.
+//
 // La espera, como en las capturas de muchos campos (static/js/convertir-cantidades.js): desde el
 // cambio hasta que llega o falla la conversión del último cambio de una captura, junto a su
 // selector se lee «Convirtiendo las cantidades…» (un role="status" que pone este script, con
@@ -52,6 +60,11 @@
 // nada (volver a la unidad de lo escrito, o a una que la página trae con todo vacío), no hay
 // espera. Al terminar se envía al primer clic; no se envía solo. («Editar cantidades» de la requisición, con un selector para todos
 // los campos de un insumo, convierte con static/js/unidad-al-editar.js.)
+//
+// Al volver con «Atrás», el navegador puede reponer lo escrito y la unidad con que se dejó la captura
+// después de correr este script: al mostrarse la página se vuelve a leer en qué unidad va lo escrito,
+// y sus cifras la siguen. Si el campo de la cantidad vuelve a lo del servidor (autocomplete="off", el
+// conteo), su selector lo lleva también: vuelven juntos.
 //
 // Al reabrir algo capturado en una unidad que dejó de aplicar, el selector lleva su pk en
 // data-ya-no-aplica (almacen.forms.selector_al_reabrir). Su factor va contra la unidad de Opus
@@ -133,6 +146,17 @@
     return Number(unidad.dataset.tope) > 0;
   }
 
+  // A 4 decimales a lo más, con separador de miles, como las cifras de la pantalla.
+  function escribir(n) {
+    return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  }
+
+  function conLoTecleado(texto, tecleado, quedan) {
+    return texto
+      .replace("{exceso}", escribir(tecleado - quedan))
+      .replace("{pides}", escribir(tecleado));
+  }
+
   function revisar(captura) {
     var unidad = elegida(captura);
     var campo = campoDe(captura);
@@ -153,7 +177,7 @@
       // dice el que pide motivo.
       var texto = "";
       if (pideMotivo) {
-        texto = unidad.dataset.avisoDeMotivo;
+        texto = conLoTecleado(unidad.dataset.avisoDeMotivo, tecleado, Number(sinMotivo));
       } else if (rebasa) {
         texto = unidad.dataset.aviso;
       }
@@ -162,6 +186,10 @@
     }
     if (motivo && !motivo.dataset.pedido) {
       motivo.hidden = !pideMotivo;
+    }
+    var falta = motivo && motivo.querySelector("[data-falta-motivo]");
+    if (falta) {
+      falta.hidden = pideMotivo || motivo.querySelector("textarea").value.trim() !== "";
     }
   }
 
@@ -217,6 +245,11 @@
         revisar(captura);
       });
     }
+    if (motivo) {
+      motivo.addEventListener("input", function () {
+        revisar(captura);
+      });
+    }
     if (selector) {
       convertirAlCambiar(captura, selector, campo);
     }
@@ -269,6 +302,41 @@
     };
   }
 
+  // El aviso de que se convirtió el precio, bajo su campo: `decir(convertido, escrito)`, con lo que
+  // contestó el almacén y el que se escribió, y `quitar()`.
+  function avisoDelPrecio(precio) {
+    var aviso = document.createElement("p");
+    aviso.className = "precio-convertido";
+    aviso.setAttribute("role", "status");
+    aviso.dataset.precioConvertido = "";
+    aviso.hidden = true;
+    (precio.closest(".en-linea") || precio).insertAdjacentElement("afterend", aviso);
+    function quitar() {
+      aviso.hidden = true;
+      aviso.textContent = "";
+    }
+    precio.addEventListener("input", quitar);
+    return {
+      quitar: quitar,
+      decir: function (convertido, escrito) {
+        if (!convertido.se_convirtio) {
+          return;
+        }
+        var dejar = document.createElement("button");
+        dejar.type = "button";
+        dejar.textContent = "Dejar " + convertido.el_precio_era;
+        dejar.addEventListener("click", function () {
+          precio.value = escrito;
+          precio.dispatchEvent(new Event("input", { bubbles: true })); // Quita el aviso.
+          precio.focus();
+        });
+        aviso.textContent = convertido.se_convirtio + " ";
+        aviso.appendChild(dejar);
+        aviso.hidden = false;
+      },
+    };
+  }
+
   function vaciar(campo) {
     if (campo && campo.value !== "") {
       campo.value = "";
@@ -282,13 +350,23 @@
       componente && componente.dataset.decimalesDelPrecio !== undefined
         ? captura.querySelector("input[name^=precio]")
         : null;
+    var delPrecio = precio ? avisoDelPrecio(precio) : null;
     var yaNoAplica = selector.dataset.yaNoAplica; // la opción que no se convierte, si la hay
     var enLaUnidad = selector.value; // la unidad en que va lo escrito
     var pedida = 0; // la última conversión: una respuesta vieja no pisa a la nueva
     var esperar = componente ? esperaDe(captura, componente, selector) : function () {};
+    window.addEventListener("pageshow", function () {
+      if (pedida === 0) {
+        enLaUnidad = selector.value;
+        mostrar(captura);
+      }
+    });
     selector.addEventListener("change", function () {
       var de = enLaUnidad;
       var a = selector.value;
+      if (delPrecio) {
+        delPrecio.quitar();
+      }
       if (de !== a && (de === yaNoAplica || a === yaNoAplica)) {
         vaciar(campo);
         vaciar(precio);
@@ -361,6 +439,7 @@
           }
           if (reemplazaElPrecio) {
             precio.dispatchEvent(new Event("input", { bubbles: true }));
+            delPrecio.decir(convertido, precioEscrito);
           }
         })
         .catch(function () {

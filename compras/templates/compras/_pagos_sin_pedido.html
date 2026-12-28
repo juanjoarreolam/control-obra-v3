@@ -1,0 +1,12 @@
+{% comment %}El aviso de los pagos que nombran una factura que se desligó de su pedido y sigue sin ninguno (`compras.pagos.sin_pedido`): no cuentan en ninguna obra, y lo que pagaron vuelve a salir por pagar. Lo ponen los pagos del pedido y «Registrar pago» con `pagos_sin_pedido`, cada uno con su `pago`, su `monto` (None a quien no ve costos: no se dice) y, si la pantalla es de varios pedidos, el `pedido` del que se desligó.{% endcomment %}
+{% load de_la_pantalla %}
+{% if pagos_sin_pedido %}
+  <div class="mensaje mensaje--warning" data-pagos-sin-pedido>
+    <p>No cuentan en ninguna obra mientras su factura no esté ligada a un pedido:</p>
+    <ul>
+      {% for sin_pedido in pagos_sin_pedido %}{% with factura=sin_pedido.pago.factura %}
+        <li data-pago-sin-pedido>{{ sin_pedido.pago.transferencia.referencia }}{% if sin_pedido.monto is not None %} por {{ sin_pedido.monto|pesos }}{% endif %} paga {{ factura.folio_mostrado }}, que {% if sin_pedido.pedido %}se desligó del {{ sin_pedido.pedido.folio }} y {% endif %}está {% if factura.situacion == "no_es_de_pedido" %}marcada «no es de pedido»{% else %}por ligar{% endif %}.</li>
+      {% endwith %}{% endfor %}
+    </ul>
+  </div>
+{% endif %}

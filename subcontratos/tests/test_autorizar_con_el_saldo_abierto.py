@@ -33,12 +33,12 @@ from subcontratos.models import (
 from subcontratos.tests.utiles import BLOCK, HERRERIA, autorizado, contrato
 from tests.a_la_hora import a_las
 from tests.consultas import anotar_consultas, lecturas_de
-from tests.elementos import elemento
+from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
 AVISO = (
-    "La obra tiene abierto su saldo inicial de avance: el paso base de cada lote aún no se "
+    "La obra tiene abierto su saldo inicial de avance: el avance base de cada lote aún no se "
     "conoce. Se autoriza cuando control de obra lo cierre."
 )
 MARTES_27 = datetime.date(2026, 10, 27)
@@ -132,7 +132,9 @@ def test_con_el_saldo_abierto_el_contrato_dice_el_aviso_en_lugar_de_autorizar(cl
 
     assert AVISO in autorizacion
     assert "Autorizar contrato" not in autorizacion
-    assert "Rechazar contrato" in autorizacion  # el control: la sección sí está
+    # El control: la sección sí está, con «Rechazar» y su ventana.
+    assert 'popovertarget="rechazar">Rechazar<' in autorizacion
+    assert texto(elemento(autorizacion, "#rechazar-titulo")) == "Rechazar contrato"
 
 
 def test_con_el_saldo_abierto_la_peticion_de_autorizarlo_se_rechaza_con_el_aviso(client, caso):
@@ -238,7 +240,11 @@ def test_con_el_saldo_abierto_el_cambio_que_mete_partidas_dice_el_aviso_y_no_se_
 def test_con_el_saldo_abierto_rechazar_el_cambio_sigue(client, caso):
     cambio = _cambio(caso, _mete_muros_del_3(caso))
     del_cambio = elemento(_detalle(client, caso.g.direccion, caso.segundo), f"#cambio-{cambio.pk}")
-    assert "Rechazar cambio" in del_cambio
+    # Su ventana dice de cuál es, que la pantalla puede traer varios por autorizar.
+    ventana = elemento(del_cambio, f"#rechazar-{cambio.pk}")
+    assert texto(elemento(ventana, f"#rechazar-{cambio.pk}-titulo")) == "Rechazar cambio"
+    assert texto(elemento(ventana, f"#rechazar-{cambio.pk}-cual")) == "Cambio de prueba"
+    assert f'popovertarget="rechazar-{cambio.pk}">Rechazar<' in del_cambio
 
     client.post(reverse("subcontratos:rechazar_cambio", args=[cambio.pk]), {"motivo": "Aún no"})
 

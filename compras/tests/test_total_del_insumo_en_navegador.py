@@ -9,6 +9,7 @@ import re
 from decimal import Decimal as D
 
 import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from compras.models import Pedido, RenglonDeRequisicion
@@ -99,6 +100,37 @@ def test_ajustar_un_lote_cambia_el_total_y_su_maximo_pide_todo(navegador, caso):
     expect(e1).to_have_value("4")
     expect(e2).to_have_value("6")
     expect(e3).to_have_value("5")
+    expect(motivo).to_be_hidden()
+
+
+def test_al_volver_con_atras_el_excedente_escrito_pide_su_motivo(navegador, caso):
+    """El navegador devuelve lo escrito después de que corrieron los scripts y sin avisar: el motivo
+    del excedente se vuelve a pedir, y el lote que se puso en cero sigue fuera del pedido."""
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    cemento = _al_cemento(pagina)
+    total = cemento.locator("[data-total-a-pedir] input")
+    motivo = cemento.locator("[data-motivo-del-excedente]")
+    e1, e2, e3 = _lotes(pagina, g)
+    e1.fill("0")
+    total.fill("16")  # 6 y 5 por pedir en los otros dos: 5 de más
+    expect(motivo).to_be_visible()
+
+    pagina.goto(reverse("compras:requisiciones", args=[g.obra.pk]))
+    expect(total).to_have_count(0)
+    pagina.go_back()
+    _al_cemento(pagina)
+
+    # Control: lo escrito sí volvió; sin él, no habría excedente.
+    expect(e1).to_have_value("0")
+    expect(total).to_have_value("16")
+    expect(motivo).to_be_visible()
+
+    total.fill("7")
+
+    expect(e1).to_have_value("0")
+    expect(e2).to_have_value("6")
+    expect(e3).to_have_value("1")
     expect(motivo).to_be_hidden()
 
 

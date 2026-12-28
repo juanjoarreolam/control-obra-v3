@@ -18,8 +18,12 @@ from openpyxl import load_workbook
 
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto.tests.utiles import (
+    MUROS_DEL_1,
+    modificado_en_opus,
     obra_de_dos_presupuestos,
     prototipo_de_partidas_de_opus,
+    publicar_sintetico,
+    recursos_con,
     renglon_de_opus,
 )
 from tests.elementos import elemento, elementos, texto
@@ -203,3 +207,44 @@ def test_las_tres_salidas_de_la_obra_traen_las_mismas_filas_y_totales(compras, o
     if division != "sin":
         # Cada presupuesto con sus secciones.
         assert {presupuesto for presupuesto, _ in pantalla["secciones"]} == set(nombres.values())
+
+
+def test_la_de_una_version_anterior_avisa_en_las_tres_que_sus_insumos_son_los_de_hoy(compras, obra):
+    """La versión 1 trae el cemento en bulto y la 2, en kg: el insumo es uno solo en la obra, así
+    que la explosión de la 1 también lo dice en kg."""
+    presupuesto = publicar_sintetico(obra).presupuesto
+    en_kg = recursos_con("MAT-CEM", UnidadMedida="kg")
+    publicar_sintetico(obra, modificado_en_opus(recursos=en_kg))
+    args = [presupuesto.pk, renglon_de_opus(presupuesto, MUROS_DEL_1).pk]
+
+    def de_la_version(numero):
+        """Lo que avisan la pantalla, la hoja de impresión y el Excel, y el renglón del cemento en
+        cada una."""
+        avisos, cemento = [], []
+        for ruta in ("explosion", "explosion_impresa"):
+            html = compras.get(
+                reverse(f"presupuesto:{ruta}", args=args) + f"?version={numero}"
+            ).text
+            avisos.append([texto(a) for a in elementos(html, "[data-insumos-de-hoy]")])
+            total = elementos(elemento(html, "[data-total]"), "[data-insumo]")
+            cemento += [texto(fila) for fila in total if "MAT-CEM" in fila]
+        excel = compras.get(
+            reverse("presupuesto:explosion_excel", args=args) + f"?version={numero}"
+        )
+        (hoja,) = load_workbook(io.BytesIO(excel.content)).worksheets
+        renglones = list(hoja.iter_rows(values_only=True))
+        avisos.append([r[1] for r in renglones if r[0] == "Nota"])
+        cemento += [" ".join(str(c) for c in r if c) for r in renglones if "MAT-CEM" in r]
+        return avisos, cemento
+
+    aviso = (
+        "Las cantidades son las de la versión 1, pero la unidad, la descripción y el tipo de cada "
+        "insumo son los de hoy: pudieron cambiar desde entonces."
+    )
+    avisos, cemento = de_la_version(1)
+    assert avisos == [[aviso]] * 3
+    assert len(cemento) == 3 and all(" kg " in fila for fila in cemento)
+    # Control: la vigente trae el mismo cemento en kg y no avisa nada.
+    avisos, cemento = de_la_version(2)
+    assert avisos == [[], [], []]
+    assert len(cemento) == 3 and all(" kg " in fila for fila in cemento)

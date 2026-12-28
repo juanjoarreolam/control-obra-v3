@@ -39,7 +39,7 @@ from presupuesto.tests.utiles import (
 from reportes import costo
 from reportes.tests import test_costo as base
 from reportes.tests.test_excel import _bloque, _filas, _libro
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, texto, texto_corrido
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -83,6 +83,22 @@ def _de_avance(client, g) -> str:
     return re.search(r">([\d.]+ %)<", elemento(html, "[data-avance-fisico]")).group(1)
 
 
+def _bajo_el_titulo(client, g) -> dict[str, str]:
+    """El avance físico que dice cada vista del reporte de costo bajo su título."""
+    return {
+        vista: texto(
+            elemento(
+                elemento(
+                    client.get(reverse(f"reportes:{vista}", args=[g.obra.pk])).text,
+                    "[data-en-un-renglon]",
+                ),
+                "[data-avance]",
+            )
+        )
+        for vista in ("obra", "partidas", "semanas")
+    }
+
+
 def _ultima_de_por_semana(client, g) -> str:
     html = client.get(reverse("reportes:semanas", args=[g.obra.pk])).text
     return elementos(html, "[data-fila-de-semana]")[-1]
@@ -99,6 +115,8 @@ def test_avance_y_la_ultima_fila_de_por_semana_dan_la_misma_cifra(client, distin
     # (12,412.20 / 40,329.60); entre la explosión entera, el reporte decía 22.7 %.
     assert _de_avance(client, distintas) == "30.5 %"
     assert _fisico_de_por_semana(client, distintas) == "30.5 %"
+    # Y la misma bajo el título de las tres vistas del reporte.
+    assert set(_bajo_el_titulo(client, distintas).values()) == {"Avance físico 30.5 %"}
 
 
 def test_por_semana_junta_la_vivienda_y_la_urbanizacion_que_avance_lee_aparte(
@@ -207,8 +225,16 @@ def test_sin_partidas_ninguna_de_las_dos_inventa_un_porcentaje(client):
 
     html = client.get(reverse("avance:obra", args=[g.obra.pk])).text
 
-    assert "sin importe" in elemento(html, "[data-avance-fisico]")
+    # Lo que falta son partidas, no importes: la del presupuesto, en su renglón, lo dice igual.
+    assert "sin partidas de control" in elemento(html, "[data-avance-fisico]")
+    assert "sin partidas de control" in elemento(html, "[data-presupuestos]")
+    assert "sin importe" not in html
     assert _fisico_de_por_semana(client, g) == "—"
+    for vista in ("obra", "partidas", "semanas"):
+        del_reporte = client.get(reverse(f"reportes:{vista}", args=[g.obra.pk])).text
+        renglon = elemento(del_reporte, "[data-en-un-renglon]")
+        # Control: el renglón sí sale, con lo que tiene.
+        assert texto_corrido(renglon) == "Real $0.00 contra ganado $0.00: $0.00"
 
 
 @pytest.fixture
@@ -286,6 +312,7 @@ def test_publicar_la_version_que_la_deja_fuera_no_baja_el_porcentaje(client, arc
     # Con ella abajo y sin su ganado arriba, el reporte caía a 37.5 %.
     assert _de_avance(client, g) == "50 %"
     assert _fisico_de_por_semana(client, g) == "50.0 %"
+    assert set(_bajo_el_titulo(client, g).values()) == {"Avance físico 50.0 %"}
     # Control: la de costo sigue contra el presupuesto total, que no cambió.
     assert costo.por_semana(g.obra, base.HOY, con_bolsa=True).presupuesto == PRESUPUESTO_TOTAL
 

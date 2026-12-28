@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load cantidades %}
+{% load cantidades de_la_pantalla %}
 
 {% block titulo %}Comparativo · {{ c.item.descripcion }} · Control de Obra{% endblock %}
 
@@ -23,7 +23,7 @@
     <h1>{{ c.item.descripcion }}</h1>
     <p class="titulo__meta">
       {% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span><span data-bolsa>{{ c.item.marca|capfirst }}</span>{% else %}<span class="folio">{{ c.item.clave }}</span>{% endif %}
-      {% if c.elegida %}<span class="listo">Listo para pedir a {{ c.elegida.proveedor }}</span>{% endif %}
+      {% if c.elegida %}{% if elige and c.por_pedir %}{% include "compras/_listo_para_pedir.html" with proveedor=c.elegida.proveedor arma=True %}{% else %}{% include "compras/_listo_para_pedir.html" with proveedor=c.elegida.proveedor %}{% endif %}{% endif %}
       <span class="titulo__cifra" data-por-pedir>{{ c.cantidad|cifra }} {{ c.unidad }} por pedir</span>
       {% if c.costo_de_opus is not None %}<span>Costo de Opus ${{ c.costo_de_opus|floatformat:"2g" }} / {{ c.unidad }} (solo referencia)</span>{% endif %}
     </p>
@@ -64,9 +64,9 @@
                   {% if con_montos %}
                     <td class="numero oferta__precio" data-etiqueta="Precio sin IVA" data-precio>
                       {% if o.precio is not None %}
-                        <span class="oferta__cifra">${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}</span>
+                        <span class="oferta__cifra">{{ o.precio|precio }} / {{ o.unidad }}</span>
                         {% if o.equivale %}<span class="oferta__linea tenue">{{ o.equivale }}</span>{% endif %}
-                        {% if o.unidad != c.unidad %}<span class="oferta__linea tenue">= ${{ o.precio_comparable|floatformat:"2g" }} / {{ c.unidad }}</span>{% endif %}
+                        {% if o.unidad != c.unidad %}<span class="oferta__linea tenue">= {{ o.precio_comparable|precio }} / {{ c.unidad }}</span>{% endif %}
                       {% endif %}
                     </td>
                     {% if c.costo_de_opus is not None %}

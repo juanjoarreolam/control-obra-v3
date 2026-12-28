@@ -29,7 +29,7 @@
         <h2 id="cerrar-pedido-titulo">Cerrar con faltante</h2>
         <p class="tenue" data-pie-de-cerrar-con-faltante>Lo que no ha llegado deja de contar en el importe del pedido y vuelve a quedar por pedir, salvo lo que sea excedente del pedido: ese no vuelve.</p>
         <label for="cerrar">Motivo (opcional)</label>
-        <input type="text" name="motivo" id="cerrar">
+        <input type="text" name="motivo" id="cerrar" autofocus>
         <div class="acciones">
           <button type="submit" class="boton boton--peligro">Cerrar pedido</button>
           <button type="button" class="boton boton--secundario" popovertarget="cerrar-pedido" popovertargetaction="hide">Volver</button>
@@ -68,22 +68,14 @@
           {% csrf_token %}
           <button type="submit" class="boton">Autorizar y emitir</button>
         </form>
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'compras:rechazar_pedido' pedido.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (lo verá quien lo armó)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar pedido</button>
-          </form>
-        </details>
+        {% url 'compras:rechazar_pedido' pedido.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar pedido" pista="Motivo (lo verá quien lo armó)" %}
       </div>
       {% endif %}
     </section>
   {% endif %}
 
   {% if facturado_de_mas %}
-    {% comment %}Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el folio y la fecha de cada factura que espera; los montos, solo a quien ve costos (a los demás ni siquiera les llegan). El botón, a quien puede autorizarlo, con la huella de lo que vio; a los demás, a quién espera.{% endcomment %}
+    {% comment %}Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el folio y la fecha de cada factura que espera y, debajo, en qué difiere de lo pedido (`diferencias`); los montos y los precios, solo a quien ve costos (a los demás ni siquiera les llegan). El botón, a quien puede autorizarlo, con la huella de lo que vio; a los demás, a quién espera.{% endcomment %}
     {% with d=facturado_de_mas %}
     <section class="espera" aria-labelledby="facturado-de-mas" data-facturado-de-mas>
       <div class="espera__texto">
@@ -92,9 +84,10 @@
           <strong id="facturado-de-mas">Facturado de más por autorizar</strong>
           <span data-a-quien-espera>Lo facturado rebasa lo pedido y el umbral de la obra: lo que pasa de lo pedido {% if d.autoriza %}espera tu autorización.{% else %}espera a quien autoriza pedidos en la obra, sin ser quien hizo el pedido ni quien ligó sus facturas (dirección sí puede).{% endif %}</span>
           <ul class="historial" data-facturas-que-esperan>
-            {% for f in d.esperan %}<li>Factura {{ f.folio }} del {{ f.fecha|date:"j M Y" }}{% if f.espera is not None %}: ${{ f.espera|floatformat:"2g" }}{% endif %}</li>{% endfor %}
+            {% for f in d.esperan %}<li>Factura {{ f.folio }} del {{ f.fecha|date:"j M Y" }}{% if f.espera is not None %}: ${{ f.espera|floatformat:"2g" }}{% endif %}{% if f.diferencias %}<ul class="historial" data-diferencias>{% for dice in f.diferencias %}<li>{{ dice }}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}
           </ul>
           {% if d.en_espera is not None %}<span data-en-espera>Espera autorización ${{ d.en_espera|floatformat:"2g" }}</span>{% endif %}
+          {% if d.autoriza %}<p data-si-no-procede><span>Si no procede, no la autorices y pídele a compras que la desligue; lo demás sí se puede pagar.</span></p>{% endif %}
         </div>
       </div>
       {% if d.autoriza %}
@@ -164,7 +157,7 @@
                   {% endif %}
                   <p class="tenue">
                     {% comment %}Lo que sigue pedido (spec #722); si algo dejó de contar, al lado lo emitido («se pidieron» si nunca tuvo folio) y, de eso, lo que volvió a quedar por pedir: lo que consumió el excedente del pedido no vuelve (spec #78).{% endcomment %}
-                    <span data-linea-del-pedido>Pedido {{ d.sumas.pedido|cifra }} {{ i.unidad }}{% if d.sumas.en_opus is not None or d.sumas.dejo_de_contar %} ({% if d.sumas.en_opus is not None %}= {{ d.sumas.en_opus|cifra }} {{ i.insumo.unidad }}{% if d.sumas.dejo_de_contar %}; {% endif %}{% endif %}{% if d.sumas.dejo_de_contar %}{% if pedido.numero is None %}se pidieron{% else %}se emitieron{% endif %} {{ i.cantidad|cifra }}{% if d.sumas.regresado %}; {{ d.sumas.regresado|cifra }} volvieron a quedar por pedir{% endif %}{% endif %}){% endif %}{% if recepciones %} · recibido {{ d.sumas.recibido|cifra }}{% endif %}{% if d.sumas.devuelto %} · devuelto {{ d.sumas.devuelto|cifra }}{% endif %} · IVA {{ i.renglones.0.get_tasa_de_iva_display }}{% if ve_costos %} · ${{ d.precio|floatformat:"2g" }} / {{ i.unidad }} · importe ${{ d.importe|floatformat:"2g" }}{% endif %}</span>
+                    <span data-linea-del-pedido>Pedido {{ d.sumas.pedido|cifra }} {{ i.unidad }}{% if d.sumas.en_opus is not None or d.sumas.dejo_de_contar %} ({% if d.sumas.en_opus is not None %}= {{ d.sumas.en_opus|cifra }} {{ i.insumo.unidad }}{% if d.sumas.dejo_de_contar %}; {% endif %}{% endif %}{% if d.sumas.dejo_de_contar %}{% if pedido.numero is None %}se pidieron{% else %}se emitieron{% endif %} {{ i.cantidad|cifra }}{% if d.sumas.regresado %}; {{ d.sumas.regresado|cifra }} volvieron a quedar por pedir{% endif %}{% endif %}){% endif %}{% if recepciones %} · recibido {{ d.sumas.recibido|cifra }}{% endif %}{% if d.sumas.devuelto %} · devuelto {{ d.sumas.devuelto|cifra }}{% endif %} · IVA {{ i.renglones.0.get_tasa_de_iva_display }}{% if ve_costos %} · {{ d.precio|precio }} / {{ i.unidad }} · importe ${{ d.importe|floatformat:"2g" }}{% endif %}</span>
                     · <a href="{{ d.url_del_comparativo }}">Ver comparativo</a>
                   </p>
                   {% comment %}El excedente del pedido del insumo (spec #78): cuánto se pidió por encima de lo por pedir de sus renglones y por qué. No es un monto: lo ve quien abre el pedido. El PDF no lo lleva.{% endcomment %}
@@ -176,7 +169,7 @@
                       <summary>Cotizaciones de este insumo ({{ d.comparativo.ofertas|length }})</summary>
                       <ul class="historial">
                         {% for o in d.comparativo.ofertas %}
-                          <li data-oferta>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
+                          <li data-oferta>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · {{ o.precio|precio }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
                         {% endfor %}
                       </ul>
                     </details>
@@ -288,6 +281,9 @@
         </dl>
       {% endif %}
       {% include "compras/_cuadre_del_pedido.html" %}
+      <dl class="propiedades">
+        <dt>Forma de pago</dt><dd data-credito-del-pedido>{{ pedido.credito }}</dd>
+      </dl>
       {% comment %}El motivo de autorización se lee en su sección mientras está por autorizar; después, aquí, junto al del rechazo, la cancelación o el cierre.{% endcomment %}
       {% if pedido.motivo or pedido.condiciones or pedido.motivo_de_autorizacion and not para_autorizar %}
         <dl class="propiedades propiedades--texto" data-motivos-del-pedido>

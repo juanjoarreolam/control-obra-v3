@@ -205,21 +205,31 @@
     });
   }
 
-  raiz.querySelectorAll("[data-de-insumo]").forEach(function (seccion) {
-    var total = totalDe(seccion);
-    if (total && total.value.trim() === "") {
-      escribir(total, suma(seccion));
-    }
-    // De regreso con un excedente, las partidas en cero son las que quedaron fuera del pedido.
+  // Lo que la sección trae sin que nadie lo haya escrito aquí: de regreso con un excedente, las
+  // partidas en cero son las que quedaron fuera del pedido, y se pide su motivo.
+  function retomar(seccion) {
     if (llevaExcedente(seccion)) {
       camposDe(seccion).filter(enCero).forEach(function (campo) {
         fuera.add(campo);
       });
     }
     pedirMotivo(seccion);
+  }
+
+  raiz.querySelectorAll("[data-de-insumo]").forEach(function (seccion) {
+    var total = totalDe(seccion);
+    if (total && total.value.trim() === "") {
+      escribir(total, suma(seccion));
+    }
+    retomar(seccion);
   });
 
-  formulario.addEventListener("submit", function () {
+  // Si el envío se detuvo (sin conexión: static/js/enviar-una-vez.js, que va antes), el total y el
+  // motivo se quedan como están.
+  formulario.addEventListener("submit", function (evento) {
+    if (evento.defaultPrevented) {
+      return;
+    }
     raiz.querySelectorAll("[data-de-insumo]").forEach(function (seccion) {
       var total = totalDe(seccion);
       if (total && (total.value.trim() === "" || diceLoMismo(seccion))) {
@@ -232,13 +242,15 @@
     });
   });
 
-  // De regreso con «Atrás», el total y el motivo vuelven a poder escribirse.
+  // De regreso con «Atrás», el total y el motivo vuelven a poder escribirse, y se retoma lo que el
+  // navegador devolvió, después de que corrió este script y sin avisar.
   window.addEventListener("pageshow", function () {
     raiz
       .querySelectorAll("[data-total-a-pedir] input, [data-motivo-del-excedente] textarea")
       .forEach(function (campo) {
         campo.disabled = false;
       });
+    raiz.querySelectorAll("[data-de-insumo]").forEach(retomar);
   });
 
   formulario.addEventListener("input", function (evento) {

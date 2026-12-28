@@ -8,7 +8,8 @@
 // deja el % en blanco.
 //
 // La cantidad y el % no van juntos (`reglas.valor_elegido`): escribir la cantidad desmarca el % y
-// borra «Otra»; elegir un % o escribir en «Otra» borra la cantidad.
+// borra «Otra»; elegir un % o escribir en «Otra» borra la cantidad. Escribir en «Otra» la marca,
+// también en la partida sin medida, que solo lleva el %.
 //
 // La rejilla de la hoja de avance (static/js/rejilla-de-avance.js) lee con las mismas reglas:
 //
@@ -172,11 +173,31 @@
 
   document.querySelectorAll("[data-valor]").forEach(function (control) {
     var campo = control.querySelector("input[data-total]");
+    var opciones = control.querySelectorAll("input[type=radio]");
+    var otra = control.querySelector("input[type=text]:not([data-total])");
+    var laDeOtra = control.querySelector("[data-otra] input[type=radio]");
+    // Escribir en «Otra» la marca. Borrarlo regresa a lo que estaba marcado, o a lo que traía la
+    // página: «Otra» marcada y vacía no es ningún %, y no dejaría guardar.
+    var antes = null;
+    if (otra && laDeOtra) {
+      otra.addEventListener("input", function () {
+        if (otra.value.trim()) {
+          if (!laDeOtra.checked) {
+            antes = control.querySelector("input[type=radio]:checked");
+          }
+          laDeOtra.checked = true;
+          return;
+        }
+        var regresa = antes || control.querySelector("input[type=radio][checked]");
+        laDeOtra.checked = false;
+        if (regresa) {
+          regresa.checked = true;
+        }
+      });
+    }
     if (!campo) {
       return;
     }
-    var opciones = control.querySelectorAll("input[type=radio]");
-    var otra = control.querySelector("input[type=text]:not([data-total])");
     campo.addEventListener("input", function () {
       if (campo.value.trim()) {
         opciones.forEach(function (opcion) {

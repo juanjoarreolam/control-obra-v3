@@ -29,11 +29,14 @@ from compras.models import (
     RenglonDeRequisicion,
     TasaDeIva,
     UsoDelCfdi,
+    credito_en_palabras,
     importe_al_centavo,
     iva_al_centavo,
 )
 from compras.por_insumo import lugar_en_el_arbol
 from cuentas import doble_envio, enviados
+from cuentas.listas import en_lista
+from cuentas.lo_mostrado import ConLoMostrado
 from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
 from presupuesto.por_partida import RETIRADA
@@ -60,7 +63,10 @@ def ofrecer_empresas_con_su_uso(form: forms.Form) -> None:
     )
 
 
-class FormularioDeEmpresa(forms.Form):
+class FormularioDeEmpresa(ConLoMostrado, forms.Form):
+    """El alta y los datos de una empresa; al corregirlos manda lo que mostraba cada campo, para
+    guardar solo lo que se cambió (`cuentas.lo_mostrado`)."""
+
     nombre = forms.CharField(max_length=200, label="Razón social")
     clave = forms.CharField(
         max_length=10, help_text="Corta: encabeza los folios de sus pedidos (CA-12)."
@@ -80,8 +86,10 @@ class FormularioDeEmpresa(forms.Form):
     )
 
 
-class FormularioDeFirma(forms.Form):
-    """El cargo y el nombre de quien firma, y la ficha de la imagen si se sube otra."""
+class FormularioDeFirma(ConLoMostrado, forms.Form):
+    """El cargo y el nombre de quien firma, y la ficha de la imagen si se sube otra. Manda lo que
+    mostraba la pantalla (`cuentas.lo_mostrado`), también en `imagen` la clave de la imagen que se
+    veía: los tres son de la misma persona. Sin firma, los tres van vacíos."""
 
     cargo = forms.CharField(
         max_length=120,
@@ -95,6 +103,7 @@ class FormularioDeFirma(forms.Form):
         help_text="Sin nombre, la firma lleva solo el cargo.",
     )
     firma = forms.CharField(widget=forms.HiddenInput, required=False)
+    imagen = forms.CharField(widget=forms.HiddenInput, required=False)
 
 
 class FormularioDeLogo(forms.Form):
@@ -287,6 +296,11 @@ class InsumoEnElFormulario:
     def quitado(self) -> bool:
         return bool(self.quitar.value())
 
+    @property
+    def dias_de_credito(self) -> int:
+        """Los de la cotización de la que sale, una para todos sus renglones; cero, de contado."""
+        return min(renglon.dias_de_credito for renglon in self.insumo.renglones)
+
     def _importes(self) -> list[Decimal]:
         return [
             importe_al_centavo(cantidad, renglon.precio)
@@ -311,6 +325,15 @@ class InsumoEnElFormulario:
         """Su importe con IVA de 16 % por renglón, sea cual sea su IVA: lo que cuenta para el
         umbral (`compras.umbral.a_16`)."""
         return umbral.a_16(self._importes())
+
+
+@dataclasses.dataclass(frozen=True)
+class CreditoDelPedido:
+    """El crédito con que quedaría el pedido, como se lee. `lo_pierde`: queda de contado por un
+    insumo, aunque la cotización de otro sí da crédito."""
+
+    texto: str
+    lo_pierde: bool = False
 
 
 class FormularioDePedido(doble_envio.ConToken):
@@ -455,8 +478,6 @@ class FormularioDePedido(doble_envio.ConToken):
 
     def _en_el_formulario(self, insumo: InsumoDelPedido) -> InsumoEnElFormulario:
         total = _escrito(self[_total(insumo)], si_no=None)
-        if total is not None and total < 0:
-            total = None
         partes = _lo_que_se_pide(
             insumo.renglones,
             [
@@ -515,6 +536,27 @@ class FormularioDePedido(doble_envio.ConToken):
         total con IVA (`total_con_iva`). static/js/total-del-pedido.js lo sigue en vivo."""
         a_16 = sum((i.con_iva_de_16 for i in self.insumos() if not i.quitado), CERO)
         return max(a_16, self.total_con_iva())
+
+    def credito(self) -> CreditoDelPedido:
+        """El crédito con que quedaría el pedido con lo escrito, el que fija `pedidos.crear`: los
+        menores días de los insumos que se piden (sin ninguno, de todos). Lo sigue en vivo, con
+        las mismas palabras, static/js/pedido-por-insumo.js."""
+        insumos = self.insumos()
+        van = [i for i in insumos if not i.quitado and i.cantidad > 0] or insumos
+        plazos = {i.dias_de_credito for i in van}
+        dias = min(plazos, default=0)
+        if len(plazos) < 2:
+            return CreditoDelPedido(credito_en_palabras(dias))
+        if dias:
+            return CreditoDelPedido(
+                f"{credito_en_palabras(dias)}, el menor plazo de sus cotizaciones"
+            )
+        sin_dias = [i.insumo.descripcion for i in van if not i.dias_de_credito]
+        return CreditoDelPedido(
+            f"Queda de contado: {en_lista(sin_dias)} no trae{'n' * (len(sin_dias) > 1)} días de "
+            "crédito",
+            lo_pierde=True,
+        )
 
     def _ajuste_de_iva_escrito(self) -> Decimal:
         if "ajuste_de_iva" not in self.fields:
@@ -831,18 +873,14 @@ def _motivo_del_excedente(insumo: InsumoDelPedido) -> str:
 
 
 def _escrito(campo: forms.BoundField, si_no: Decimal | None = CERO) -> Decimal | None:
-    """Lo escrito en el campo de cantidad (o, sin enviar, lo propuesto); lo que no es una cantidad
-    mayor que cero cuenta como cero. Con `si_no=None`, lo vacío o lo que no se entiende es `None`
-    y el cero cuenta tal cual (el total del insumo)."""
+    """Lo escrito en el campo de cantidad (o, sin enviar, lo propuesto); lo que el campo no admite
+    (lo que no es un número finito, un negativo, más cifras de las que se guardan) cuenta como cero.
+    Con `si_no=None`, eso y lo vacío es `None` y el cero cuenta tal cual (el total del insumo)."""
     try:
-        valor = campo.field.to_python(campo.value())
+        valor = campo.field.clean(campo.value())
     except forms.ValidationError:
         return si_no
-    if valor is None:
-        return si_no
-    if si_no is None:
-        return valor
-    return valor if valor > 0 else CERO
+    return si_no if valor is None else valor
 
 
 def _tasa_escrita(campo: forms.BoundField) -> int:

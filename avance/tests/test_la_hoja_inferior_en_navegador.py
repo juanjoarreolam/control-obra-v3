@@ -122,6 +122,19 @@ def test_tocar_a_abre_el_panel_con_lo_que_llevaba_los_atajos_y_el_campo_vacio(na
     assert _pulsado(modo(pagina, "cantidad")) and not _pulsado(modo(pagina, "porcentaje"))
 
 
+def test_a_la_vista_dice_que_la_cantidad_es_la_acumulada(navegador, h):
+    pagina = _abrir_en(navegador, h, "a")
+    rotulo = pagina.locator("[data-hoja-rotulo]")
+
+    assert rotulo.inner_text() == "Cantidad acumulada hecha, en M2"
+    # Se lee entero y arriba del campo: el oculto para la vista mide un pixel.
+    caja, del_campo = rotulo.bounding_box(), campo(pagina).bounding_box()
+    assert caja["height"] >= 12 and caja["width"] >= 100
+    assert caja["y"] + caja["height"] <= del_campo["y"]
+    modo(pagina, "porcentaje").click()
+    assert rotulo.inner_text() == "Avance en % entero de 0 a 100"
+
+
 def test_tocar_e_dice_lo_que_llevaba_derivado_del_total_de_hoy_y_marcado(navegador, h):
     pagina = _abrir_en(navegador, h, "e")
 
@@ -145,6 +158,19 @@ def test_el_nombre_completo_y_la_liga_al_historial_van_plegados(navegador, h):
     assert pagina.locator("[data-hoja-nombre-completo]").inner_text() == h.a.nombre
     assert historial.is_visible()
     assert historial.get_attribute("href") == f"/avance/partida/{h.a.pk}/?lote={h.lote.pk}"
+
+
+def test_el_historial_abre_en_otra_pestana_y_la_hoja_conserva_lo_capturado(navegador, h):
+    pagina = _abrir_en(navegador, h, "a")
+    campo(pagina).fill("20")
+    pagina.locator("[data-hoja-completo] summary").click()
+
+    with pagina.context.expect_page() as otra:
+        pagina.locator("[data-hoja-historial]").click()
+
+    otra.value.wait_for_load_state()
+    assert f"/avance/partida/{h.a.pk}/" in otra.value.url
+    assert campo(pagina).input_value() == "20"
 
 
 def test_d_sin_medida_va_en_porcentaje_sin_interruptor_ni_unidad(navegador, h):

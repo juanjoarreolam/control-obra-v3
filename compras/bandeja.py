@@ -239,6 +239,13 @@ class PedidoPorFacturar:
     # costos en su obra (`acceso.VEN_COSTOS`); None para los demás.
     falta_por_facturar: Decimal | None
 
+    @property
+    def ya_facturado(self) -> bool:
+        """Si a quien ve su falta ya no le falta nada, con el peso de tolerancia del cuadre: por
+        eso salió de la lista."""
+        falta = self.falta_por_facturar
+        return falta is not None and cuadre.como_queda(falta) == cuadre.Queda.IGUAL
+
 
 def pedidos_por_facturar(
     quien, empresa: Empresa, proveedor: Proveedor | None = None

@@ -843,9 +843,8 @@ def sembrar():
             i for i in insumos_del_pedido(pedido_ele.renglones.all()) if i.insumo.clave == "MAT-CAB"
         ]
         llego = {r: r.cantidad for r in pedido_ele.renglones.all() if r.insumo.clave != "MAT-CAB"}
-        ya = recepciones.recibido(pedido_ele)
-        faltan = [(r, recepciones.por_recibir(r, ya.get(r.pk, D("0")))) for r in cable.renglones]
-        llego |= recepciones.repartir(faltan, D("6"))
+        falta = recepciones.por_recibir(cable.renglones, recepciones.recibido(pedido_ele))
+        llego |= recepciones.repartir([(r, falta[r.pk]) for r in cable.renglones], D("6"))
         recepciones.recibir(
             almacen,
             pedido_ele,

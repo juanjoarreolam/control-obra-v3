@@ -1,5 +1,6 @@
 """El texto que el navegador manda en Compras (`cuentas.enviados.texto`): la búsqueda, los motivos y
-el SKU se leen sin el carácter nulo, que la base no guarda ni busca."""
+el SKU se leen sin el carácter nulo, que la base no guarda ni busca. Y lo que no es una cifra que se
+guarde, en el pedido nuevo, regresa la pantalla con el error en su campo."""
 
 import re
 from decimal import Decimal as D
@@ -11,10 +12,19 @@ from almacen import unidades
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.insumo_del_pedido import insumos_para_contar
-from compras.models import EstadoDePedido, EstadoDeRenglon
-from compras.tests.utiles import arboleda, otro_residente, requisitar
+from compras.models import EstadoDePedido, EstadoDeRenglon, Pedido, RenglonDeRequisicion
+from compras.tests.utiles import (
+    arboleda,
+    cantidad_en_el_pedido_nuevo,
+    constructora_robledo,
+    otro_residente,
+    requisitar,
+)
 from obras.tests.utiles import crear_administrador
 from presupuesto.models import Insumo
+from tests.elementos import elemento
+from tests.enviados import NO_SON_CIFRAS
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -132,3 +142,34 @@ def test_el_motivo_de_la_correccion_de_una_unidad_se_guarda_sin_el_caracter_nulo
 
     propuesta.refresh_from_db()
     assert propuesta.motivo_de_rechazo == "Es otra clave."
+
+
+def _campo_del_pedido_nuevo(g, cual: str) -> str:
+    """El nombre del campo de la cantidad de su única partida o el del total del cemento."""
+    if cual == "total":
+        return f"total-i{g.insumo('MAT-CEM').pk}"
+    return cantidad_en_el_pedido_nuevo(RenglonDeRequisicion.objects.get())
+
+
+@pytest.mark.parametrize("mala", [*NO_SON_CIFRAS, "abc"])
+@pytest.mark.parametrize("cual", ["cantidad", "total"])
+def test_lo_que_no_es_una_cifra_en_el_pedido_nuevo_regresa_con_su_error(client, g, cual, mala):
+    requisitar(g, (g.muros(1), "MAT-CEM", "4"))
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
+    robledo = constructora_robledo()
+    client.force_login(g.compras)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    envio = envio_al_abrir(client, url) | {"empresa": [robledo.pk], "uso_del_cfdi": ["G01"]}
+    campo = _campo_del_pedido_nuevo(g, cual)
+
+    respuesta = client.post(url, envio | {campo: [mala]})
+
+    assert respuesta.status_code == 200
+    # Uno solo, y en el insumo: el del campo.
+    del_cemento = elemento(respuesta.text, f"[data-de-insumo=i{g.insumo('MAT-CEM').pk}]")
+    assert del_cemento.count('class="errorlist"') == 1
+    assert not Pedido.objects.exists()
+    # Control: el mismo envío, con 3 en el campo, sí crea el pedido.
+    client.post(url, envio | {campo: ["3"]})
+    assert [r.cantidad for r in Pedido.objects.get().renglones.all()] == [D("3")]

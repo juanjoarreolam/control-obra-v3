@@ -664,3 +664,75 @@ def test_con_recuperada_tambien_anota_lo_que_saco_y_la_copia_previa(restaurar):
     assert f"--set=huella_del_restaurado={_huella('lo que tiene recuperada.test')} " in llamada
     assert f"--set=nombre_de_la_copia={Path(restaurar.la_copia).name} " in llamada
     assert f"--set=huella_de_la_copia={_huella('lo que tiene destino.test')} " in llamada
+
+
+# ── Lo que se le quitó a alguien después del respaldo vuelve con él: se rehace antes de reanudar ──
+
+REHAZ = "Antes de reanudar los servicios, rehaz lo que se le quitó a alguien después del respaldo"
+
+
+@pytest.mark.parametrize("recuperada", [False, True], ids=["de-r2", "de-pitr"])
+def test_al_terminar_recuerda_rehacer_bajas_roles_contrasenas_y_token(restaurar, recuperada):
+    argumento, teclea = (
+        ("--recuperada", [RECUPERADA, DIRECCION, "destino.test"])
+        if recuperada
+        else (restaurar.archivo, [DIRECCION, "obra_uno"])
+    )
+
+    assert restaurar(argumento, teclea=teclea) == 0, restaurar.salida
+
+    final = " ".join(restaurar.salida.partition("✓ Listo")[2].split())
+    assert REHAZ in final
+    recordatorio = final[final.index(REHAZ) : final.index("Al terminar de revisarla")]
+    for que in ("bajas", "cambios de rol", "contraseñas restablecidas", "token del script"):
+        assert que in recordatorio
+
+
+@pytest.mark.parametrize("falla", ["restaurar", "migrar"])
+def test_si_no_termina_no_manda_a_rehacer_nada(restaurar, falla):
+    """Sin restaurar no hay qué rehacer; sin migrar, primero se corrige y se vuelve a correr."""
+    assert restaurar(restaurar.archivo, teclea=[DIRECCION, "obra_uno"], FALLA=falla) == 1
+
+    assert "Restaurando en una sola transacción" in restaurar.salida  # control: llegó
+    assert REHAZ not in restaurar.salida
+
+
+def _pasos_de_restaurar():
+    """Los pasos de la sección C de docs/respaldos.md, por su número."""
+    guia = (RAIZ / "docs" / "respaldos.md").read_text(encoding="utf-8")
+    seccion = guia.partition("\n## C. ")[2].partition("\n### ")[0]
+    trozos = re.split(r"^(\d+)\. ", seccion, flags=re.M)
+    return dict(zip(map(int, trozos[1::2]), trozos[2::2], strict=True))
+
+
+def test_el_recordatorio_lleva_al_paso_de_la_guia_que_va_justo_antes_de_reanudar():
+    guion = (RAIZ / GUION).read_text(encoding="utf-8")
+    [paso] = re.findall(r"docs/respaldos\.md, C\.(\d+)\): las bajas", guion)
+    pasos = _pasos_de_restaurar()
+
+    assert pasos[int(paso)].startswith("**Rehaz lo que se le quitó a alguien")
+    assert pasos[int(paso) + 1].startswith("**Reanuda.**")
+
+
+@pytest.mark.django_db
+def test_el_sql_de_ese_paso_cierra_las_cuentas_que_nombra_y_el_token():
+    """El de la guía, en la base de pruebas, con dos usuarios de los tres y el token del script."""
+    from django.db import connection
+
+    from compras import token_del_script
+    from obras.tests.utiles import crear_administrador, crear_usuario
+
+    admin = crear_administrador()
+    for nombre in ("ana", "beto", "caro"):
+        crear_usuario(nombre)
+    token = token_del_script.generar(admin)
+    assert token_del_script.autenticar(token)  # control: antes sirve
+
+    ordenes = re.findall(r'psql -c "([^"]+)"', _pasos_de_restaurar()[5])
+    with connection.cursor() as cursor:
+        for orden in ordenes:
+            cursor.execute(orden.replace("USUARIO1", "ana").replace("USUARIO2", "beto"))
+
+    activos = set(type(admin).objects.filter(is_active=True).values_list("username", flat=True))
+    assert activos == {admin.username, "caro"}
+    assert token_del_script.autenticar(token) is None

@@ -11,6 +11,7 @@ from django.views.decorators.http import require_POST
 from cuentas import enlaces
 from cuentas import usuarios as cambios_de_usuarios
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import exigir, filtrar, puede
 from obras import avisos, indirectos, parametros
 from obras.asignaciones import asignar_rol, por_obra, quitar_rol
@@ -31,7 +32,13 @@ def lista(request):
     if not administra:
         obras = filtrar(request.user, Accion.VER_OBRA, obras, campo="pk")
     renglones = [(obra, puede(request.user, Accion.VER_OBRA, obra)) for obra in obras]
-    return render(request, "obras/lista.html", {"renglones": renglones, "administra": administra})
+    contexto = {
+        "renglones": renglones,
+        "administra": administra,
+        # Quien publica lo hace en cualquier obra: también en la que no ve, que no tiene menú.
+        "publica": puede(request.user, Accion.PUBLICAR_PRESUPUESTOS),
+    }
+    return render(request, "obras/lista.html", contexto)
 
 
 def obra(request, pk):
@@ -70,7 +77,10 @@ def nueva(request):
     form = FormularioDeObra(request.POST or None)
     if request.method == "POST" and form.is_valid():
         creada = form.save()
-        messages.success(request, f"Obra {creada} dada de alta.")
+        messages.success(
+            request,
+            f"Obra {creada} dada de alta. Sigue: publicar su presupuesto y dar los roles.",
+        )
         return redirect("obras:lista")
     return render(request, "obras/editar.html", {"form": form, "obra": None})
 
@@ -81,9 +91,13 @@ def editar(request, pk):
     form = FormularioDeObra(request.POST or None, instance=elegida)
     if request.method == "POST" and form.is_valid():
         try:
-            parametros.cambiar(request.user, elegida, **form.cleaned_data)
+            parametros.cambiar(
+                request.user, elegida, mostrado=form.lo_mostrado(), **form.cleaned_data
+            )
         except ValidationError as error:  # la obra empezó a usar su fecha de corte mientras tanto
             form.add_error(None, error)
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         else:
             messages.success(request, f"Obra {elegida} guardada.")
             return redirect("obras:lista")
@@ -130,7 +144,10 @@ def roles_de_usuario(request, pk):
         return _no_se_le_cambian_los_roles(request, usuario)
     form = FormularioDeAsignacion(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        asignar_rol(request.user, usuario, form.cleaned_data["rol"], form.cleaned_data["obra"])
+        rol, obra = form.cleaned_data["rol"], form.cleaned_data["obra"]
+        asignar_rol(request.user, usuario, rol, obra)
+        donde = obra.nombre if obra else "todas las obras, también las futuras"
+        messages.success(request, f"{usuario.username} ya es {rol} en {donde}.")
         return redirect("obras:roles_de_usuario", pk=usuario.pk)
     asignaciones = por_obra(usuario.asignaciones.select_related("rol", "obra"))
     contexto = {"usuario": usuario, "asignaciones": asignaciones, "form": form, "cambia": cambia}

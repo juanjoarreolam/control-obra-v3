@@ -8,6 +8,7 @@ pasar del máx.
 Dos insumos en el paso 4 (Muros del edificio 1): el cemento MAT-CEM (4 bulto por requisitar, con
 su unidad «kilo» de 0.02 bulto) y la arena MAT-ARE (0.8 m3)."""
 
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -19,6 +20,8 @@ from compras import requisiciones
 from compras.tests.utiles import arboleda
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
+
+_EL_ALTA = re.compile(r"/unidades/alta/$")  # la petición con que la ventana da de alta
 
 
 @pytest.fixture
@@ -104,7 +107,8 @@ def test_dar_de_alta_pza_desde_la_ventana_convierte_lo_escrito_y_deja_lo_demas(
         "74.4048 PZA de 119.0476 de la explosión"
     )
     expect(_aviso(de_la_arena)).to_have_text(
-        "Rebasa lo por requisitar: 74.4047 PZA = 0.5 m3 de Opus."
+        "Te pasas por 148.8096 PZA: pides 223.2143 y quedan 74.4047 PZA = 0.5 m3 de Opus. "
+        "Escribe el motivo."
     )
     expect(de_la_arena.locator("textarea")).to_be_visible()
     expect(de_la_arena.locator("textarea")).to_have_value("Firme del patio")
@@ -150,7 +154,8 @@ def test_el_max_de_la_recien_dada_de_alta_en_dos_lotes_no_pide_un_motivo_de_mas(
     # Control: 99.22 sí lo pide.
     campo.fill("99.22")
     expect(_aviso(bloque)).to_have_text(
-        "Rebasa lo por requisitar: 99.2112 PZA = 0.6667 m3 de Opus."
+        "Te pasas por 0.0088 PZA: pides 99.22 y quedan 99.2112 PZA = 0.6667 m3 de Opus. "
+        "Escribe el motivo."
     )
     expect(bloque.locator("[data-motivo]")).to_be_visible()
 
@@ -280,3 +285,105 @@ def test_cancelar_la_ventana_no_cambia_nada(paso_4, cemento, arena, kilo):
     ventana.locator("[data-ventana-agregar]").click()
     expect(ventana).to_be_hidden()
     expect(del_cemento.locator("option")).to_have_count(3)
+
+
+def _agregar_y_cancelar(pagina, bloque, nombre: str, factor: str):
+    """Da de alta la unidad desde el `bloque` y cancela la ventana con el alta en camino. Devuelve
+    cómo hacerla llegar, o fallar con `falla`: espera a que la página reciba la respuesta."""
+    detenidas = []
+    pagina.route(_EL_ALTA, lambda ruta: detenidas.append(ruta), times=1)
+    bloque.locator("[data-otra-unidad]").click()
+    ventana = _ventana(pagina)
+    ventana.locator("[data-ventana-nombre]").fill(nombre)
+    ventana.locator("[data-ventana-factor]").fill(factor)
+    with pagina.expect_request(_EL_ALTA):
+        ventana.locator("[data-ventana-agregar]").click()
+    ventana.locator("[data-ventana-cancelar]").click()
+    expect(ventana).to_be_hidden()
+
+    def llega(*, falla=False):
+        (detenida,) = detenidas
+        evento = "requestfailed" if falla else "requestfinished"
+        with pagina.expect_event(evento, lambda p: _EL_ALTA.search(p.url)):
+            detenida.abort() if falla else detenida.continue_()
+        pagina.wait_for_timeout(300)  # lo que la página haga con la respuesta
+
+    return llega
+
+
+def test_cancelar_con_el_alta_en_camino_no_cambia_la_unidad(paso_4, cemento):
+    del_cemento = _bloque(paso_4, cemento)
+    del_cemento.locator("input[name^=cantidad]").fill("3")
+
+    llega = _agregar_y_cancelar(paso_4, del_cemento, "saco", "0.5")
+    llega()
+
+    expect(del_cemento.locator("select")).to_have_value("")
+    expect(del_cemento.locator("input[name^=cantidad]")).to_have_value("3")
+    # Control: el alta sí se guardó, y desde la ventana se elige.
+    (saco,) = [u for u in unidades.de(cemento) if u.nombre == "saco"]
+    del_cemento.locator("[data-otra-unidad]").click()
+    ventana = _ventana(paso_4)
+    ventana.locator("[data-ventana-nombre]").fill("saco")
+    encontrado = ventana.locator("[data-ventana-catalogo] [data-nombre='saco']")
+    encontrado.get_by_role("button", name="Elegir").click()
+    expect(del_cemento.locator("select")).to_have_value(str(saco.pk))
+    expect(del_cemento.locator("input[name^=cantidad]")).to_have_value("6")
+
+
+def test_el_alta_que_se_cancelo_no_cae_en_la_ventana_de_otro_insumo(paso_4, cemento, arena):
+    del_cemento, de_la_arena = _bloque(paso_4, cemento), _bloque(paso_4, arena)
+    llega = _agregar_y_cancelar(paso_4, del_cemento, "saco", "0.5")
+    del_cemento.locator("[data-siguiente]").click()
+    de_la_arena.locator("[data-otra-unidad]").click()
+    ventana = _ventana(paso_4)
+    ventana.locator("[data-ventana-nombre]").fill("PZA")
+    # La que está en camino no detiene a esta.
+    expect(ventana.locator("[data-ventana-agregar]")).to_be_enabled()
+
+    llega()
+
+    expect(ventana).to_be_visible()
+    expect(ventana.locator("[data-ventana-nombre]")).to_have_value("PZA")
+    expect(de_la_arena.locator("select")).to_have_value("")
+    expect(del_cemento.locator("select")).to_have_value("")
+    # Control: la de la arena sí se da de alta y queda elegida en ella.
+    ventana.locator("[data-ventana-factor]").fill("0.00672")
+    ventana.locator("[data-ventana-agregar]").click()
+    expect(ventana).to_be_hidden()
+    expect(de_la_arena.locator("option:checked")).to_have_text("1 PZA = 0.00672 m3")
+    expect(del_cemento.locator("select")).to_have_value("")
+
+
+def test_el_alta_que_se_cancelo_y_falla_no_toca_la_ventana_de_otro_insumo(paso_4, cemento, arena):
+    """Falla con la de la arena también en camino: ni avisa en su ventana ni deja agregarla otra
+    vez."""
+    del_cemento, de_la_arena = _bloque(paso_4, cemento), _bloque(paso_4, arena)
+    llega = _agregar_y_cancelar(paso_4, del_cemento, "saco", "0.5")
+    del_cemento.locator("[data-siguiente]").click()
+    de_la_arena_en_camino = []
+    paso_4.route(_EL_ALTA, lambda ruta: de_la_arena_en_camino.append(ruta))
+    de_la_arena.locator("[data-otra-unidad]").click()
+    ventana = _ventana(paso_4)
+    ventana.locator("[data-ventana-nombre]").fill("PZA")
+    ventana.locator("[data-ventana-factor]").fill("0.00672")
+    agregar, aviso = (ventana.locator(f"[data-ventana-{cual}]") for cual in ("agregar", "aviso"))
+    with paso_4.expect_request(_EL_ALTA):
+        agregar.click()
+    expect(agregar).to_be_disabled()
+
+    llega(falla=True)
+
+    expect(aviso).to_be_hidden()
+    expect(agregar).to_be_disabled()
+    # Control: si falla la suya, sí avisa y deja intentar de nuevo.
+    (suya,) = de_la_arena_en_camino
+    suya.abort()
+    expect(aviso).to_have_text(
+        "No se pudo dar de alta la unidad. Revisa la conexión e intenta de nuevo."
+    )
+    expect(agregar).to_be_enabled()
+    paso_4.unroute(_EL_ALTA)
+    agregar.click()
+    expect(ventana).to_be_hidden()
+    expect(de_la_arena.locator("option:checked")).to_have_text("1 PZA = 0.00672 m3")

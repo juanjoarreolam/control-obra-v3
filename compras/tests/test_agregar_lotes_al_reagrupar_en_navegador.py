@@ -70,7 +70,11 @@ def test_reagrupar_conserva_los_lotes_marcados_y_siguiente_sigue_con_ellos(naveg
 
     # En el orden de la página: la Manzana 2 (el Edificio 3) antes que la 10 (el 2).
     consulta = parse_qs(urlsplit(pagina.url).query)
-    assert consulta == {"p": [str(g.muros(3).pk), str(g.muros(2).pk)]}
+    assert consulta == {
+        "de": [str(g.muros(1).pk)],
+        "agrupar": ["manzana"],
+        "p": [str(g.muros(3).pk), str(g.muros(2).pk)],
+    }
 
 
 POR_INSUMO = "form[data-lotes-por-insumo]"

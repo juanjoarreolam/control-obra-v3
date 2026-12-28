@@ -25,10 +25,13 @@ from avance import reglas, saldo_inicial
 from avance.acceso import SALDO_INICIAL
 from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha
+from cuentas.listas import en_lista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.agrupar import agrupar
 from presupuesto.models import Lote, Presupuesto
+
+LOTES_QUE_SE_NOMBRAN = 6  # con más, los primeros 5 y cuántos faltan
 
 
 def saldo(request, obra_pk):
@@ -44,6 +47,7 @@ def saldo(request, obra_pk):
     # qué impedir.
     no_dejan_cerrar = panorama.pendientes if abierto else []
     filtro = ficha_del_lote.FiltroDeLotes(obra, request.GET)
+    faltan = [u for u in ubicaciones if u.falta]
     contexto = {
         **filtro.contexto,
         "obra": obra,
@@ -52,7 +56,10 @@ def saldo(request, obra_pk):
         "ubicaciones": ubicaciones,
         "secciones": _secciones(ubicaciones, filtro),
         "agrupar": filtro.agrupar if any(u.lote for u in ubicaciones) else "",
-        "faltan": sum(u.falta for u in con_partidas),
+        "faltan": len(faltan),
+        # Lo que queda en 0 al cerrar, por nombre, para confirmarlo; y si de alguno, solo una parte.
+        "lo_que_queda_en_0": lo_que_queda_en_0(faltan),
+        "en_parte": any(u.en_parte for u in faltan),
         "con_partidas": len(con_partidas),
         "de_lotes": all(u.lote for u in ubicaciones),
         "no_dejan_cerrar": no_dejan_cerrar,
@@ -62,6 +69,21 @@ def saldo(request, obra_pk):
         else None,
     }
     return render(request, "avance/saldo.html", contexto)
+
+
+def lo_que_queda_en_0(faltan: list[saldo_inicial.Ubicacion]) -> str:
+    """Los lotes (o los presupuestos sin lotes) por guardar, por nombre: «Lote 04, Lote 05 y Lote
+    06»; con más de `LOTES_QUE_SE_NOMBRAN`, los primeros y cuántos más. Del que se guardó en parte,
+    «lo que falta de Lote 04»."""
+    nombres = [u.lote.nombre if u.lote else u.presupuesto.nombre for u in faltan]
+    nombres = [
+        f"lo que falta de {nombre}" if u.en_parte else nombre
+        for u, nombre in zip(faltan, nombres, strict=True)
+    ]
+    if len(nombres) > LOTES_QUE_SE_NOMBRAN:
+        primeros = nombres[: LOTES_QUE_SE_NOMBRAN - 1]
+        nombres = [*primeros, f"{len(nombres) - len(primeros)} más"]
+    return en_lista(nombres)
 
 
 def _secciones(ubicaciones, filtro: ficha_del_lote.FiltroDeLotes) -> list[tuple]:

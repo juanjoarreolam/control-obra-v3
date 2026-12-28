@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import QuerySet, Sum
+from django.utils.formats import date_format
 
 from compras import pagos as de_compras
 from compras.models import Empresa
@@ -111,6 +112,12 @@ class Reporte:
     @property
     def cierre(self) -> datetime.date:
         return self.periodo.fin
+
+    @property
+    def al_cierre(self) -> str:
+        """«al 8 Nov»: contra qué día se dividió el pasivo en vencido y por vencer, para sus
+        encabezados."""
+        return f"al {date_format(self.cierre, 'j M')}"
 
     @property
     def titulo(self) -> str:

@@ -94,6 +94,9 @@ from presupuesto.models import Insumo, PartidaDeControl
 DECIMALES_DE_LA_CANTIDAD = CompraPrevia._meta.get_field("cantidad").decimal_places
 DECIMALES_DEL_PRECIO = CompraPrevia._meta.get_field("precio").decimal_places
 MINIMO = Decimal("0.0001")
+# Lo menos que vale el factor de una unidad (`almacen.models.UnidadDeCompra`): un residuo menor se
+# guardaría en cero.
+MINIMO_DEL_FACTOR = Decimal("0.0000000001")
 # Las letras que caben en la columna de la unidad, que son las del nombre en el catálogo de
 # unidades. Comparado como en el catálogo (sin espacios ni puntos), uno más largo no es ninguno
 # de los que hay; y uno nuevo entra al catálogo como se escribió, así que escrito tampoco pasa.
@@ -789,7 +792,9 @@ def _unidad(catalogo: Catalogo, insumo, fila: dict, nuevas: _Nuevas, numero, err
     nombre = _texto(fila.get("unidad"))
     factor = None
     if _tiene_algo(fila.get("factor")):
-        factor = _numero(fila.get("factor"), "el factor", errores, decimales=10)
+        factor = _numero(
+            fila.get("factor"), "el factor", errores, decimales=10, minimo=MINIMO_DEL_FACTOR
+        )
         if factor is None:
             return nombre, None, None
     if not nombre:

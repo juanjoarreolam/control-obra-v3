@@ -6,13 +6,17 @@ from django import template
 from django.utils import timezone
 
 from cuentas.enviados import PRIMER_DIA, ULTIMO_DIA
-from cuentas.pesos import pesos
+from cuentas.pesos import pesos, precio
 
 register = template.Library()
 
 # `{{ x|pesos }}`: un monto a centavos, con el signo menos antes del peso; sin monto, vacío o la
 # raya que se pida (`{{ x|pesos:"—" }}`).
 register.filter("pesos", pesos)
+
+# `{{ x|precio }}`: un precio unitario, con dos decimales o hasta cuatro si los tiene, como en el
+# PDF del pedido.
+register.filter("precio", precio)
 
 
 # `min="{% primer_dia %}" max="{% ultimo_dia %}"`: el rango de toda fecha (`cuentas.enviados`) en la

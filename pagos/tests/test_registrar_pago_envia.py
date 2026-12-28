@@ -345,6 +345,31 @@ def test_a_lupe_el_rechazo_de_f201_no_le_nombra_su_obra_que_no_ve(client, c):
     assert not Transferencia.objects.exists()
 
 
+def test_a_lupe_el_rechazo_de_una_por_ligar_de_otros_no_le_dice_nada_de_ella(client, c):
+    """F-401 (de Aceros del Norte) y F-301 (a Inmobiliaria Roble) por ligar: ninguna es de Encinal a
+    Materiales del Bajío, y a Lupe, que no liga facturas, no le toca verlas."""
+    facturas.desligar(c.tomas, c["F-401"], c["PE-13"])
+    facturas.desligar(c.tomas, c["F-301"], c["IR-5"])
+    envio = _abierto(client, c.lupe, c, "F-101", monto="6000.00")
+
+    for folio, monto in (("F-401", "700.00"), ("F-401", ""), ("F-301", "1000.00"), ("F-301", "")):
+        clave = registrar_pago.clave(c[folio])
+        pagina = _enviado(client, c, envio | {"documento": [clave], f"monto-{clave}": [monto]})
+
+        assert _errores_generales(pagina) == [
+            "Un documento que marcaste no se paga aquí: vuelve a abrir la pantalla."
+        ]
+        html = pagina.content.decode()
+        for suyo in (folio, c.aceros.rfc, "Aceros del Norte", "Inmobiliaria Roble"):
+            assert suyo not in html
+    # Control: la suya que Tomás desligó mientras tanto sí se la nombra.
+    facturas.desligar(c.tomas, c["F-101"], c["PE-10"])
+    assert _errores_generales(_enviado(client, c, envio)) == [
+        "La factura F-101 no está ligada a un pedido: solo se pagan las ligadas."
+    ]
+    assert not Transferencia.objects.exists()
+
+
 # La fecha va de 2000 a 2100, como la de todo formulario (`cuentas.campos.CampoDeFecha`).
 
 

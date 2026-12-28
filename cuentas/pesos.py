@@ -1,10 +1,12 @@
 """Cómo se escribe un monto en pesos en todas las apps: en los mensajes, las notas, los PDF y, con
-el filtro `pesos` (`{% load de_la_pantalla %}{{ x|pesos }}`), en las pantallas. Vive en
+los filtros `pesos` y `precio` (`{% load de_la_pantalla %}{{ x|pesos }}`), en las pantallas. Vive en
 `cuentas` (la capa de abajo) para que lo usen todas las apps.
 
     pesos(monto, sin_monto="") -> str  # 1234.567 → «$1,234.57»; -250, con el menos antes del «$»
     pesos_con_sus_decimales(monto, sin_monto="") -> str  # 195.1234 → «$195.1234»; 210.5 →
                                        # «$210.50»: al menos dos decimales y todos los que tenga
+    precio(monto, sin_monto="") -> str # 0.1249 → «$0.1249»; 195 → «$195.00»: un precio
+                                       # unitario, con dos decimales o hasta cuatro si los tiene
     CENTAVO                            # Decimal("0.01"): para redondear o exigir un monto a
                                        # centavos
 
@@ -17,11 +19,16 @@ pida quien lo llama. Presupuesto escribe aparte los decimales de Opus (`presupue
 `pesos_con_sus_decimales` no redondea: es para las cifras de un cambio en el historial, donde un
 precio guarda cuatro decimales y a centavos un cambio de 195.1234 a 195.1249 se leería «$195.12 →
 $195.12». Lleva la misma coma de miles y el mismo signo menos.
+
+`precio` es para un precio unitario en una pantalla o un PDF: se guarda a cuatro decimales, y a
+centavos dos ofertas de 0.1210 y 0.1249 se leerían iguales y el precio por la cantidad no daría el
+importe de al lado. Lo que trae más de cuatro (el precio llevado a otra unidad) se redondea ahí.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
 
 CENTAVO = Decimal("0.01")
+_DECIMALES_DE_UN_PRECIO = Decimal("0.0001")
 _MENOS = "\N{MINUS SIGN}"
 
 
@@ -43,3 +50,11 @@ def pesos_con_sus_decimales(monto, sin_monto: str = "") -> str:
     decimales = max(2, -cifra.normalize().as_tuple().exponent)
     signo = _MENOS if cifra < 0 else ""
     return f"{signo}${abs(cifra):,.{decimales}f}"
+
+
+def precio(monto, sin_monto: str = "") -> str:
+    if monto is None or monto == "":
+        return sin_monto
+    return pesos_con_sus_decimales(
+        Decimal(monto).quantize(_DECIMALES_DE_UN_PRECIO, rounding=ROUND_HALF_UP)
+    )

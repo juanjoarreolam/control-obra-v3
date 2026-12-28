@@ -370,6 +370,55 @@ def test_las_condiciones_que_no_cuadran_no_se_capturan(g, cemento):
     assert not cemex.cotizaciones.exists()
 
 
+@pytest.fixture
+def el_23_de_noche(time_machine) -> datetime.date:
+    """Las 23:30 del 23 de diciembre de 2026 en la obra: en UTC ya es el 24."""
+    time_machine.move_to(datetime.datetime(2026, 12, 24, 5, 30, tzinfo=datetime.UTC), tick=False)
+    return datetime.date(2026, 12, 23)
+
+
+@pytest.mark.parametrize("fecha", [datetime.date(2026, 12, 24), datetime.date(2027, 12, 23)])
+def test_una_cotizacion_con_fecha_futura_no_se_captura(g, cemento, el_23_de_noche, fecha):
+    cemex = _proveedor(g, "Cemex")
+
+    with pytest.raises(
+        cotizaciones.CotizacionRechazada,
+        match="La fecha de la cotización no puede ser futura",
+    ):
+        cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(cemento, D("100"))], fecha=fecha)
+
+    assert not cemex.cotizaciones.exists()
+    # Control: la de hoy sí.
+    cotizaciones.capturar(
+        g.compras, g.obra, cemex, [Precio(cemento, D("100"))], fecha=el_23_de_noche
+    )
+    assert cemex.cotizaciones.get().fecha == el_23_de_noche
+
+
+def test_una_cotizacion_no_se_corrige_a_una_fecha_futura(g, cemento, el_23_de_noche):
+    cotizacion = cotizaciones.capturar(
+        g.compras,
+        g.obra,
+        _proveedor(g, "Cemex"),
+        [Precio(cemento, D("100"))],
+        fecha=datetime.date(2026, 12, 20),
+    )
+    precios = [Precio(cemento, D("120"))]
+
+    with pytest.raises(cotizaciones.CotizacionRechazada, match="no puede ser futura"):
+        cotizaciones.corregir(
+            g.compras, cotizacion, precios, fecha=el_23_de_noche + datetime.timedelta(days=1)
+        )
+
+    cotizacion.refresh_from_db()
+    assert cotizacion.fecha == datetime.date(2026, 12, 20)
+    assert cotizacion.renglones.get().precio == D("100")
+    # Control: a la de hoy sí se corrige.
+    cotizaciones.corregir(g.compras, cotizacion, precios, fecha=el_23_de_noche)
+    cotizacion.refresh_from_db()
+    assert (cotizacion.fecha, cotizacion.renglones.get().precio) == (el_23_de_noche, D("120"))
+
+
 def test_una_cotizacion_lleva_hasta_999_dias_de_credito(g, cemento):
     cotizacion = cotizaciones.capturar(
         g.compras,

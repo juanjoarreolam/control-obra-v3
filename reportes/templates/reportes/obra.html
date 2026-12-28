@@ -6,7 +6,7 @@
 {% block contenido %}
   {% include "reportes/_encabezado.html" with que="costo real contra presupuesto ganado" %}
 
-  <div class="hoja hoja--suelta">
+  <div class="hoja hoja--suelta hoja--lado-abajo">
     <div class="hoja__principal">
       {% with total=reporte.total %}
         <section class="seccion" aria-labelledby="por-tipo">
@@ -14,7 +14,7 @@
           <div class="tabla tabla--costo" data-por-tipo>
             <table>
               <thead>
-                <tr><th scope="col">Tipo de insumo</th><th scope="col" class="numero">Presupuesto</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Diferencia</th><th scope="col" class="numero">Desviación</th></tr>
+                <tr><th scope="col">Tipo de insumo</th><th scope="col" class="numero">Presupuesto</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Real menos ganado</th><th scope="col" class="numero">Desviación</th></tr>
               </thead>
               <tbody>
                 {% for renglon in reporte.por_tipo %}

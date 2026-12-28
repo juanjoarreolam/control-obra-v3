@@ -3,12 +3,18 @@
 {% block titulo %}Entrar · Control de Obra{% endblock %}
 
 {% block contenido %}
+  {# A quien abre la app por su dirección (`next` es el inicio) no se le terminó nada. #}
+  {% url 'inicio' as inicio %}
   <section class="entrada" aria-labelledby="entrar">
     <div class="entrada__marca">
       <span class="marca__sello" aria-hidden="true">CO</span>
       <div>
         <h1 id="entrar">Control de Obra</h1>
-        <p class="tenue">Entra con tu usuario y tu contraseña.</p>
+        {% if next and next != inicio %}
+          <p data-como-entrar>Tu sesión terminó. Entra otra vez; si estabas enviando algo, no se guardó.</p>
+        {% else %}
+          <p class="tenue" data-como-entrar>Entra con tu usuario y tu contraseña.</p>
+        {% endif %}
       </div>
     </div>
     <form method="post" class="formulario entrada__hoja">

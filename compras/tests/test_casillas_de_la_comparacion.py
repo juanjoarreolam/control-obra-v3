@@ -447,8 +447,12 @@ def test_abr_4_en_la_linea_del_empate_de_bv1991_no_sabe_cuanto_queda(e, pe412, t
 @pytest.mark.parametrize(
     ("precio", "importe", "casilla"),
     [
-        ("18.925", D("757.00"), Casilla(COINCIDE, "$18.93", "$18.90", "el mismo ($18.90)")),
-        ("18.92525", D("757.01"), Casilla(DISTINTO, "$18.93", "$18.90", "$18.93 contra $18.90")),
+        ("18.925", D("757.00"), Casilla(COINCIDE, "$18.925", "$18.90", "el mismo ($18.90)")),
+        (
+            "18.92525",
+            D("757.01"),
+            Casilla(DISTINTO, "$18.9253", "$18.90", "$18.9253 contra $18.90"),
+        ),
     ],
 )
 def test_los_bordes_del_precio_de_un_codo_en_la_linea_3(e, pe412, tomas, precio, importe, casilla):
@@ -466,6 +470,25 @@ def test_el_codo_de_bv2002_tiene_otro_precio(e, pe412, tomas):
     assert codo.casillas.precio == Casilla(DISTINTO, "$19.40", "$18.90", "$19.40 contra $18.90")
     # Control: la cantidad coincide.
     assert _cantidad(codo) == (COINCIDE, "lo que queda (40 pza)")
+
+
+def test_dos_precios_iguales_a_centavos_se_leen_distintos_con_sus_decimales(e, tomas):
+    pedido = e.pedido(
+        Linea("Taquete de plástico", "1000", "pza", "0.121", sku="TAQ-1"),
+        Linea("Malla sombra", "3", "rollo", "3.7625", sku="MALLA-S"),
+    )
+    factura = e.factura(
+        "BV-2025",
+        pz("TAQUETE", "1000", "0.1249", "TAQ-1"),
+        m2("MALLA SOMBRA", "90", "0.1254", "MALLA-S"),
+    )
+
+    taquete, malla = _conceptos(_de(pedido, [factura], tomas), factura)
+
+    assert taquete.casillas.precio == Casilla(
+        DISTINTO, "$0.1249", "$0.121", "$0.1249 contra $0.121"
+    )
+    assert _precio(malla) == (PARCIAL, "en otra unidad ($0.1254 el m2 contra $3.7625 el rollo)")
 
 
 def test_bv2003_con_bv2001_rebasa_y_tiene_otro_precio(e, pe412, tomas):

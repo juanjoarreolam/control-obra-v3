@@ -5,7 +5,6 @@ En el sintético el cemento gris (MAT-CEM) va en bulto; con «1 kilo = 0.02 bult
 10 bultos. La foto se sube al doble del bucket (`archivos_en_memoria`).
 """
 
-import re
 from decimal import Decimal as D
 
 import pytest
@@ -26,7 +25,7 @@ from compras import (
 )
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, EstadoDeRequisicion
-from compras.tests.utiles import arboleda, pedido_de_cemento_en_kilos
+from compras.tests.utiles import arboleda, pedido_de_cemento_en_kilos, requisitar
 from cuentas.acciones import Accion
 from obras import avisos
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
@@ -222,7 +221,7 @@ def test_el_aviso_de_lo_que_llego_de_mas_y_distinto_termina_con_la_nota(
 
     (aviso,) = _avisos_de_recepcion(g.compras)
     assert "más de lo pedido de «" in aviso
-    assert aviso.endswith("»; llegó distinto: Sobraron 20 kilos, se quedan.")
+    assert aviso.endswith("van 520); llegó distinto: Sobraron 20 kilos, se quedan.")
 
 
 def test_el_aviso_de_lo_que_solo_llego_de_mas_termina_en_punto(
@@ -234,7 +233,9 @@ def test_el_aviso_de_lo_que_solo_llego_de_mas_termina_en_punto(
     recepciones.recibir(almacenista, pedido, {kilos: D("520")}, ficha_de_la_foto=foto(pedido))
 
     (aviso,) = _avisos_de_recepcion(g.compras)
-    assert re.search(r"llegó más de lo pedido de «[^«»]+»\.$", aviso), aviso
+    assert aviso.endswith(
+        "llegó más de lo pedido de «Cemento gris» (se pidieron 500 kilo, van 520)."
+    )
 
 
 def test_cuando_llega_todo_el_pedido_queda_cerrado(g, almacenista, cemex, robledo, foto):
@@ -384,6 +385,28 @@ def test_lo_pedido_sin_recibir_es_lo_comprometido_que_no_ha_llegado_en_unidad_de
     # De los 400 kilos que siguen comprometidos llegaron 200: faltan 200, 4 bultos, y no los 6 de
     # lo pedido. Lo de la bolsa no es de ningún insumo.
     assert recepciones.sin_recibir(g.obra) == {g.insumo("MAT-CEM").pk: D("4")}
+
+
+def test_lo_que_llego_de_mas_en_un_pedido_no_cubre_lo_que_falta_en_otro_del_mismo_insumo(
+    g, almacenista, cemex, robledo, foto
+):
+    # 500 kilos (10 bultos) y 0.6 m3 de arena, que no llega: el pedido sigue abierto.
+    primero = pedido_de_cemento_en_kilos(g, cemex, robledo, m3_de_arena="0.6")
+    requisitar(g, (g.muros(1), "MAT-CEM", "4"))  # 200 kilos, con la misma cotización
+    segundo = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
+    kilos = primero.renglones.get(renglon_de_requisicion__insumo__clave="MAT-CEM")
+    otros_kilos = segundo.renglones.get()
+    cemento, arena = g.insumo("MAT-CEM").pk, g.insumo("MAT-ARE").pk
+
+    recepciones.recibir(
+        almacenista, segundo, {otros_kilos: D("50")}, ficha_de_la_foto=foto(segundo)
+    )
+    # Control: antes de que llegue el del primero, faltan los de los dos, 500 y 150 kilos.
+    assert recepciones.sin_recibir(g.obra) == {cemento: D("13"), arena: D("0.6")}
+    recepciones.recibir(almacenista, primero, {kilos: D("520")}, ficha_de_la_foto=foto(primero))
+
+    # Los 20 kilos de más del primero no son del segundo: le siguen faltando 150, 3 bultos.
+    assert recepciones.sin_recibir(g.obra) == {cemento: D("3"), arena: D("0.6")}
 
 
 def test_lo_pedido_sin_recibir_se_lee_en_tres_consultas_con_cualquier_numero_de_renglones(

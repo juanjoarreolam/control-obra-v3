@@ -66,6 +66,15 @@ pytestmark = pytest.mark.django_db
 _NIVELES = "Todo el edificio PB N1 N2 N3 N4 N5 N6 N7 N8 N9"
 
 
+def _con_su_quitar(nombre: str, lotes: str) -> str:
+    """Los niveles que se pueden elegir y «Quitar», con lo que pregunta su ventana."""
+    return (
+        f"{_NIVELES} Quitar Quitar la partida de control Se quita «{nombre}» en {lotes}. Sus"
+        " insumos no se podrán requisitar hasta que elijas otra partida. Lo que escribiste en la"
+        " rama sin guardar se pierde. Quitar Volver"
+    )
+
+
 def _rama(html: str) -> list[str]:
     return [texto(fila) for fila in elementos(elemento(html, "[data-rama]"), "[data-opcion]")]
 
@@ -98,9 +107,15 @@ def test_abrir_arma_el_arbol_una_vez_y_dice_lo_mismo(client):
         " «Muro N1», «Muro N2» y «Muro N3»",
         *(
             linea
-            for nivel in ("PB", "N1", "N2", "N3")
+            # En uno de los cuatro lotes, el Edificio 2, no hay «Muro PB».
+            for nivel, lotes in (
+                ("PB", "3 lotes"),
+                ("N1", "los 4 lotes"),
+                ("N2", "los 4 lotes"),
+                ("N3", "los 4 lotes"),
+            )
             for linea in (
-                f"partida Muro {nivel} {_NIVELES} Quitar",
+                f"partida Muro {nivel} {_con_su_quitar(f'Muro {nivel}', lotes)}",
                 f"C-MURO Muro de block «Muro {nivel} › Muro de block» está dentro de la partida"
                 f" «Muro {nivel}»",
             )
@@ -276,10 +291,10 @@ def test_la_partida_dentro_de_otra_dice_lo_mismo(client):
     assert _rama(html) == [
         "Entrega de Edificio 1 «Entrega de Edificio 1» contiene las partidas «Cimentación» y"
         " «Muros»",
-        f"partida Cimentación {_NIVELES} Quitar",
+        f"partida Cimentación {_con_su_quitar('Cimentación', 'los 3 lotes')}",
         "C-FIRME Firme de concreto «Cimentación › Firme de concreto» está dentro de la partida"
         " «Cimentación»",
-        f"partida Muros {_NIVELES} Quitar",
+        f"partida Muros {_con_su_quitar('Muros', 'los 3 lotes')}",
         "C-MURO Muro de block «Muros › Muro de block» está dentro de la partida «Muros»",
     ]
     assert texto(elemento(html, "[data-pendientes]")) == (
@@ -353,7 +368,8 @@ def test_la_partida_de_varios_conceptos_y_su_replica_dicen_lo_mismo(client):
     assert texto(elemento(elemento(html, "[data-rama]"), de_la_partida.format(modelo.pk))) == (
         f"partida {contraligas} Agregarle otros conceptos de «CIMENTACION EDIFICIO»"
         " C-EXCAVACION Excavación de cimentación C-LOSA-PLANA Losa plana de cimentación"
-        f" Guardar sus conceptos {_NIVELES} Quitar"
+        " Guardar sus conceptos"
+        f" {_con_su_quitar('CIMENTACION EDIFICIO › Contraligas', 'los 2 lotes')}"
     )
     assert texto(elemento(elemento(otra, "[data-rama]"), de_la_partida.format(replica.pk))) == (
         f"partida Contraligas {contraligas} Todo el edificio · se cambia en la rama modelo"

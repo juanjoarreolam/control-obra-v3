@@ -18,6 +18,7 @@ solo se muestra al lado. Se calcula al consultar; nada se guarda.
     reporte.devengados -> [DevengadoDeContratista]   # uno por contrato autorizado
     reporte.nomina -> Nomina            # .previa, .semanales (hasta_la_semana), .cuotas, .total
     renglon.presupuesto / .ganado / .real / .diferencia / .desviacion / .nota
+    reporte.total / .fisico             # en las tres vistas: el renglón bajo su título
 
     por_partida.partidas -> [DeLaPartida]   # un renglón con partida, lote, paso, mano_de_obra
                                             # (memo), retirada y lote_anterior
@@ -81,8 +82,9 @@ se descuenta de ellas, como el libro ya deja fuera el faltante. Lo consumido es 
 del libro con las compras previas descontadas, calculado aparte: que cierre es una prueba, no una
 resta.
 
-**Diferencia** = real - ganado (positiva: sobrecosto), y la **desviación** es su porcentaje sobre
-el ganado (None sin ganado). Quién ve el reporte lo decide la pantalla.
+**Diferencia** = real - ganado (positiva: sobrecosto; su columna dice «Real menos ganado»), y la
+**desviación** es su porcentaje sobre el ganado (None sin ganado). Quién ve el reporte lo decide la
+pantalla.
 
 **Por partida de control**: el real atribuible a una partida en su lote es su consumo y sus
 compras previas más lo devengado en ella; la nómina, las cuotas, lo sin partida, la bolsa, los
@@ -261,6 +263,7 @@ class DeLaObra:
     # None si el % de indirectos es cero y no hay nada cargado a su bolsa.
     indirectos: RenglonDelCosto | None
     sin_partida: RenglonDelCosto
+    importe_de_las_partidas: Decimal  # la base del % físico, como en `PorSemana`
     # El presupuesto de `sin_partida`, por presupuesto, lote y agrupador, con sus conceptos.
     sin_partida_desglosada: list[SinPartidaDelPresupuesto]
     # El total de sus conceptos, con el redondeo de Opus; trae la bolsa: None a quien no la ve.
@@ -294,11 +297,15 @@ class DeLaObra:
             sum((r.real for r in renglones), CERO),
         )
 
+    @property
+    def fisico(self) -> Decimal | None:
+        return _fisico(self.total.ganado, self.importe_de_las_partidas)
+
 
 def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
     """`con_bolsa=False`, a quien no la ve: sin su renglón, así que el total va sin ella, y sin el
     total de Opus, que la trae."""
-    presupuesto, ganado = _presupuesto_y_ganado(obra, al)
+    presupuesto, ganado, del_fisico = _presupuesto_y_ganado(obra, al)
     explotado, _ = _explosion(obra)
 
     consumo, faltante_inicial = _consumo(obra, al=al)
@@ -353,6 +360,7 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
             faltante_inicial + previas_sin_partida,
             notas.SIN_PARTIDA,
         ),
+        importe_de_las_partidas=del_fisico,
         sin_partida_desglosada=_sin_partida(
             vigente.lista_de_presupuestos(obra).en_orden, con_importe=True
         ),
@@ -465,6 +473,12 @@ class PorPartida:
     @property
     def total(self) -> SumaDePartidas:
         return _suma(notas.TOTAL, self.partidas)
+
+    @property
+    def fisico(self) -> Decimal | None:
+        """El de las partidas que se ven: las del filtro."""
+        entran = (f.presupuesto for f in self.partidas if not f.partida.fuera_de_los_lotes)
+        return _fisico(self.total.ganado, sum(entran, CERO))
 
     @property
     def mano_de_obra(self) -> Decimal:
@@ -673,6 +687,18 @@ class PorSemana:
     filas: list[DeLaSemana]  # la de antes de la app primero; luego cada semana, en orden
     con_bolsa: bool  # False: quien pregunta no la ve, y `notas.por_semana` no la nombra
 
+    @property
+    def total(self) -> RenglonDelCosto:
+        """El de la vista de la obra: lo que acumula la última fila."""
+        ultima = self.filas[-1]
+        return RenglonDelCosto(
+            notas.TOTAL, self.presupuesto, ultima.ganado_acumulado, ultima.real_acumulado
+        )
+
+    @property
+    def fisico(self) -> Decimal | None:
+        return self.filas[-1].fisico
+
 
 def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
     """De la primera semana de la obra con dato (consumo, devengado, nómina, cuotas, bolsa recibida,
@@ -754,7 +780,7 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
                 real=real_de_la_semana,
                 ganado_acumulado=ganado_acumulado,
                 real_acumulado=real_acumulado,
-                fisico=ganado_acumulado * 100 / de_las_partidas if de_las_partidas else None,
+                fisico=_fisico(ganado_acumulado, de_las_partidas),
                 de_costo=real_acumulado * 100 / total if total else CERO,
             )
         )
@@ -928,17 +954,27 @@ def _ganado(importe: Decimal, paso: int) -> Decimal:
     return importe * paso / 100
 
 
+def _fisico(ganado: Decimal, importe: Decimal) -> Decimal | None:
+    """El % físico (`CONTEXT.md`): lo ganado entre el importe de las partidas que cuentan en él, sin
+    las que quedaron fuera de los lotes (`vigente.importes_del_fisico`); None sin importe."""
+    return ganado * 100 / importe if importe else None
+
+
 def _presupuesto_y_ganado(
     obra, al
-) -> tuple[dict[TipoDeInsumo, Decimal], dict[TipoDeInsumo, Decimal]]:
-    """Por tipo de insumo, el presupuesto de las partidas vigentes y su ganado al día `al`."""
+) -> tuple[dict[TipoDeInsumo, Decimal], dict[TipoDeInsumo, Decimal], Decimal]:
+    """Por tipo de insumo, el presupuesto de las partidas vigentes y su ganado al día `al`; y
+    aparte, el importe de las que entran en el % físico (`_fisico`)."""
     presupuesto = dict.fromkeys(TipoDeInsumo, CERO)
     ganado = dict.fromkeys(TipoDeInsumo, CERO)
-    for _, por_tipo, paso in _con_paso(_partidas_de(obra), al):
+    del_fisico = CERO
+    for partida, por_tipo, paso in _con_paso(_partidas_de(obra), al):
         for tipo, importe in por_tipo.items():
             presupuesto[tipo] += importe
             ganado[tipo] += _ganado(importe, paso)
-    return presupuesto, ganado
+        if not partida.fuera_de_los_lotes:
+            del_fisico += sum(por_tipo.values(), CERO)
+    return presupuesto, ganado, del_fisico
 
 
 def _explosion(obra) -> tuple[Decimal, Decimal]:

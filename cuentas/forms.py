@@ -7,6 +7,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from cuentas import acceso
 from cuentas.acciones import agrupar_permisos, los_que_no_ofrece_el_editor, permisos_del_editor
+from cuentas.lo_mostrado import ConLoMostrado
 from cuentas.models import Contratista, Rol, Usuario
 
 
@@ -34,9 +35,22 @@ class FormularioDeCambioDeContrasena(PasswordChangeForm):
     error_messages = {
         **PasswordChangeForm.error_messages,
         "bloqueado": acceso.MENSAJE_DE_BLOQUEO,
+        "password_incorrect": "La contraseña actual no es esa. Escríbela otra vez.",
         "igual_a_la_temporal": "Elige una distinta de la temporal.",
         "igual_a_la_actual": "Elige una distinta de la actual.",
     }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        actual, nueva, otra_vez = (
+            self.fields[c] for c in ("old_password", "new_password1", "new_password2")
+        )
+        actual.label, nueva.label = "Contraseña actual", "Contraseña nueva"
+        otra_vez.label = "Escríbela otra vez"
+        # Django pone de ayuda los textos de error de sus validadores: «Su contraseña es muy corta»
+        # con el campo vacío.
+        nueva.help_text = "Al menos 8 caracteres, y que no sea una muy usada, como 12345678."
+        otra_vez.help_text = ""
 
     @sensitive_variables("actual")
     def clean_old_password(self):
@@ -48,6 +62,10 @@ class FormularioDeCambioDeContrasena(PasswordChangeForm):
             actual = super().clean_old_password()
         acceso.registrar_exito(usuario, acceso.CAMBIO)
         return actual
+
+    def validate_password_for_user(self, user, password_field_name="new_password1"):
+        """Lo que falla de la nueva sale bajo la nueva; Django lo pone bajo la repetida."""
+        super().validate_password_for_user(user, "new_password1")
 
     @sensitive_variables("actual", "datos")
     def clean(self):
@@ -92,11 +110,15 @@ class FormularioDeAlta(forms.ModelForm):
         return contrasena
 
 
-class FormularioDeUsuario(forms.ModelForm):
+class FormularioDeUsuario(ConLoMostrado, forms.ModelForm):
     class Meta:
         model = Usuario
         fields = ["first_name", "last_name", "email", "telefono", "is_active", "es_administrador"]
         labels = {"is_active": "Activo"}
+        help_texts = {
+            "is_active": "Desmárcalo para darlo de baja: ya no podrá entrar. Lo que capturó se "
+            "queda."
+        }
 
 
 class FormularioDeRestablecimiento(forms.Form):
@@ -113,7 +135,7 @@ class FormularioDeRestablecimiento(forms.Form):
         return contrasena
 
 
-class FormularioDeRol(forms.Form):
+class FormularioDeRol(ConLoMostrado, forms.Form):
     nombre = forms.CharField(max_length=80)
     permisos = forms.MultipleChoiceField(
         widget=forms.CheckboxSelectMultiple,
@@ -137,6 +159,11 @@ class FormularioDeRol(forms.Form):
         # escribir `.permisos` en una plantilla fuera de cuentas: `form.permisos` cuenta como
         # leer el rol.
         return self["permisos"]
+
+    @property
+    def lo_marcado_al_abrir(self):
+        """Las casillas se pintan una por una (`grupos`): lo que mostraban va aparte."""
+        return self.oculto("permisos")
 
     @property
     def grupos(self):

@@ -11,6 +11,11 @@
         <li><span aria-current="page">{{ elegido.username }}</span></li>
       </ol>
     </nav>
+    {% if sus_roles %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{{ sus_roles }}" data-sus-roles>Roles por obra</a>
+      </div>
+    {% endif %}
   </header>
 
   <div class="titulo">

@@ -451,6 +451,49 @@ def test_la_pantalla_de_revision_avisa_lo_que_sale_y_lo_que_queda_retirado(clien
     assert "Vigente" in elemento(del_1, "[data-retirada]")
     assert f"{CONTRALIGAS_DE} · {EDIFICIO[2]}" in del_2
     assert "Queda retirada" in elemento(del_2, "[data-retirada]")
+    # Dice cuáles perdió: los que el archivo ya no trae, en el orden de la vigente.
+    assert _texto(elemento(del_2, "[data-ya-no-trae]")) == (
+        "El archivo ya no trae: Contraliga perimetral CT-0, 25x40; Contraliga perimetral CT-0, "
+        "25x35; Contraliga perimetral CT-2, 25x35; Contraliga perimetral CT-3, 25x40"
+    )
+    # La que sigue vigente no los nombra.
+    assert elementos(del_1, "[data-ya-no-trae]") == []
+
+
+def test_los_que_pasan_a_otro_agrupador_no_se_dicen_entre_los_que_el_archivo_ya_no_trae(
+    client, control
+):
+    """Las dos partidas quedan retiradas: la del Edificio 1, porque sus cuatro pasan a su «LOSA
+    N1»; la del 2, porque dos pasan a la suya y las otras dos ya no vienen."""
+    obra = crear_obra()
+    presupuesto = prototipo_de_cimentacion_y_losas(obra)
+    _juntar_las_contraligas(control, presupuesto)
+    ct0_de_40, ct0_de_35, ct2, ct3 = _contraligas(2)
+    archivo = con_cimentacion_y_losas(
+        sin_conceptos=[ct0_de_35, ct3],
+        movidos={c: losa(1, 1) for c in _contraligas(1)}
+        | {c: losa(2, 1) for c in (ct0_de_40, ct2)},
+    )
+    administrador = crear_administrador()
+    subido = subir(administrador, obra, "contraligas.json.gz", archivo)
+    client.force_login(administrador)
+
+    pantalla = client.get(reverse("presupuesto:revisar", args=[subido.pk]))
+
+    aviso = elemento(pantalla.text, "[data-conceptos-que-salen]")
+    del_1, del_2 = elementos(aviso, "[data-partida]")
+    for renglon in (del_1, del_2):
+        assert _texto(elemento(renglon, "[data-retirada]")) == "Queda retirada"
+    assert _texto(elemento(del_1, "[data-salen]")) == (
+        "Contraliga perimetral CT-0, 25x40; Contraliga perimetral CT-0, 25x35; "
+        "Contraliga perimetral CT-2, 25x35; Contraliga perimetral CT-3, 25x40"
+    )
+    assert elementos(del_1, "[data-ya-no-trae]") == []
+    # Control: de la del Edificio 2, los dos que de verdad faltan en el archivo.
+    assert _texto(elemento(del_2, "[data-ya-no-trae]")) == (
+        "El archivo ya no trae: Contraliga perimetral CT-0, 25x35; Contraliga perimetral CT-3, "
+        "25x40"
+    )
 
 
 # La pantalla a la que llega quien publica: lo que la réplica en los lotes nuevos no pudo hacer,

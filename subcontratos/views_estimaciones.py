@@ -19,6 +19,7 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from avance.acceso import AVANCE
 from cuentas import enviados
 from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
@@ -311,9 +312,12 @@ def rechazar(request, pk):
 
 
 def _agrupada(request, contrato, contenido):
-    """Los renglones agrupados; los subtotales y el total, a quien ve costos."""
+    """Los renglones agrupados; los subtotales y el total, a quien ve costos, y la liga de cada
+    uno a su avance, a quien lo abre."""
     return vista_de_la_estimacion.agrupada(
-        contenido, con_montos=pantallas.ve_montos(request.user, contrato.obra)
+        contenido,
+        con_montos=pantallas.ve_montos(request.user, contrato.obra),
+        liga_al_avance=AVANCE.abre(request.user, contrato.obra),
     )
 
 

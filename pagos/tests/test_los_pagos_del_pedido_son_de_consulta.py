@@ -1,7 +1,7 @@
 """La página de pagos de un pedido queda de consulta (spec #172, ticket #178): lista lo pagado del
 pedido, sus pagos sin factura y los renglones que nombran a sus facturas, cada uno con su factura,
 su fecha, su referencia y su monto; de una transferencia de varios pedidos, solo lo suyo. Los
-pagos de antes salen sin factura, con el folio que se les capturó. Ya no registra: en lugar de su
+pagos de antes dicen el folio que se les escribió, sin ligar. Ya no registra: en lugar de su
 formulario, a quien registra pagos en su obra le da el enlace a «Registrar pago» de su empresa y
 su proveedor con los documentos del pedido que se pueden pagar ya marcados.
 
@@ -16,7 +16,7 @@ from html import unescape
 import pytest
 from django.urls import reverse
 
-from compras import pagos
+from compras import facturas, pagos
 from compras.models import RenglonDeTransferencia, Transferencia
 from cuentas.tests.montos import muestra_monto
 from pagos import registrar_pago
@@ -25,7 +25,7 @@ from tests.pagos_por_factura import DatosComunes, marcados_en_registrar_pago, tr
 
 pytestmark = pytest.mark.django_db
 
-DIC_6, DIC_10 = datetime.date(2026, 12, 6), datetime.date(2026, 12, 10)
+DIC_6, DIC_8, DIC_10 = (datetime.date(2026, 12, dia) for dia in (6, 8, 10))
 
 
 @pytest.fixture
@@ -80,6 +80,48 @@ def _enlace(html: str) -> str | None:
     return unescape(re.search(r'href="([^"]*)"', hallados[0])[1])
 
 
+def _avisados(html: str) -> list[str]:
+    """Los pagos del aviso de los que nombran una factura que se le desligó, como se leen."""
+    return [texto(li) for li in elementos(html, "[data-pago-sin-pedido]")]
+
+
+# ───── Avisa de lo pagado de una factura que se le desligó ─────
+
+
+def test_el_pago_de_la_factura_que_se_le_desligo_se_avisa_hasta_que_se_liga(client, con_spei_881):
+    c = con_spei_881
+    f101, pe10, pe11 = c["F-101"], c["PE-10"], c["PE-11"]
+    assert _avisados(_abrir(client, c.rosa, pe10)) == []
+
+    facturas.desligar(c.tomas, f101, pe10)
+
+    html = _abrir(client, c.rosa, pe10)
+    assert [p[2] for p in _pagos(html)] == ["F-102"]
+    assert "No cuentan en ninguna obra mientras su factura no esté ligada a un pedido" in texto(
+        elemento(html, "[data-pagos-sin-pedido]")
+    )
+    # De SPEI-881, solo lo de F-101; y la de otro pedido no lo dice.
+    assert _avisados(html) == ["SPEI-881 por $6,000.00 paga F-101, que está por ligar."]
+    assert _avisados(_abrir(client, c.rosa, pe11)) == []
+    # Ligada a otro pedido, cuenta ahí y ya no hay qué avisar.
+    f101.refresh_from_db()
+    facturas.ligar(c.tomas, f101, pe11)
+    assert _avisados(_abrir(client, c.rosa, pe10)) == []
+    assert "F-101" in [p[2] for p in _pagos(_abrir(client, c.rosa, pe11))]
+
+
+def test_a_beto_que_no_ve_costos_se_le_avisa_sin_el_monto(client, con_spei_881):
+    c = con_spei_881
+    facturas.desligar(c.tomas, c["F-101"], c["PE-10"])
+
+    de_beto = _abrir(client, c.beto, c["PE-10"])
+
+    assert _avisados(de_beto) == ["SPEI-881 paga F-101, que está por ligar."]
+    assert not muestra_monto(de_beto, "6000.00")
+    de_rosa = elemento(_abrir(client, c.rosa, c["PE-10"]), "[data-pagos-sin-pedido]")
+    assert muestra_monto(de_rosa, "6000.00")  # control
+
+
 # ───── Lista lo pagado del pedido, con la factura de cada pago ─────
 
 
@@ -104,22 +146,27 @@ def test_la_de_pe11_muestra_solo_f201_con_sus_3000(client, con_spei_881):
     assert not muestra_monto(elemento(html, "[data-pagos-registrados]"), "13000.00")
 
 
-def test_un_pago_de_antes_sale_sin_factura_con_el_folio_que_se_le_capturo(client, c):
+def test_un_pago_de_antes_dice_el_folio_que_se_le_escribio_y_que_no_esta_ligado(client, c):
     transferencia(
         c.rosa, (c["PE-10"], "5000.00"), fecha=DIC_6, referencia="TR-1", folio_de_factura="F-101"
     )
+    transferencia(c.rosa, (c["PE-10"], "700.00"), fecha=DIC_8, referencia="TR-2")
     transferencia(c.rosa, (c["F-102"], "1000.00"), fecha=DIC_10, referencia="SPEI-900")
 
     html = _abrir(client, c.rosa, c["PE-10"])
 
-    (de_antes, de_f102) = elementos(html, "[data-pago]")
-    assert texto(elemento(de_antes, "[data-etiqueta=Referencia]")) == "TR-1"
-    factura = elemento(de_antes, "[data-etiqueta=Factura]")
-    assert texto(elemento(factura, "[data-sin-factura]")) == "Sin factura"
-    assert texto(elemento(factura, "[data-folio-capturado]")) == "F-101"
-    assert "data-factura" not in factura
-    # Control: el que nombra a F-102 sí sale con su factura, sin la marca de sin factura.
-    de_f102 = elemento(de_f102, "[data-etiqueta=Factura]")
+    pagos = {
+        texto(elemento(p, "[data-etiqueta=Referencia]")): elemento(p, "[data-etiqueta=Factura]")
+        for p in elementos(html, "[data-pago]")
+    }
+    con_folio, sin_nada, de_f102 = pagos["TR-1"], pagos["TR-2"], pagos["SPEI-900"]
+    assert texto(elemento(con_folio, "[data-folio-capturado]")) == "F-101"
+    assert texto(con_folio) == "F-101 folio escrito a mano, sin ligar"
+    assert "data-factura" not in con_folio
+    # Control: el que no tiene ni factura ni folio es el único que dice «Sin factura», y el que
+    # nombra a F-102 sale con su factura.
+    assert texto(elemento(sin_nada, "[data-sin-factura]")) == "Sin factura"
+    assert "data-folio-capturado" not in sin_nada
     assert texto(elemento(de_f102, "[data-factura]")) == "F-102"
     assert "data-sin-factura" not in de_f102
 

@@ -53,7 +53,7 @@ from reportes import costo
 from reportes.tests import test_costo as base
 from reportes.tests.test_excel import _bloque, _libro
 from reportes.tests.test_excel import _filas as _filas_del_libro
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto_corrido
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -257,8 +257,8 @@ def test_cada_total_es_menor_que_el_de_direccion_exactamente_en_su_cifra(client,
     assert muestra_monto(_del_total(sin_ella, "Presupuesto"), PRESUPUESTO_SIN_ELLA)
     assert muestra_monto(_del_total(sin_ella, "Real"), REAL_SIN_ELLA)
     # La diferencia real menos ganado también va sin ella: 8,000 - 2,220.
-    assert muestra_monto(_del_total(sin_ella, "Diferencia"), D("5780.00"))
-    assert muestra_monto(_del_total(completa, "Diferencia"), D("5917.35"))
+    assert muestra_monto(_del_total(sin_ella, "Real menos ganado"), D("5780.00"))
+    assert muestra_monto(_del_total(completa, "Real menos ganado"), D("5917.35"))
 
 
 def test_sin_ver_la_bolsa_sus_montos_no_salen_en_ningun_lado_de_la_obra(client, con_bolsa):
@@ -415,6 +415,37 @@ def test_la_nota_de_por_semana_deja_de_nombrar_la_bolsa(client, con_bolsa):
     base_sin_ella = elemento(sin_ella, "[data-base-de-los-porcentajes]")
     assert muestra_monto(base_sin_ella, PRESUPUESTO_SIN_ELLA)
     assert not muestra_monto(sin_ella, PRESUPUESTO_CON_ELLA)
+
+
+# La respuesta de cada vista, en un renglón bajo el título, sin recorrer la tabla.
+
+
+@pytest.mark.parametrize("vista", ["reportes:obra", "reportes:semanas"])
+def test_bajo_el_titulo_va_el_real_contra_el_ganado_y_el_avance_de_cada_quien(
+    client, con_bolsa, vista
+):
+    obra = con_bolsa.obra
+
+    completa = _pantalla(client, con_bolsa.direccion, vista, obra)
+    sin_ella = _pantalla(client, _con_el_rol("control-de-obra", obra), vista, obra)
+
+    # 5,917.35 y 5,780.00 entre los 2,220 ganados; 2,220 de 53,317.3332.
+    assert _en_un_renglon(completa) == [
+        "Real $8,137.35 contra ganado $2,220.00: $5,917.35 (+266.5 %)",
+        "Avance físico 4.2 %",
+    ]
+    assert _en_un_renglon(sin_ella) == [
+        "Real $8,000.00 contra ganado $2,220.00: $5,780.00 (+260.4 %)",
+        "Avance físico 4.2 %",
+    ]
+
+
+def _en_un_renglon(html: str) -> list[str]:
+    renglon = elemento(html, "[data-en-un-renglon]")
+    return [
+        texto_corrido(elemento(renglon, marca))
+        for marca in ("[data-real-y-ganado]", "[data-avance]")
+    ]
 
 
 # El Excel de las dos vistas dice lo mismo que su pantalla, para cada uno.

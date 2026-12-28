@@ -37,7 +37,8 @@ renglón y con él su precio.
   `LoteDelAlcance.no_entra` y, en `por_que_no_entra`, el texto del rechazo. Todas siguen contando
   en el monto hasta sacarlas: el monto pactado no se recalcula solo.
 - Cada partida × lote dice desde qué paso cuenta en el monto (`LoteDelAlcance.desde`): su paso
-  base o, mientras el contrato no se autoriza, el de hoy.
+  base o, mientras el contrato no se autoriza, el de hoy. Lo anterior a ese paso es lo que el monto
+  del renglón descuenta (`FilaDelAlcance.ya_hecho`): por eso no es su precio por sus lotes.
 """
 
 import dataclasses
@@ -93,11 +94,17 @@ class FilaDelAlcance:
     quitadas: list[SalioDelAlcance]
     precio: Decimal | None  # None sin costos, como todos sus montos
     monto: Decimal | None
+    ya_hecho: Decimal | None  # lo que el monto descuenta por el avance con que cuenta cada lote
     devengado_de_lo_que_salio: Decimal | None
     opus: Decimal | None  # su importe de Opus
     retirada: bool  # su posición ya no está en el presupuesto vigente
     lotes: list[Grupo] | None  # `partidas` por etapa o manzana; None: sin agrupar
     lotes_retirados: set[int]  # el pk de sus partidas × lote que ya no están en el presupuesto
+
+    @property
+    def lotes_con_avance(self) -> int:
+        """En cuántos de sus lotes hay algo `ya_hecho` (0 si la posición no tiene lotes)."""
+        return sum(1 for p in self.partidas if p.lote is not None and p.desde)
 
     @property
     def se_abre(self) -> bool:
@@ -167,6 +174,7 @@ def agrupado(
             ],
             precio=renglon.precio if con_montos else None,
             monto=renglon.monto if con_montos else None,
+            ya_hecho=renglon.ya_hecho if con_montos else None,
             devengado_de_lo_que_salio=renglon.devengado_de_lo_que_salio if con_montos else None,
             opus=opus.get(renglon.renglon.pk) if con_montos else None,
             retirada=retirada,

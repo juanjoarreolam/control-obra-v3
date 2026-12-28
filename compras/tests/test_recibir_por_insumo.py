@@ -71,15 +71,33 @@ def _campo(renglon: str) -> str:
     return nombre
 
 
-def _recibir(client, pedido, archivos_en_memoria, llegan: dict[str, str]):
+def test_el_nombre_de_cada_campo_dice_de_que_insumo_es(client, almacenista, pedido):
+    """Lo que oye el lector de pantalla empieza con lo que se ve: «Llegó (bulto)»."""
+    client.force_login(almacenista)
+
+    insumos = _insumos(_pantalla(client, pedido))
+
+    assert {d: re.search(r'aria-label="(Llegó[^"]*)"', r).group(1) for d, r in insumos.items()} == {
+        "Cemento gris": "Llegó (bulto): Cemento gris",
+        "Arena": "Llegó (m3): Arena",
+    }
+    assert ">Llegó (bulto)</label>" in insumos["Cemento gris"]
+
+
+def _recibir(client, pedido, archivos_en_memoria, llegan: dict[str, str], *, confirma=()):
     """Lo que hace el almacenista en Recibir: abre el formulario (con su token,
     `tests.envio.envio_al_abrir`), escribe lo que llegó de cada insumo ({descripción: cantidad}) y
-    manda la foto. La casilla «Llegó directo al frente» se prueba en
+    manda la foto; de los insumos de `confirma` marca la casilla que confirma lo que llegó de más
+    (`test_recibir_de_mas_se_confirma`). La casilla «Llegó directo al frente» se prueba en
     `test_directo_al_frente_por_insumo`."""
     url = reverse("compras:recibir", args=[pedido.pk])
     abierto = envio_al_abrir(client, url)
     insumos = _insumos(_pantalla(client, pedido))
     datos = {_campo(insumos[descripcion]): cantidad for descripcion, cantidad in llegan.items()}
+    datos |= {
+        _campo(insumos[descripcion]).replace("cantidad-", "de-mas-"): llegan[descripcion]
+        for descripcion in confirma
+    }
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
     respuesta = client.post(url, abierto | datos | {"foto": ficha})
     assert respuesta.status_code == 302, respuesta.content.decode()
@@ -144,7 +162,13 @@ def test_lo_que_llega_de_mas_va_al_ultimo_renglon_con_aviso_a_compras(
 ):
     client.force_login(almacenista)
 
-    recepcion = _recibir(client, pedido, archivos_en_memoria, {"Cemento gris": llegan})
+    recepcion = _recibir(
+        client,
+        pedido,
+        archivos_en_memoria,
+        {"Cemento gris": llegan},
+        confirma=["Cemento gris"] if con_aviso else [],
+    )
 
     assert _en_la_recepcion(g, recepcion) == {1: D("4"), 2: D("6"), 3: al_e3}
     assert bool(_avisos_de_mas(g)) is con_aviso
@@ -160,7 +184,9 @@ def test_lo_que_llega_de_un_insumo_ya_completo_va_al_ultimo_renglon_con_aviso(
     _recibir(client, pedido, archivos_en_memoria, {"Cemento gris": "15"})
     assert _avisos_de_mas(g) == []
 
-    recepcion = _recibir(client, pedido, archivos_en_memoria, {"Cemento gris": "2"})
+    recepcion = _recibir(
+        client, pedido, archivos_en_memoria, {"Cemento gris": "2"}, confirma=["Cemento gris"]
+    )
 
     assert _en_la_recepcion(g, recepcion) == {3: D("2")}
     assert _recibido_del_cemento(g, pedido) == {1: D("4"), 2: D("6"), 3: D("7")}
@@ -181,7 +207,9 @@ def test_lo_que_llega_se_reparte_solo_entre_los_renglones_con_algo_por_recibir(
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
     recepciones.recibir(almacenista, pedido, {e3: D("5")}, ficha_de_la_foto=ficha)
 
-    recepcion = _recibir(client, pedido, archivos_en_memoria, {"Cemento gris": "12"})
+    recepcion = _recibir(
+        client, pedido, archivos_en_memoria, {"Cemento gris": "12"}, confirma=["Cemento gris"]
+    )
 
     assert _en_la_recepcion(g, recepcion) == {1: D("4"), 2: D("8")}
 

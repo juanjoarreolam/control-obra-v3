@@ -2,6 +2,7 @@
 con faltante desde el pedido. La foto va al doble del bucket (`archivos_en_memoria`)."""
 
 import json
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -11,13 +12,13 @@ import archivos
 from almacen import libro, unidades
 from compras import cotizaciones, empresas, pedidos, proveedores, recepciones, requisiciones
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido
+from compras.models import EstadoDePedido, Recepcion
 from compras.tests.utiles import arboleda, campos_por_insumo
 from cuentas.tests.montos import muestra_monto
 from obras import avisos
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, etiqueta, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
@@ -133,8 +134,14 @@ def test_sin_foto_la_pantalla_lo_dice_y_no_recibe(
     )
 
     assert respuesta.status_code == 200
-    assert "foto de la remisión" in respuesta.content.decode()
+    html = respuesta.content.decode()
+    assert "foto de la remisión" in html
     assert not pedido.recepciones.exists()
+    # El selector de la foto anuncia su error; recién abierta la pantalla no lleva ninguno.
+    (del_error,) = re.findall(r'aria-describedby="([^"]+)"', etiqueta(html, "#foto-de-remision"))
+    assert "foto de la remisión" in texto(elemento(html, f"#{del_error}"))
+    abierta = client.get(reverse("compras:recibir", args=[pedido.pk])).content.decode()
+    assert "aria-describedby" not in etiqueta(abierta, "#foto-de-remision")
 
 
 def test_quien_no_edita_el_almacen_no_recibe_ni_sube_fotos(client, g, pedido, archivos_en_memoria):
@@ -169,6 +176,25 @@ def test_la_lista_de_recepciones_muestra_lo_por_recibir(client, g, almacenista, 
 
     assert respuesta.status_code == 200
     assert reverse("compras:recibir", args=[pedido.pk]) in respuesta.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("cuantas", "titulo", "salen"),
+    [(3, "Últimas recepciones", 3), (51, "Las últimas 50 recepciones", 50)],
+)
+def test_la_lista_de_recepciones_dice_que_son_las_ultimas_50_cuando_no_caben_mas(
+    client, g, almacenista, pedido, cuantas, titulo, salen
+):
+    Recepcion.objects.bulk_create(
+        Recepcion(pedido=pedido, foto=f"remision-{n}.jpg", recibida_por=almacenista)
+        for n in range(cuantas)
+    )
+    client.force_login(almacenista)
+
+    pantalla = client.get(reverse("compras:recepciones", args=[g.obra.pk])).text
+
+    assert texto(elemento(pantalla, "#ultimas")) == titulo
+    assert len(set(re.findall(r'href="/compras/recepciones/(\d+)/"', pantalla))) == salen
 
 
 def test_compras_cierra_con_faltante_desde_el_pedido(

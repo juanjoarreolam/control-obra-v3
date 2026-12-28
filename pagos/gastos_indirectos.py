@@ -4,7 +4,8 @@ indirectos sin pasar por un pedido, ya pagado y sin IVA.
     capturar(quien, obra, concepto, fecha, monto, *, token=None) -> GastoIndirecto
     formulario(obra) -> doble_envio.Formulario    # la captura en esa obra, para el doble envío
     OTRO_GASTO                                    # el resto del mensaje de su segundo envío
-    corregir(quien, gasto, concepto, fecha, monto, obra=None) -> GastoIndirecto  # obra: a dónde
+    corregir(quien, gasto, concepto, fecha, monto, obra=None, mostrado=None) -> GastoIndirecto
+                                                  # obra: a dónde; mostrado: lo de la pantalla
     quitar(quien, gasto)
     de(usuario, obra=None) -> QuerySet[GastoIndirecto]   # los de las obras donde abre Pagos
     GastoRechazado                                        # .porques: para quien lo intentó
@@ -28,7 +29,10 @@ lleva token.
 
 Corregir cambia el concepto, la fecha, el monto y, si se le da otra, la obra (#74), donde también
 pide «Registrar pagos», y deja quién y cuándo lo corrigió; quitar lo borra, sin historial. Los
-dos toman primero el renglón del gasto: si alguien lo quitó mientras tanto, se rechazan.
+dos toman primero el renglón del gasto: si alguien lo quitó mientras tanto, se rechazan. Con lo que
+mostraba la pantalla, corregir escribe solo lo que cambió quien la envía, comparado con el gasto ya
+tomado (`cuentas.lo_mostrado`): si otra persona corrigió lo mismo, `Cambiaron` y nada cambia. Si no
+cambia nada, el gasto se queda como está, también con quién lo corrigió.
 
 No es por pagar: ni lo por pagar ni el reporte de pagos lo leen. Carga la bolsa de indirectos de
 su obra (`pagos.bolsa_de_indirectos`): capturarlo, corregir su monto hacia arriba o pasarlo a otra
@@ -46,6 +50,7 @@ from django.utils import timezone
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha as escrita
+from cuentas.lo_mostrado import lo_que_queda
 from cuentas.permisos import puede
 from cuentas.pesos import CENTAVO
 from obras.models import Obra
@@ -118,11 +123,18 @@ def corregir(
     fecha: datetime.date,
     monto: Decimal,
     obra: Obra | None = None,
+    mostrado: dict | None = None,
 ) -> GastoIndirecto:
     """Sin `obra`, o con la suya, el gasto se queda en su obra."""
     gasto = _tomar(quien, gasto)
     antes = gasto.monto
-    se_mueve = obra is not None and obra != gasto.obra
+    ahora = {campo: getattr(gasto, campo) for campo in ("concepto", "fecha", "monto", "obra")}
+    enviado = {"concepto": concepto, "fecha": fecha, "monto": monto, "obra": obra or gasto.obra}
+    queda = lo_que_queda(mostrado, enviado, ahora)
+    if queda == ahora:
+        return gasto
+    concepto, fecha, monto, obra = queda["concepto"], queda["fecha"], queda["monto"], queda["obra"]
+    se_mueve = obra != gasto.obra
     porques = []
     if se_mueve and not puede(quien, Accion.REGISTRAR_PAGOS, obra):
         porques.append(f"No puedes pasar gastos indirectos a {obra}.")

@@ -149,7 +149,8 @@ def test_recibir_las_60_piezas_que_dice_el_pedido_no_avisa_que_llego_de_mas(
     pedido = _pedido_sin_tocar(client, g, cemex, robledo)
 
     client.force_login(almacenista)
-    directo._recibir(client, pedido, archivos_en_memoria, {PISO: llegan})
+    confirma = [PISO] if avisa else []  # sin confirmar, solo entra lo que no pasa de lo que falta
+    directo._recibir(client, pedido, archivos_en_memoria, {PISO: llegan}, confirma=confirma)
 
     pedido.refresh_from_db()
     assert pedido.estado == EstadoDePedido.CERRADO

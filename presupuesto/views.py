@@ -27,6 +27,7 @@ from presupuesto import excel_de_la_explosion as en_excel
 from presupuesto import explosion as explosiones
 from presupuesto import (
     lotificacion,
+    notas,
     partidas,
     publicacion,
     tipo_de_presupuesto,
@@ -51,7 +52,8 @@ def subir(request, obra_pk):
                     request.user, obra, form.cleaned_data["archivo"].name, form.contenido
                 )
                 return redirect("presupuesto:revisar", pk=archivo.pk)
-    return render(request, "presupuesto/subir.html", {"obra": obra, "form": form})
+    la_ve = puede(request.user, Accion.VER_OBRA, obra)
+    return render(request, "presupuesto/subir.html", {"obra": obra, "la_ve": la_ve, "form": form})
 
 
 @turno.de_uno_en_uno()  # al verla y al publicar, vuelve a leer el archivo
@@ -112,6 +114,7 @@ def revisar(request, pk):
     contexto = {
         "archivo": archivo,
         "obra": archivo.obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, archivo.obra),
         "revision": revision,
         "origen": origen,
         "fecha_del_respaldo": _como_la_escribio_opus(origen.fecha_respaldo),
@@ -172,6 +175,7 @@ def presupuesto(request, pk):
     version = _version(request, elegido)
     contexto = {
         "presupuesto": elegido,
+        "la_ve": puede(request.user, Accion.VER_OBRA, elegido.obra),
         "version": version,
         "es_vigente": version.pk == elegido.vigente_id,
         "historia": versiones.cambios_por_version(elegido),
@@ -190,6 +194,7 @@ def presupuesto(request, pk):
         contexto["hijos"] = [_fila(n, costos=False) for n in arbol.hijos(arbol.raiz)]
         contexto["nuevos"] = [_fila(n, costos=False) for n in arbol.nuevos()]
         contexto["retirados"] = versiones.retirados_en(version).order_by("opus_id")
+        contexto["conceptos_sin_partida"] = vigente.cuantos_conceptos_sin_partida(elegido)
     return render(request, "presupuesto/presupuesto.html", contexto)
 
 
@@ -218,6 +223,7 @@ def nivel_de_lotificacion(request, pk):
             return redirect("presupuesto:presupuesto", pk=elegido.pk)
     contexto = {
         "presupuesto": elegido,
+        "la_ve": puede(request.user, Accion.VER_OBRA, elegido.obra),
         "causas": lotificacion.por_que_no_se_cambia(elegido),
         "form": form,
     }
@@ -632,9 +638,10 @@ def _quitar_partida(request, elegido: Presupuesto) -> Callable[[], None]:
         quitadas = partidas.quitar(request.user, partida)
     except partidas.QuitarRechazado as error:
         return partial(messages.error, request, str(error))
-    n = len(quitadas)
-    texto = f"{_contar(n, 'partida')} de control quitada{'' if n == 1 else 's'}."
-    return partial(messages.success, request, texto)
+    # En los vigentes, como lo dijo la ventana (`Opcion.lotes_al_quitar`).
+    lotes = len(vigente.lotes(elegido, solo=[p.lote_id for p in quitadas if p.lote_id]))
+    donde = f" en {lotes} lotes" if lotes > 1 else ""
+    return partial(messages.success, request, f"{partida.nombre} quitada{donde}.")
 
 
 def renglon(request, pk, renglon_pk):
@@ -700,6 +707,7 @@ def explosion_excel(request, pk, renglon_pk):
         ),
         fecha=timezone.localdate(),
         numero=version.numero,
+        insumos_de_hoy=contexto["insumos_de_hoy"],
     )
     libro = en_excel.libro(contexto["explosion"], encabezado)
     return descarga(libro, f"explosion-{slugify(elegido.nombre)}-{slugify(str(estable))[:60]}.xlsx")
@@ -754,10 +762,12 @@ def _explosion_del_renglon(request, pk, renglon_pk) -> dict:
     quien = explosiones.QuienConsulta.en(request.user, elegido.obra)
     alcance = explosiones.DeUnRenglon(elegido, version, estable)
     opciones = explosiones.Opciones.de_la_consulta(request.GET)
+    es_vigente = version.pk == elegido.vigente_id
     return {
         "presupuesto": elegido,
         "version": version,
-        "es_vigente": version.pk == elegido.vigente_id,
+        "es_vigente": es_vigente,
+        "insumos_de_hoy": "" if es_vigente else notas.insumos_de_hoy(version.numero),
         "renglon": estable,
         "costos": quien.costos,
         "explosion": explosiones.explotar(alcance, opciones, quien),

@@ -359,6 +359,93 @@ def test_cada_monto_lleva_su_etiqueta_para_el_celular(client, c):
         assert 'name="monto-' in celda, folio
 
 
+# Lo ya pagado de una factura que se desligó: no cuenta en ninguna obra, y la pantalla lo avisa.
+
+
+def _avisados(html: str) -> list[str]:
+    """Los pagos sin pedido del aviso, como se leen."""
+    return [texto(li) for li in elementos(html, "[data-pago-sin-pedido]")]
+
+
+def _pagada(c, folio, referencia, *, dia=9, monto="3000.00"):
+    """La factura `folio`, con lo pagado de `monto` el `dia` de diciembre en `referencia`."""
+    fecha = datetime.date(2026, 12, dia)
+    transferencia(c.rosa, (c[folio], monto), fecha=fecha, referencia=referencia)
+    return c[folio]
+
+
+def test_el_pago_de_una_factura_desligada_se_avisa_hasta_que_se_liga(client, c):
+    f501 = _pagada(c, "F-501", "SPEI-1", monto="2900.00")
+    transferencia(c.rosa, (c["F-101"], "1000.00"), fecha=DIA_DE_PAGO, referencia="SPEI-2")
+    assert _avisados(_abrir(client, c.rosa, c)) == []
+
+    facturas.desligar(c.tomas, f501, c["PE-15"])
+
+    html = _abrir(client, c.rosa, c)
+    assert "PE-15" in [p[0] for p in _por_facturar(html)]  # lo que ya se pagó, otra vez por pagar
+    aviso = elemento(html, "[data-pagos-sin-pedido]")
+    assert "No cuentan en ninguna obra mientras su factura no esté ligada a un pedido" in texto(
+        aviso
+    )
+    assert _avisados(aviso) == [
+        "SPEI-1 por $2,900.00 paga F-501, que se desligó del PE-15 y está por ligar."
+    ]
+    f501.refresh_from_db()
+    facturas.ligar(c.tomas, f501, c["PE-15"])
+    assert _avisados(_abrir(client, c.rosa, c)) == []
+
+
+def test_el_de_una_marcada_no_es_de_pedido_tambien_se_avisa(client, c):
+    f501 = _pagada(c, "F-501", "SPEI-1")
+    facturas.desligar(c.tomas, f501, c["PE-15"])
+    f501.refresh_from_db()
+    facturas.marcar(c.tomas, f501)
+
+    assert _avisados(_abrir(client, c.rosa, c)) == [
+        "SPEI-1 por $3,000.00 paga F-501, que se desligó del PE-15 y está marcada «no es de "
+        "pedido»."
+    ]
+
+
+def test_el_de_una_desligada_que_el_sat_cancela_cuenta_en_su_pedido_y_no_se_avisa(client, c):
+    f501 = _pagada(c, "F-501", "SPEI-1")
+    f201 = _pagada(c, "F-201", "SPEI-2")
+    facturas.desligar(c.tomas, f501, c["PE-15"])
+    facturas.desligar(c.tomas, f201, c["PE-11"])
+    en_el_sat(f501)
+
+    html = _abrir(client, c.rosa, c)
+
+    assert _avisados(html) == [
+        "SPEI-2 por $3,000.00 paga F-201, que se desligó del PE-11 y está por ligar."
+    ]
+
+
+def test_se_avisan_por_fecha_y_solo_los_de_las_obras_donde_registra(client, c):
+    f501 = _pagada(c, "F-501", "SPEI-1", dia=12)
+    f201 = _pagada(c, "F-201", "SPEI-2", dia=10, monto="1700.00")
+    facturas.desligar(c.tomas, f501, c["PE-15"])
+    facturas.desligar(c.tomas, f201, c["PE-11"])
+    de_f201 = "SPEI-2 por $1,700.00 paga F-201, que se desligó del PE-11 y está por ligar."
+    de_f501 = "SPEI-1 por $3,000.00 paga F-501, que se desligó del PE-15 y está por ligar."
+
+    assert _avisados(_abrir(client, c.rosa, c)) == [de_f201, de_f501]
+    assert _avisados(_abrir(client, c.lupe, c)) == [de_f501]  # Bosque Sur no es suya
+    # Ni sale al pagarle a otro proveedor, ni a nombre de otra empresa.
+    assert _avisados(_abrir(client, c.rosa, c, proveedor=c.aceros)) == []
+    assert _avisados(_abrir(client, c.rosa, c, empresa=c.roble)) == []
+
+
+def test_a_quien_no_ve_costos_se_le_avisa_sin_el_monto(client, c):
+    facturas.desligar(c.tomas, _pagada(c, "F-501", "SPEI-1", monto="2900.00"), c["PE-15"])
+
+    de_beto, de_lupe = _abrir(client, c.beto, c), _abrir(client, c.lupe, c)
+
+    assert _avisados(de_beto) == ["SPEI-1 paga F-501, que se desligó del PE-15 y está por ligar."]
+    assert not muestra_monto(de_beto, "2900.00")
+    assert muestra_monto(elemento(de_lupe, "[data-pagos-sin-pedido]"), "2900.00")  # control
+
+
 # Los montos solo a quien ve costos.
 
 

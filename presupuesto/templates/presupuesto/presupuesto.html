@@ -6,7 +6,7 @@
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
-        <li><a href="{% url 'obras:obra' presupuesto.obra_id %}">{{ presupuesto.obra.nombre }}</a></li>
+        {% include "obras/_miga_de_la_obra.html" with obra=presupuesto.obra %}
         <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
       </ol>
     </nav>
@@ -136,6 +136,7 @@
       <div class="seccion__cab">
         <h2 id="partidas">Partidas de control <span class="seccion__cuenta" data-cuantas-partidas>{{ partidas }}</span></h2>
       </div>
+      {% if conceptos_sin_partida %}<p data-conceptos-sin-partida>{{ conceptos_sin_partida }} concepto{{ conceptos_sin_partida|pluralize }} sin partida: sus insumos no se pueden requisitar.</p>{% endif %}
       <ul class="ligas">
         <li><a href="{% url 'presupuesto:partidas' presupuesto.pk %}">{{ partidas }} partida{{ partidas|pluralize }} de control en la versión vigente</a></li>
       </ul>

@@ -1,6 +1,7 @@
 """Pantallas de traspasos: enviar desde el almacén de origen, ver lo que está en tránsito desde
 las dos obras y recibir en el destino con lo que llegó."""
 
+import re
 from decimal import Decimal as D
 from urllib.parse import urlencode
 
@@ -438,6 +439,24 @@ def test_el_origen_no_recibe_su_propio_envio(client, obras, de_arboleda):
     respuesta = client.get(reverse("almacen:recibir_traspaso", args=[traspaso.pk]))
 
     assert respuesta.status_code == 403
+
+
+@pytest.mark.parametrize("enviado", ["100", "50", "1200", "12.5"])
+def test_al_recibir_el_campo_propone_lo_enviado_como_se_escribe(
+    client, obras, de_arboleda, de_alameda, enviado
+):
+    arboleda, alameda = obras
+    cemento = _cemento(arboleda, de_arboleda, toneladas="2000")
+    traspaso = traspasos.enviar(
+        de_arboleda, arboleda, alameda, [traspasos.PorEnviar(cemento, D(enviado))]
+    )
+    (renglon,) = traspaso.renglones.all()
+    client.force_login(de_alameda)
+
+    html = client.get(reverse("almacen:recibir_traspaso", args=[traspaso.pk])).content.decode()
+
+    (campo,) = re.findall(rf'<input[^>]*name="recibida-{renglon.pk}"[^>]*>', html)
+    assert re.search(r'value="([^"]*)"', campo)[1] == enviado
 
 
 def test_el_insumo_que_el_destino_no_presupuesta_se_senala(client, obras, de_arboleda, de_alameda):

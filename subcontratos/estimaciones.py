@@ -196,6 +196,13 @@ class Contenido:
                 "retención."
             )
         if self.caratula.actual.liquido < 0:
+            # Pasa cuando un cambio sacó del contrato lo que respaldaba el anticipo.
+            if (amortiza := self.caratula.actual.amortizacion.aplicada) > self.importe:
+                return (
+                    f"La amortización del anticipo ({pesos(amortiza)}) es mayor que el importe "
+                    f"del periodo ({pesos(self.importe)}): el líquido sale negativo. Puedes "
+                    "sobrescribir la amortización, con su motivo."
+                )
             return "El líquido sale negativo: revisa las deducciones y las retenciones."
         return ""
 

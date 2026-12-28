@@ -14,8 +14,8 @@ del pedido, a la pantalla del reporte.
                     de cada contrato liga a él donde el usuario ve los contratos
     reporte      -> el reporte de pagos (`pagos.reporte`) de la semana o la quincena que pide
                     `?periodo=semana|quincena&dia=AAAA-MM-DD` (vacíos: la semana de hoy; otro
-                    periodo o algo que no es fecha, 404), con los mismos filtros, y la liga a su
-                    Excel
+                    periodo o algo que no es fecha, 404), con los mismos filtros, y el botón de su
+                    Excel, que los envía como están en los campos
     reporte_excel -> el mismo, en Excel (`pagos.excel`), como descarga con su periodo en el nombre
 
 Y los gastos indirectos, a los que liga lo por pagar:
@@ -53,7 +53,8 @@ Y la de registrar un pago a un proveedor:
                       (`compras.pagos.registrar_transferencia`) y lleva a lo por pagar (a quien no
                       abre Pagos, a la misma pantalla) con la referencia, el monto y cuántos
                       renglones aplicó; un rechazo va junto al renglón de su documento, o arriba si
-                      ya no está en la lista
+                      ya no está en la lista. La empresa y la obra con que se filtró lo por pagar
+                      llegan en la liga de su renglón, y con ellas regresan la miga y el registro
 
 El registro de un pago se registra una sola vez (ADR 0032): su formulario lleva el token del
 registro común y es el de esa empresa a ese proveedor (`compras.pagos.formulario_de_registrar`).
@@ -69,6 +70,7 @@ Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 """
 
 import datetime
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.http import Http404
@@ -90,6 +92,7 @@ from compras.models import (
 )
 from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha as escrita
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.pesos import pesos
 from obras.models import Obra
 from pagos import acceso, excel, filtro
@@ -101,8 +104,8 @@ from pagos import registrar_pago as de_registrar
 from pagos import reporte as del_reporte
 from pagos.forms import (
     FormularioDeCapturaDeGasto,
+    FormularioDeCorreccionDeGasto,
     FormularioDeFecha,
-    FormularioDeGasto,
     FormularioDePago,
 )
 from pagos.models import GastoIndirecto
@@ -146,6 +149,7 @@ def lo_por_pagar(request):
         {
             "lectura": consulta.de(request.user, empresa=empresa, obra=obra),
             "registra_en": set(acceso.REGISTRA.obras(request.user).values_list("pk", flat=True)),
+            "filtro": urlencode(_como_se_piden(empresa, obra)),
             **_opciones(request, empresa, obra),
         },
     )
@@ -174,9 +178,6 @@ def reporte(request):
     tipo, dia = _periodo(request)
     if empresa is _NO_SE_OFRECE:
         return _sin_esa_empresa(request, "pagos:reporte")
-    liga_al_excel = reverse("pagos:reporte_excel")
-    if request.GET:
-        liga_al_excel += f"?{request.GET.urlencode()}"
     return render(
         request,
         "pagos/reporte.html",
@@ -185,7 +186,6 @@ def reporte(request):
             "tipos_de_periodo": list(del_reporte.Tipo),
             "tipo_elegido": tipo,
             "dia_elegido": dia,
-            "liga_al_excel": liga_al_excel,
             **_opciones(request, empresa, obra),
         },
     )
@@ -253,7 +253,7 @@ def gasto_indirecto(request, pk: int):
     corrige = acceso.GASTOS_INDIRECTOS.exigir(request.user, gasto.obra, envia=envia)
     form = None
     if corrige:
-        form = FormularioDeGasto(
+        form = FormularioDeCorreccionDeGasto(
             request.POST if envia else None,
             obras=_donde_registra(request.user),
             initial={
@@ -317,8 +317,8 @@ def _capturar(request, form, respuesta) -> GastoIndirecto | None:
 
 def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
     """Corrige `gasto` con lo que envía el formulario: el corregido, o None si el formulario o el
-    dominio lo rechazan (y entonces el formulario dice por qué). 403 si lo pasa a una obra donde no
-    registra pagos, antes de leer lo demás."""
+    dominio lo rechazan, o si otra persona cambió lo mismo mientras tanto (y entonces el formulario
+    dice por qué). 403 si lo pasa a una obra donde no registra pagos, antes de leer lo demás."""
     _obra_enviada_con_permiso(request)
     if not form.is_valid():
         return None
@@ -331,9 +331,13 @@ def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
             datos["fecha"],
             datos["monto"],
             obra=datos["obra"],
+            mostrado=form.lo_mostrado(),
         )
     except de_los_gastos.GastoRechazado as rechazo:
         _rechazado(form, rechazo)
+        return None
+    except Cambiaron as cambiaron:
+        form.rechazar(cambiaron)
         return None
     if corregido.obra != gasto.obra:
         messages.success(
@@ -418,9 +422,10 @@ def registrar_pago(request, empresa_pk: int, proveedor_pk: int):
             "form": form,
             "suma": form.suma(),
             # Las migas vuelven a lo por pagar a quien lo abre; Pagos exige ver costos.
-            "lo_por_pagar": reverse("pagos:lo_por_pagar")
+            "lo_por_pagar": _lo_por_pagar_filtrado(request)
             if acceso.PAGOS.abre_en_alguna(request.user)
             else None,
+            "filtro": _filtro_con_que_se_vino(request),
         },
     )
 
@@ -486,11 +491,34 @@ def _ya_se_registro(request):
 
 
 def _despues_de_registrar(request) -> str:
-    """A donde lleva un registro: lo por pagar, a quien abre Pagos (exige ver costos); a quien no,
-    la misma pantalla, para registrar otro."""
+    """A donde lleva un registro: lo por pagar con el filtro con que se vino, a quien abre Pagos
+    (exige ver costos); a quien no, la misma pantalla, para registrar otro."""
     if acceso.PAGOS.abre_en_alguna(request.user):
-        return reverse("pagos:lo_por_pagar")
+        return _lo_por_pagar_filtrado(request)
     return request.path
+
+
+def _lo_por_pagar_filtrado(request) -> str:
+    """Lo por pagar con el filtro con que se vino a «Registrar pago»."""
+    filtro_elegido = urlencode(_filtro_con_que_se_vino(request))
+    return reverse("pagos:lo_por_pagar") + (f"?{filtro_elegido}" if filtro_elegido else "")
+
+
+def _filtro_con_que_se_vino(request) -> dict:
+    """La empresa y la obra del filtro de lo por pagar que trae la liga de su renglón o, al
+    enviar, los campos ocultos del formulario: `{nombre: valor}`, solo las que el filtro le
+    ofrece, para no regresarlo a un 404. «Sin empresa» no llega: el filtro va en la liga de los
+    pedidos, y todos tienen empresa."""
+    datos = request.POST if request.method == "POST" else request.GET
+    obra = enviados.elegido(consulta.obras(request.user), datos.get("obra"))
+    empresa = enviados.elegido(consulta.con_algo(request.user), datos.get("empresa"))
+    return _como_se_piden(empresa, obra)
+
+
+def _como_se_piden(empresa, obra) -> dict:
+    """Los filtros elegidos, como los pide la dirección."""
+    elegidos = {"empresa": empresa, "obra": obra}
+    return {nombre: elegido.pk for nombre, elegido in elegidos.items() if elegido is not None}
 
 
 def fechas(request, tipo: str, pk: int):
@@ -501,9 +529,10 @@ def fechas(request, tipo: str, pk: int):
     mueve = acceso.FECHAS.exigir(request.user, obra, envia=request.method == "POST")
     if request.method == "POST":
         return _mover(request, documento)
+    # Primero la de todos los días: cuándo se paga. El vencimiento es lo pactado con el proveedor.
     ques = [FormularioDeFecha.PROGRAMADA]
     if tipo != "por-facturar":
-        ques.insert(0, FormularioDeFecha.VENCIMIENTO)
+        ques.append(FormularioDeFecha.VENCIMIENTO)
     las_fechas = de_las_fechas.de(documento)
     actuales = {
         FormularioDeFecha.VENCIMIENTO: las_fechas.vence,

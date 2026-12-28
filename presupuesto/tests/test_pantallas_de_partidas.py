@@ -24,16 +24,20 @@ from presupuesto.tests.utiles import (
     con_nombres,
     con_un_concepto_fuera_de_los_lotes,
     concepto_del_muro,
+    de_cada_posicion,
+    dos_de_una_posicion_en_el_edificio_1,
+    edificio_4_en_lugar_del_3,
     modificado_en_opus,
     muro,
     muros_del_edificio_1_al_2,
     muros_dentro_de_la_cimentacion,
+    partida_de_opus,
     prototipo_de_cuatro_niveles,
     prototipo_de_muros,
     publicar_sintetico,
     renglon_de_opus,
 )
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, etiqueta, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -109,8 +113,73 @@ def test_control_de_obra_quita_una_partida_de_la_rama_modelo(client, presupuesto
 
     respuesta = client.post(_url(presupuesto), {"quitar": muros.pk}, follow=True)
 
-    assert "3 partidas de control quitadas" in respuesta.text
+    assert _mensajes(respuesta) == ["Muros quitada en 3 lotes."]
     assert vigente.partidas(presupuesto) == []
+
+
+def _ventana_de_quitar(html: str, partida) -> str:
+    """La ventana que abre el «Quitar» de la partida en la rama. Fuera de ella, nada la quita."""
+    fila = elemento(html, f"[data-opcion={partida.renglon_id}]")
+    abre = etiqueta(fila, "[data-abre-quitar]")
+    ventana = elemento(fila, f"#quitar-partida-{partida.pk}")
+    assert 'type="button"' in abre and f'popovertarget="quitar-partida-{partida.pk}"' in abre
+    quita = f'name="quitar" value="{partida.pk}"'
+    assert (ventana.count(quita), fila.count(quita)) == (1, 1)
+    return ventana
+
+
+def test_quitar_pregunta_antes_y_dice_en_cuantos_lotes(client, presupuesto, control):
+    """El Edificio 3 se retiró con su réplica de «Muros» y llegó el 4: se van cuatro partidas, de
+    los tres lotes de hoy. La réplica del 2 se quita sola, de su lote."""
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 21)])
+    publicar_sintetico(presupuesto.obra, edificio_4_en_lugar_del_3())
+    muros = PartidaDeControl.objects.get(renglon__opus_id=21)
+    del_2 = PartidaDeControl.objects.get(renglon__opus_id=11)
+    assert PartidaDeControl.objects.count() == 4
+    client.force_login(control)
+
+    en_la_modelo = client.get(_url(presupuesto)).text
+    en_el_2 = client.get(_url(presupuesto, lote=del_2.lote_id)).text
+
+    se_pierde = (
+        "Sus insumos no se podrán requisitar hasta que elijas otra partida. Lo que escribiste en "
+        "la rama sin guardar se pierde."
+    )
+    cual = f"#quitar-partida-{muros.pk}-cual"
+    assert texto(elemento(_ventana_de_quitar(en_la_modelo, muros), cual)) == (
+        f"Se quita «Muros» en los 3 lotes. {se_pierde}"
+    )
+    cual = f"#quitar-partida-{del_2.pk}-cual"
+    assert texto(elemento(_ventana_de_quitar(en_el_2, del_2), cual)) == (
+        f"Se quita «Muros» en Entrega de Edificio 2. {se_pierde}"
+    )
+
+    respuesta = client.post(_url(presupuesto), {"quitar": muros.pk}, follow=True)
+
+    assert _mensajes(respuesta) == ["Muros quitada en 3 lotes."]
+    assert PartidaDeControl.objects.count() == 0
+
+
+def test_quitar_una_partida_de_mas_dice_solo_su_lote(client):
+    presupuesto, lotes = con_control_de_obra(client, dos_de_una_posicion_en_el_edificio_1)
+    de_mas, sin_repetir = partida_de_opus(51020), partida_de_opus(3030)
+    url = _url(presupuesto, lote=lotes[51000].pk)
+
+    en_el_1 = client.get(url).text
+    en_la_modelo = client.get(_url(presupuesto)).text
+
+    cual = f"#quitar-partida-{de_mas.pk}-cual"
+    dice = texto(elemento(_ventana_de_quitar(en_el_1, de_mas), cual))
+    assert dice.startswith("Se quita «Muro N1» en Entrega de Edificio 1. ")
+    # Control: el «Muro N2» de la rama modelo, sin repetir, se quita de su posición entera.
+    cual = f"#quitar-partida-{sin_repetir.pk}-cual"
+    dice = texto(elemento(_ventana_de_quitar(en_la_modelo, sin_repetir), cual))
+    assert dice.startswith("Se quita «Muro N2» en los 4 lotes. ")
+
+    respuesta = client.post(url, {"quitar": de_mas.pk}, follow=True)
+
+    assert _mensajes(respuesta) == ["Muro N1 quitada."]
+    assert de_cada_posicion(presupuesto)["Muro N1"] == [3020, 2020, 4020]
 
 
 def test_quien_solo_ve_presupuestos_ve_las_partidas_pero_no_las_elige(client, presupuesto):

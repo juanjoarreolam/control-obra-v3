@@ -29,6 +29,8 @@ from cuentas import doble_envio, enviados
 from obras.models import Obra
 from presupuesto import vigente
 
+_ULTIMAS = 50
+
 
 def lista(request, obra_pk):
     """Los pedidos emitidos por recibir y las últimas recepciones de la obra."""
@@ -42,7 +44,8 @@ def lista(request, obra_pk):
         .order_by("emitido_en", "pk"),
         "recepciones": Recepcion.objects.filter(pedido__obra=obra)
         .select_related("pedido__empresa", "pedido__proveedor", "recibida_por")
-        .order_by("-recibida_en", "-pk")[:50],
+        .order_by("-recibida_en", "-pk")[:_ULTIMAS],
+        "tope_de_recepciones": _ULTIMAS,
     }
     return render(request, "compras/recepciones.html", contexto)
 

@@ -189,6 +189,13 @@ class Renglon(_DeUnPedidoOUnContrato):
         return fechas.vence(self.documento)
 
     @property
+    def vencia(self) -> datetime.date | None:
+        """Su vencimiento calculado, si contabilidad le puso otro: lo que la lista dice bajo el
+        vigente para que se vea que se movió."""
+        calculado = fechas.calculado(self.documento)
+        return calculado if calculado != self.vence else None
+
+    @property
     def programada(self) -> datetime.date | None:
         """Cuándo piensa pagarlo contabilidad: la que puso o, si no puso ninguna, su vencimiento
         vigente; en lo por facturar, solo la que puso."""
@@ -261,6 +268,12 @@ class LoPorPagar:
     @property
     def total(self) -> Decimal:
         return sum((r.saldo for r in self.renglones), CERO)
+
+    @property
+    def por_proximidad(self) -> list[tuple[Color, Decimal]]:
+        """El saldo de los renglones de cada proximidad, de la más urgente a la menos y también en
+        cero la que no tiene ninguno: juntos suman el `total`."""
+        return [(c, sum((r.saldo for r in self.renglones if r.color is c), CERO)) for c in Color]
 
 
 def de(

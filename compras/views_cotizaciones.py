@@ -50,6 +50,7 @@ from compras.forms import FormularioDeCotizacion, FormularioDeProveedor, clave_d
 from compras.models import ArticuloDeLaBolsa, Cotizacion, Proveedor
 from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.models import Insumo
@@ -73,7 +74,9 @@ def lista_de_proveedores(request):
             form.add_error(error.campo, str(error))
         else:
             messages.success(request, f"{proveedor} dado de alta.")
-            return redirect(siguiente or reverse("compras:proveedores"))
+            if siguiente:
+                return redirect(enlaces.con(siguiente, proveedor=proveedor.pk))
+            return redirect("compras:proveedores")
     contexto = {
         "proveedores": proveedores.todos(),
         "form": form if edita else None,
@@ -92,7 +95,9 @@ def proveedor(request, pk):
     la app, y lleva lo capturado para enviarlo otra vez con `confirmar`. Las reglas de siempre del
     nombre, del RFC y de las facturas ligadas o con pagos rechazan antes de pedirla. Si lo validan
     entre abrir la ficha y enviarla, la ficha ya llega con el RFC fijo, y si lo validan mientras se
-    guarda, `proveedores.cambiar` lo lee validado: se rechaza igual."""
+    guarda, `proveedores.cambiar` lo lee validado: se rechaza igual. Guarda solo lo que cambió
+    quien la envía; si otra persona cambió el mismo dato mientras tanto, no guarda nada y dice lo
+    que dice ahora."""
     elegido = get_object_or_404(Proveedor, pk=pk)
     exigir_proveedores(request.user, envia=True)
     valida = SUBEN_FACTURAS.en_alguna(request.user)
@@ -112,7 +117,10 @@ def proveedor(request, pk):
                 rfc=form.cleaned_data["rfc"],
                 confirmado=bool(request.POST.get("confirmar")),
                 puede_cambiar_el_rfc=valida,
+                mostrado=form.lo_mostrado(),
             )
+        except Cambiaron as cambiaron:
+            form.rechazar(cambiaron)
         except proveedores.PideConfirmar as falta:
             confirmacion = _antes_de_cambiar_el_rfc(elegido, falta.saldrian)
         except proveedores.ProveedorRechazado as error:
@@ -239,24 +247,30 @@ def _antes_de_quitar(proveedor: Proveedor, cuantos: int) -> str:
 # Cotizaciones.
 
 
+_ULTIMAS = 50
+
+
 def lista_de_cotizaciones(request, obra_pk):
-    """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las cotizaciones."""
+    """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las últimas cotizaciones,
+    con cuántas hay en total."""
     obra = get_object_or_404(Obra, pk=obra_pk)
-    pide_cotizacion = PEDIDOS.exigir(request.user, obra)
+    edita = PEDIDOS.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    de_la_obra = Cotizacion.objects.filter(obra=obra)
     capturadas = (
-        Cotizacion.objects.filter(obra=obra)
-        .select_related("proveedor", "capturada_por")
+        de_la_obra.select_related("proveedor", "capturada_por")
         .annotate(precios=Count("renglones"))
         # Con GROUP BY, Django no aplica `Meta.ordering`: sin esto serían 50 cualesquiera.
         .order_by("-fecha", "-pk")
     )
     contexto = {
         "obra": obra,
-        "pide_cotizacion": pide_cotizacion,
+        # Pide cotización y arma el pedido de lo que ya tiene proveedor.
+        "edita": edita,
         "captura": COTIZACIONES.edita(request.user, obra),
         "pendientes": [_vista(r, ve_costos) for r in comparativo.por_cotizar(obra)],
-        "capturadas": capturadas[:50],
+        "capturadas": capturadas[:_ULTIMAS],
+        "cuantas_capturadas": de_la_obra.count(),
     }
     return render(request, "compras/cotizaciones.html", contexto)
 
@@ -302,6 +316,8 @@ def cotizacion(request, pk):
     edita = COTIZACIONES.exigir(request.user, obra, envia=request.method == "POST")
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     renglones = list(elegida.renglones.select_related("insumo", "articulo", "unidad_de_compra"))
+    # El proveedor que se acaba de dar de alta desde «Dar de alta otro proveedor».
+    recien = request.GET.get("proveedor")
     form = None
     if edita:
         capturados = list(comparativo.de_varios(obra, [r.item for r in renglones]).values())
@@ -310,6 +326,8 @@ def cotizacion(request, pk):
             c for c in comparativo.por_cotizar(obra) if (type(c.item), c.item.pk) not in ya
         ]
         inicial = FormularioDeCotizacion.iniciales(elegida)
+        if recien:
+            inicial["proveedor"] = recien
         for r in renglones:
             clave = clave_del_item(r.item)
             # Como se escribe en el campo: «100», no «1E+2».
@@ -356,6 +374,7 @@ def cotizacion(request, pk):
         "form": form,
         "renglones": por_corregir,
         "con_la_ventana": any(r.otra_unidad for r in por_corregir),
+        "corrige": form is not None and bool(form.errors or recien),
         "aqui": request.get_full_path(),
     }
     return render(request, "compras/cotizacion.html", contexto)

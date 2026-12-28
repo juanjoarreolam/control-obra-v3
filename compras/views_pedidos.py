@@ -306,19 +306,21 @@ def pedido(request, pk):
 
 def _facturado_de_mas(usuario, pedido: Pedido, ve_costos: bool) -> dict | None:
     """La sección «Facturado de más por autorizar» (`compras.facturado_de_mas`), o None si nada
-    espera: las facturas que esperan, con su monto solo a quien ve costos, la huella de lo que se
-    ve y si `usuario` lo autoriza."""
+    espera: las facturas que esperan, con su monto solo a quien ve costos y en qué difieren de lo
+    pedido, la huella de lo que se ve y si `usuario` lo autoriza."""
     if pedido.numero is None:
         return None
     espera = facturado_de_mas.por_autorizar(pedido)
     if espera is None:
         return None
+    diferencias = facturado_de_mas.diferencias(pedido, espera, ve_costos=ve_costos)
     return {
         "esperan": [
             {
                 "folio": d.factura.folio_mostrado,
                 "fecha": d.factura.fecha_emision,
                 "espera": d.espera if ve_costos else None,
+                "diferencias": diferencias.get(d.factura.pk, []),
             }
             for d in espera.esperan
         ],

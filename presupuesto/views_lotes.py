@@ -10,9 +10,12 @@ Ninguna muestra montos.
 from dataclasses import dataclass
 
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 
 from cuentas import enviados
+from cuentas.acciones import Accion
+from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente, viviendas
 from presupuesto.acceso import LOTES, PARTIDAS
@@ -25,13 +28,13 @@ _DE_LAS_VIVIENDAS = (
     "orientar_vivienda",
     "agregar_vivienda",
     "volver_al_prototipo",
-    "orientacion_del_lote",
 )
 
 
 def lote(request, pk):
     """La ficha de un lote: la consulta quien ve los presupuestos y la edita quien puede; desde
-    aquí se dan de alta manzanas y etapas (y quedan asignadas a este lote)."""
+    aquí se dan de alta manzanas y etapas (y quedan asignadas a este lote). La ficha y sus altas
+    van en un solo envío (`_guardar_la_ficha`): si algo se rechaza, vuelve con lo escrito."""
     elegido = get_object_or_404(
         Lote.objects.select_related("renglon__presupuesto__obra", "manzana", "etapa"), pk=pk
     )
@@ -39,37 +42,79 @@ def lote(request, pk):
     obra = presupuesto.obra
     edita = LOTES.exigir(request.user, obra, envia=request.method == "POST")
     ve_arbol = PARTIDAS.abre(request.user, obra)
-    form = None
-    if edita:
-        inicial = {"manzana": elegido.manzana_id, "etapa": elegido.etapa_id}
-        form = FormularioDeLaFichaDelLote(request.POST or None, obra=obra, initial=inicial)
+    las_viviendas = viviendas.del_lote(elegido)
+    form = _formulario_de_la_ficha(request, elegido, obra, las_viviendas) if edita else None
+    nuevas = {de: enviados.texto(request.POST.get(f"nueva_{de}")) for de in ("manzana", "etapa")}
     if request.method == "POST":
         if any(boton in request.POST for boton in _DE_LAS_VIVIENDAS):
             _ajustar_viviendas(request, elegido)
             return redirect("presupuesto:lote", pk=elegido.pk)
-        if "nueva_manzana" in request.POST or "nueva_etapa" in request.POST:
-            _dar_de_alta(request, elegido, obra)
-            return redirect("presupuesto:lote", pk=elegido.pk)
-        if form.is_valid():
-            ficha_del_lote.cambiar(elegido, **form.cleaned_data)
-            messages.success(request, f"Ficha de {elegido} guardada.")
+        if form.is_valid() and _guardar_la_ficha(request, elegido, form.cleaned_data, nuevas):
             return redirect("presupuesto:lote", pk=elegido.pk)
     contexto = {
         "lote": elegido,
         "presupuesto": presupuesto,
         "obra": obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, obra),
         "retirado": not vigente.lotes(presupuesto, solo=[elegido]),
         "ve_arbol": ve_arbol,
         "form": form,
+        "nuevas": nuevas,
         "edita": edita,
-        "viviendas": viviendas.del_lote(elegido),
+        "viviendas": las_viviendas,
         "orientaciones": viviendas.ORIENTACIONES,
     }
     return render(request, "presupuesto/lote.html", contexto)
 
 
+def _formulario_de_la_ficha(request, elegido: Lote, obra: Obra, las_viviendas):
+    """La manzana, la etapa y, si el lote es la vivienda, su orientación. Lo que no viene en el
+    envío se queda como estaba."""
+    inicial = {
+        "manzana": elegido.manzana_id,
+        "etapa": elegido.etapa_id,
+        "orientacion_del_lote": elegido.orientacion,
+    }
+    datos = None
+    if request.method == "POST":
+        datos = {campo: valor or "" for campo, valor in inicial.items()} | request.POST.dict()
+        datos["orientacion_del_lote"] = enviados.texto(datos["orientacion_del_lote"])
+    return FormularioDeLaFichaDelLote(
+        datos,
+        obra=obra,
+        con_orientacion=las_viviendas.sin_niveles and not las_viviendas.retirado,
+        initial=inicial,
+    )
+
+
+def _guardar_la_ficha(request, elegido: Lote, ficha: dict, nuevas: dict[str, str]) -> bool:
+    """La ficha y, en el mismo envío, la manzana o la etapa nuevas (`nuevas`: su nombre, o vacío),
+    que quedan asignadas al lote. Todo o nada: si algo se rechaza, lo dice y no guarda."""
+    obra = elegido.renglon.presupuesto.obra
+    altas = {"manzana": ficha_del_lote.nueva_manzana, "etapa": ficha_del_lote.nueva_etapa}
+    hecho = []
+    try:
+        with transaction.atomic():
+            for de, dar_de_alta in altas.items():
+                if nuevas[de].strip() or request.POST.get("dar_de_alta") == de:
+                    ficha[de] = nueva = dar_de_alta(obra, nuevas[de])
+                    hecho.append(
+                        f"{de.capitalize()} «{nueva}» dada de alta y asignada a {elegido}."
+                    )
+            # También si el lote ya no la lleva (se retiró, o el prototipo ya tiene niveles) y la
+            # pantalla de antes la mandó: lo rechaza y dice por qué.
+            if "orientacion_del_lote" in ficha or "orientacion_del_lote" in request.POST:
+                viviendas.orientar_el_lote(elegido, ficha.get("orientacion_del_lote", ""))
+            ficha_del_lote.cambiar(elegido, manzana=ficha["manzana"], etapa=ficha["etapa"])
+    except (ficha_del_lote.FichaRechazada, viviendas.ViviendasRechazadas) as error:
+        messages.error(request, str(error))
+        return False
+    messages.success(request, " ".join([*hecho, f"Ficha de {elegido} guardada."]))
+    return True
+
+
 def _ajustar_viviendas(request, elegido: Lote) -> None:
-    """Una excepción de las viviendas del lote (o la orientación de un lote sin niveles)."""
+    """Una excepción de las viviendas del lote."""
     datos = request.POST
     try:
         if "quitar_vivienda" in datos:
@@ -87,12 +132,9 @@ def _ajustar_viviendas(request, elegido: Lote) -> None:
                 enviados.texto(datos.get("orientacion")),
             )
             hecho = f"Vivienda {vivienda} agregada a {elegido}."
-        elif "volver_al_prototipo" in datos:
+        else:
             viviendas.volver_al_prototipo(elegido)
             hecho = f"{elegido} tiene otra vez las viviendas del prototipo."
-        else:
-            viviendas.orientar_el_lote(elegido, enviados.texto(datos["orientacion_del_lote"]))
-            hecho = f"Orientación de {elegido} guardada."
     except viviendas.ViviendasRechazadas as error:
         messages.error(request, str(error))
         return
@@ -137,6 +179,7 @@ def viviendas_del_prototipo(request, pk):
     contexto = {
         "presupuesto": elegido,
         "obra": obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, obra),
         "edita": edita,
         "prototipo": prototipo,
         "capturado": capturado.items(),
@@ -176,28 +219,17 @@ def _viviendas(cuantas: int) -> str:
     return f"{cuantas} vivienda{'' if cuantas == 1 else 's'}"
 
 
-def _dar_de_alta(request, elegido: Lote, obra: Obra) -> None:
-    try:
-        if "nueva_manzana" in request.POST:
-            nueva = ficha_del_lote.nueva_manzana(
-                obra, enviados.texto(request.POST["nueva_manzana"])
-            )
-            ficha_del_lote.cambiar(elegido, manzana=nueva, etapa=elegido.etapa)
-        else:
-            nueva = ficha_del_lote.nueva_etapa(obra, enviados.texto(request.POST["nueva_etapa"]))
-            ficha_del_lote.cambiar(elegido, manzana=elegido.manzana, etapa=nueva)
-    except ficha_del_lote.FichaRechazada as error:
-        messages.error(request, str(error))
-        return
-    que = nueva._meta.verbose_name.capitalize()
-    messages.success(request, f"{que} «{nueva}» dada de alta y asignada a {elegido}.")
-
-
 def lotes(request, obra_pk):
     """Los lotes de la obra con su manzana y su etapa, filtrados por ambas y agrupados por una."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     LOTES.exigir(request.user, obra)
     filtro = ficha_del_lote.FiltroDeLotes(obra, request.GET)
     filas = ficha_del_lote.lotes_de_la_obra(obra, **filtro.elegidos)
-    contexto = {**filtro.contexto, "obra": obra, "filas": filas, "grupos": filtro.grupos(filas)}
+    contexto = {
+        **filtro.contexto,
+        "obra": obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, obra),
+        "filas": filas,
+        "grupos": filtro.grupos(filas),
+    }
     return render(request, "presupuesto/lotes.html", contexto)

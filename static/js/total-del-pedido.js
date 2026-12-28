@@ -149,5 +149,8 @@
 
   formulario.addEventListener("input", agendar);
   formulario.addEventListener("change", agendar);
+  // Al volver con «Atrás» (o al recargar), el navegador devuelve lo escrito después de que corrió
+  // este script y sin avisar: se rehace la cuenta.
+  window.addEventListener("pageshow", calcular);
   calcular();
 })();

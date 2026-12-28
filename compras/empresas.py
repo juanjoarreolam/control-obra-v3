@@ -1,8 +1,10 @@
 """Empresas del grupo: las razones sociales a cuyo nombre se emiten los pedidos.
 
     dar_de_alta(quien, nombre, *, clave, rfc, domicilio="", uso_del_cfdi="") -> Empresa
-    cambiar(quien, empresa, nombre, *, clave, rfc, domicilio="", uso_del_cfdi=None)
-                                               # sin uso_del_cfdi, conserva el habitual
+    cambiar(quien, empresa, nombre, *, clave, rfc, domicilio="", uso_del_cfdi=None, mostrado=None)
+                                               # sin uso_del_cfdi, conserva el habitual; con lo
+                                               # `mostrado` en la pantalla, guarda solo lo que
+                                               # se cambió en ella (`cuentas.lo_mostrado`)
     todas() -> QuerySet[Empresa]               # por nombre
 
     prefijo_del_logo(empresa) -> str           # para `archivos.subida(..., formato=LOGOS)`
@@ -12,12 +14,12 @@
     bloquear(empresa) -> Empresa               # su candado, releída
 
 Las da de alta y cambia el administrador (la vista pide `ADMINISTRAR_EMPRESAS`); cada cambio
-queda en el historial. Nombre y clave son únicos sin distinguir mayúsculas. Cambiar la clave
-cambia cómo se ven los folios ya emitidos, pero no sus números. El RFC es obligatorio y único:
-es el que la reconoce como receptora de una factura; se guarda en mayúsculas y sin espacios, con
-la forma del SAT. Mientras tenga comprobantes, su RFC no se cambia: el comprobante no guarda el
-RFC receptor con que llegó, y su estatus se consulta al SAT con el de la empresa. El
-uso habitual del CFDI es opcional: una clave de `UsoDelCfdi`, o vacío.
+queda en el historial, con lo que decía antes. Nombre y clave son únicos sin distinguir
+mayúsculas. Cambiar la clave cambia cómo se ven los folios ya emitidos, pero no sus números. El
+RFC es obligatorio y único: es el que la reconoce como receptora de una factura; se guarda en
+mayúsculas y sin espacios, con la forma del SAT. Mientras tenga comprobantes, su RFC no se
+cambia: el comprobante no guarda el RFC receptor con que llegó, y su estatus se consulta al SAT con
+el de la empresa. El uso habitual del CFDI es opcional: una clave de `UsoDelCfdi`, o vacío.
 
 El logo se sube directo al bucket (`archivos`, con la ficha de su prefijo: la de una empresa no
 sirve para otra) y, al guardarlo, el servidor lo abre: rechaza lo que no sea un PNG o un JPEG
@@ -25,7 +27,8 @@ legible y guarda una copia reducida a su caja (`compras.imagenes`), que es la qu
 PDF. No hay historial de imágenes aparte: en el bucket nada se sobrescribe.
 
 La empresa no tiene firma de autorización: es de la obra (`compras.firmas_de_autorizacion`).
-Su candado (`bloquear`) es el de sus folios: lo toma la emisión de un pedido (ADR 0010).
+Su candado (`bloquear`) lo toman la emisión de un pedido, para sus folios, y `cambiar`, para
+comparar con lo que la empresa dice en ese momento (ADR 0010).
 """
 
 from django.db import transaction
@@ -36,6 +39,8 @@ from compras import imagenes
 from compras import rfc as rfc_
 from compras.models import Empresa, UsoDelCfdi
 from cuentas import historial
+from cuentas.historial import Dato
+from cuentas.lo_mostrado import lo_que_queda
 
 # El formato propio del logo: el mismo que hoy tiene `archivos.FIRMAS`, pero aparte, para que
 # relajar el de las firmas no relaje el del logo.
@@ -61,7 +66,8 @@ class EmpresaRechazada(Exception):
 def dar_de_alta(
     quien, nombre: str, *, clave: str, rfc: str, domicilio: str = "", uso_del_cfdi: str = ""
 ) -> Empresa:
-    datos = _validar(nombre, clave, rfc, domicilio, uso_del_cfdi)
+    datos = _limpios(nombre, clave, rfc, domicilio, uso_del_cfdi)
+    _validar(datos)
     empresa = Empresa.objects.create(**datos)
     con_uso = ""
     if empresa.uso_del_cfdi:
@@ -80,25 +86,39 @@ def cambiar(
     rfc: str,
     domicilio: str = "",
     uso_del_cfdi: str | None = None,
+    mostrado: dict | None = None,
 ) -> None:
-    """Sin `uso_del_cfdi` (None) conserva el uso habitual; "" lo quita."""
-    uso_anterior = empresa.uso_del_cfdi
+    """Sin `uso_del_cfdi` (None) conserva el uso habitual; "" lo quita. Toma la empresa y compara
+    con lo que dice en ese momento: `lo_mostrado.Cambiaron`, sin cambiar nada, si otro cambió lo
+    mismo que quien envía la pantalla. Sin cambios no deja renglón en el historial."""
+    tomada = bloquear(empresa)
     if uso_del_cfdi is None:
-        uso_del_cfdi = uso_anterior
-    datos = _validar(nombre, clave, rfc, domicilio, uso_del_cfdi, salvo=empresa)
-    if datos["rfc"] != empresa.rfc:
-        _rechazar_con_comprobantes(empresa)
+        uso_del_cfdi = tomada.uso_del_cfdi
+    enviado = _limpios(nombre, clave, rfc, domicilio, uso_del_cfdi)
+    datos = lo_que_queda(mostrado, enviado, {campo: getattr(tomada, campo) for campo in enviado})
+    _validar(datos, salvo=tomada)
+    if datos["rfc"] != tomada.rfc:
+        _rechazar_con_comprobantes(tomada)
     for campo, valor in datos.items():
         setattr(empresa, campo, valor)
     empresa.save(update_fields=list(datos))
-    descripcion = f"Cambió la empresa «{empresa}» ({empresa.clave})."
-    if empresa.uso_del_cfdi != uso_anterior:
-        descripcion += (
-            f" Uso habitual del CFDI: {empresa.get_uso_del_cfdi_display()}."
-            if empresa.uso_del_cfdi
-            else " Quedó sin uso habitual del CFDI."
-        )
-    historial.registrar(quien, descripcion)
+    historial.registrar_cambio(
+        quien,
+        f"Cambió la empresa «{tomada}» ({tomada.clave})",
+        _para_el_historial(tomada),
+        _para_el_historial(empresa),
+        detalle={"empresa": empresa.pk},
+    )
+
+
+def _para_el_historial(empresa: Empresa) -> dict[str, Dato]:
+    return {
+        "nombre": Dato("nombre", empresa.nombre),
+        "clave": Dato("clave", empresa.clave),
+        "rfc": Dato("RFC", empresa.rfc),
+        "domicilio": Dato("domicilio", empresa.domicilio),
+        "uso_del_cfdi": Dato("uso habitual del CFDI", empresa.get_uso_del_cfdi_display()),
+    }
 
 
 def todas() -> QuerySet[Empresa]:
@@ -131,7 +151,7 @@ def quitar_logo(quien, empresa: Empresa) -> None:
 
 def bloquear(empresa: Empresa) -> Empresa:
     """Toma el candado de la empresa (dentro de la transacción de quien la opera) y la devuelve
-    releída: el de sus folios."""
+    releída."""
     return Empresa.objects.select_for_update(of=("self",)).get(pk=empresa.pk)
 
 
@@ -149,11 +169,21 @@ def _rechazar_con_comprobantes(empresa: Empresa) -> None:
         )
 
 
-def _validar(nombre, clave, rfc, domicilio, uso_del_cfdi, *, salvo: Empresa | None = None) -> dict:
-    nombre = " ".join((nombre or "").split())
-    clave = (clave or "").strip().upper()
-    rfc = rfc_.limpio(rfc)
-    uso_del_cfdi = (uso_del_cfdi or "").strip().upper()
+def _limpios(nombre, clave, rfc, domicilio, uso_del_cfdi) -> dict[str, str]:
+    """Los datos de la empresa como se guardan."""
+    return {
+        "nombre": " ".join((nombre or "").split()),
+        "clave": (clave or "").strip().upper(),
+        "rfc": rfc_.limpio(rfc),
+        "domicilio": (domicilio or "").strip(),
+        "uso_del_cfdi": (uso_del_cfdi or "").strip().upper(),
+    }
+
+
+def _validar(datos: dict[str, str], *, salvo: Empresa | None = None) -> None:
+    """`EmpresaRechazada` si los `datos`, ya limpios, no se pueden guardar."""
+    nombre, clave, rfc = datos["nombre"], datos["clave"], datos["rfc"]
+    uso_del_cfdi = datos["uso_del_cfdi"]
     if uso_del_cfdi and uso_del_cfdi not in UsoDelCfdi.values:
         raise EmpresaRechazada(f"«{uso_del_cfdi}» no es un uso del CFDI del catálogo del SAT.")
     if not nombre:
@@ -172,10 +202,3 @@ def _validar(nombre, clave, rfc, domicilio, uso_del_cfdi, *, salvo: Empresa | No
     otra = otras.filter(rfc=rfc).first()
     if otra is not None:
         raise EmpresaRechazada(f"El RFC {rfc} ya es de la empresa «{otra}».", campo="rfc")
-    return {
-        "nombre": nombre,
-        "clave": clave,
-        "rfc": rfc,
-        "domicilio": (domicilio or "").strip(),
-        "uso_del_cfdi": uso_del_cfdi,
-    }

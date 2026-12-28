@@ -100,7 +100,36 @@ def test_volver_desde_proveedores_a_la_cotizacion_sigue_funcionando(client, g):
     respuesta = client.post(url, {"nombre": "Cemex"})
 
     assert f'<a href="{cotizacion}">Volver</a>' in pagina
-    assert respuesta.url == cotizacion
+    assert respuesta.url == f"{cotizacion}?proveedor={Proveedor.objects.get().pk}"
+
+
+def test_tras_darlo_de_alta_la_cotizacion_lo_trae_elegido(client, g, cemento):
+    _requisitar(g, cemento, "3")
+    cemex = proveedores.dar_de_alta(g.compras, "Cemex")
+    elegida = _cotizar(g, "Cemex", Precio(cemento, D("285")))
+    client.force_login(g.compras)
+
+    def elegido(html: str) -> list[str]:
+        campo = re.search(r'<select name="proveedor".*?</select>', html, re.DOTALL)[0]
+        return re.findall(r"<option value=\"\d+\" selected>([^<]*)</option>", campo)
+
+    for numero, captura in enumerate(
+        [
+            reverse("compras:nueva_cotizacion", args=[g.obra.pk]),
+            # La que ya traía otro en la dirección lo cambia por el nuevo.
+            f"{reverse('compras:nueva_cotizacion', args=[g.obra.pk])}?proveedor={cemex.pk}",
+            reverse("compras:cotizacion", args=[elegida.pk]),
+        ]
+    ):
+        url = f"{reverse('compras:proveedores')}?{urlencode({'siguiente': captura})}"
+        nombre = f"Aceros del Norte {numero}"
+        assert elegido(client.get(captura).text) != [nombre]
+
+        regreso = client.post(url, {"nombre": nombre}, follow=True)
+
+        assert regreso.status_code == 200
+        assert elegido(regreso.text) == [nombre]
+        assert regreso.request["QUERY_STRING"].count("proveedor=") == 1
 
 
 def test_un_proveedor_repetido_no_se_da_de_alta(client, g):
@@ -250,6 +279,25 @@ def test_dias_de_credito_sin_credito_no_se_capturan_en_pantalla(client, g, cemen
 
     assert respuesta.status_code == 200
     assert "solo con crédito" in respuesta.text
+    assert not Cotizacion.objects.exists()
+
+
+def test_una_cotizacion_con_el_ano_mal_escrito_vuelve_con_lo_capturado(client, g, cemento):
+    _requisitar(g, cemento, "3")
+    cemex = proveedores.dar_de_alta(g.compras, "Cemex")
+    client.force_login(g.compras)
+    en_un_ano = timezone.localdate() + datetime.timedelta(days=365)
+
+    respuesta = client.post(
+        reverse("compras:nueva_cotizacion", args=[g.obra.pk]),
+        {**_datos(cemex.pk, {cemento: "100"}), "fecha": en_un_ano.isoformat()},
+    )
+
+    assert respuesta.status_code == 200
+    (errores,) = re.findall(r'<ul class="errorlist.*?</ul>', respuesta.text, re.S)
+    assert "La fecha de la cotización no puede ser futura." in errores
+    (campo,) = re.findall(rf'<input[^>]*name="precio-i{cemento.pk}"[^>]*>', respuesta.text)
+    assert 'value="100"' in campo
     assert not Cotizacion.objects.exists()
 
 
@@ -459,6 +507,24 @@ def test_la_lista_muestra_las_50_cotizaciones_mas_recientes_de_la_mas_reciente_a
 
     enlazadas = [int(pk) for pk in re.findall(r'href="/compras/cotizaciones/(\d+)/"', pantalla)]
     assert enlazadas == [c.pk for c in mas_recientes]
+    # El encabezado dice que hay más y cuántas son en total.
+    assert texto(elemento(pantalla, "#capturadas")) == "Capturadas las últimas 50 de 55"
+
+
+@pytest.mark.parametrize("cuantas", [2, 50])
+def test_si_caben_todas_el_encabezado_solo_dice_cuantas_cotizaciones_hay(client, g, cuantas):
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    Cotizacion.objects.bulk_create(
+        Cotizacion(
+            obra=g.obra, proveedor=cemex, capturada_por=g.compras, fecha=datetime.date(2026, 1, 9)
+        )
+        for _ in range(cuantas)
+    )
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:cotizaciones", args=[g.obra.pk])).text
+
+    assert texto(elemento(pantalla, "#capturadas")) == f"Capturadas {cuantas}"
 
 
 def test_el_comparativo_de_un_articulo_de_la_bolsa_solo_trae_precios(client, g):

@@ -20,7 +20,8 @@ from almacen import unidades
 from almacen.models import UnidadPorOmision
 from compras import bolsa, empresas, proveedores, requisiciones
 from compras.models import Cotizacion, Pedido, RenglonDeRequisicion
-from compras.tests.pdf_de_la_solicitud import cantidad_y_unidad, lineas_del_pdf
+from compras.tests.hojas_del_pdf import trozos
+from compras.tests.pdf_de_la_solicitud import cantidad_y_unidad
 from compras.tests.utiles import arboleda, cemento_en_ton_con_pza, pza_deja_de_aplicar
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
@@ -111,7 +112,7 @@ def _descargar(client, g, empresa, **campos):
 def _del_pdf(respuesta, descripcion: str) -> tuple[str, str]:
     """La cantidad y la unidad del renglón del PDF de `descripcion`."""
     assert respuesta["Content-Type"] == "application/pdf"
-    return cantidad_y_unidad(lineas_del_pdf(respuesta.content), descripcion)
+    return cantidad_y_unidad(respuesta.content, descripcion)
 
 
 def _anotadas() -> list[tuple]:
@@ -253,7 +254,7 @@ def test_el_pdf_sale_en_la_unidad_elegida_con_lo_escrito_y_sin_la_equivalencia(
     respuesta = _descargar(client, g, robledo, **cemento_en, **{f"cantidad-i{cemento.pk}": "298"})
 
     assert _del_pdf(respuesta, "Cemento gris") == ("298", "PZA")
-    pdf = " ".join(lineas_del_pdf(respuesta.content))
+    pdf = " ".join(trozos(respuesta.content))
     assert "0.00672" not in pdf and "TON" not in pdf
 
 
@@ -294,7 +295,7 @@ def test_requisitado_en_pza_y_con_la_de_opus_elegida_el_pdf_dice_ton(
     )
 
     assert _del_pdf(respuesta, "Cemento gris") == ("0.336", "TON")
-    assert "PZA" not in lineas_del_pdf(respuesta.content)
+    assert "PZA" not in trozos(respuesta.content)
 
 
 def test_requisitado_en_la_unidad_de_opus_anterior_el_pdf_sale_en_la_nueva(
@@ -425,7 +426,7 @@ def test_la_unidad_de_un_renglon_sin_marcar_no_impide_el_pdf(client, g, cemento,
     respuesta = _descargar(client, g, robledo, **datos)
 
     assert _del_pdf(respuesta, "Arena") == ("1", "viaje")
-    assert "Cemento gris" not in lineas_del_pdf(respuesta.content)
+    assert "Cemento gris" not in trozos(respuesta.content)
     # Control: marcado, el mismo cemento en «viaje» sí impide el PDF.
     marcado = _descargar(client, g, robledo, **datos, **{f"incluir-i{cemento.pk}": "on"})
     assert marcado["Content-Type"].startswith("text/html")

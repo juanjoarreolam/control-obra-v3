@@ -386,7 +386,9 @@ def test_en_una_unidad_de_compra_los_restos_de_tres_lotes_cuentan_cada_uno_su_pa
     # En caja, sin «Máx»; en bulto, 0.0004 por lote.
     assert _maximos(html, cemento) == {"bulto": "0.0012", "kilo": "0.066", "caja": "0"}
     # Escribir 0.0013 bulto avisa y pide motivo, como hoy.
-    assert _de_opus(html, cemento)["aviso-de-motivo"] == "Rebasa lo por requisitar: 0.0012 bulto."
+    assert _de_opus(html, cemento)["aviso-de-motivo"] == (
+        "Te pasas por {exceso} bulto: pides {pides} y quedan 0.0012. Escribe el motivo."
+    )
     assert _pide_motivo(client.post(url, {f"cantidad-{cemento.pk}": "0.0013"}), cemento)
     assert not borrador.renglones.exists()
 
@@ -445,9 +447,11 @@ def test_en_una_unidad_de_compra_el_equivalente_en_opus_es_lo_que_se_lee(
     }
     # El aviso de rebasar lo por requisitar dice el mismo equivalente; hoy «= -0 bulto de Opus».
     assert {u["nombre"]: u["aviso-de-motivo"] for u in en_unidades} == {
-        "bulto": "Rebasa lo por requisitar: 0 bulto.",
-        "kilo": "Rebasa lo por requisitar: 0 kilo = 0 bulto de Opus.",
-        "caja": "Rebasa lo por requisitar: 0 caja = 0 bulto de Opus.",
+        "bulto": "Te pasas por {exceso} bulto: pides {pides} y quedan 0. Escribe el motivo.",
+        "kilo": "Te pasas por {exceso} kilo: pides {pides} y quedan 0 kilo = 0 bulto de Opus. "
+        "Escribe el motivo.",
+        "caja": "Te pasas por {exceso} caja: pides {pides} y quedan 0 caja = 0 bulto de Opus. "
+        "Escribe el motivo.",
     }
 
 

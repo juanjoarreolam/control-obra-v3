@@ -22,7 +22,8 @@
 //   [data-ventana-aviso]      el error; que ya existe, con «Elegirla»; o los parecidos
 //                             [data-ventana-parecidos], con [data-ventana-de-todos-modos]
 //   [data-ventana-agregar]    da de alta
-//   [data-ventana-cancelar]   cierra sin cambiar nada (también Esc)
+//   [data-ventana-cancelar]   cierra sin cambiar nada (también Esc), ni con un alta en camino: si
+//                             el servidor la guarda, el insumo ya tiene la unidad, sin elegirla
 //
 // Si el selector va en una emergente ([popover]), la ventana se abre dentro de ella: un popover se
 // cierra al abrir encima un <dialog> modal que no lleva dentro, o al tocar fuera de él. Así la
@@ -54,7 +55,7 @@
   var aviso = ventana.querySelector("[data-ventana-aviso]");
   var lectura = ventana.querySelector("[data-ventana-lectura]");
   var agregar = ventana.querySelector("[data-ventana-agregar]");
-  var abierta = null; // { enlace, pk, selector }: desde dónde se abrió
+  var abierta = null; // { enlace, pk, selector }: desde dónde se abrió; cerrada, null
   var busqueda = 0; // la última búsqueda: una respuesta vieja no pisa a la nueva
   var leida = 0; // la última lectura de la equivalencia, igual
   var espera = null;
@@ -155,6 +156,7 @@
       lugar.appendChild(ventana);
     }
     formulario.reset();
+    agregar.disabled = false; // un alta que se canceló en camino la dejó apagada
     busqueda += 1;
     leida += 1;
     catalogo.textContent = "";
@@ -296,6 +298,7 @@
     if (!abierta) {
       return;
     }
+    var pedida = abierta; // cancelada, o abierta otra vez, la respuesta ya no es de esta ventana
     var datos = new FormData(formulario);
     if (confirmado) {
       datos.set("confirmar", "1");
@@ -318,6 +321,9 @@
           });
       })
       .then(function (r) {
+        if (abierta !== pedida) {
+          return;
+        }
         if (r.cuerpo.unidad) {
           elegir(r.cuerpo.unidad);
         } else if (r.cuerpo.ya_existe) {
@@ -333,10 +339,14 @@
         }
       })
       .catch(function () {
-        avisar("No se pudo dar de alta la unidad. Revisa la conexión e intenta de nuevo.");
+        if (abierta === pedida) {
+          avisar("No se pudo dar de alta la unidad. Revisa la conexión e intenta de nuevo.");
+        }
       })
       .finally(function () {
-        agregar.disabled = false;
+        if (abierta === pedida) {
+          agregar.disabled = false;
+        }
       });
   }
 
@@ -389,5 +399,6 @@
     window.clearTimeout(esperaDeLectura);
     busqueda += 1;
     leida += 1;
+    abierta = null;
   });
 })();

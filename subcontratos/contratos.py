@@ -65,12 +65,14 @@ autorizar no avisa.
     plan_del_cambio(cambio) -> PlanDelCambio          # lo que su autorización aplicaría hoy: de
                                                       # lo que entra, su lote de hoy, su paso, su
                                                       # precio y lo que cuenta en el monto; de lo
-                                                      # que sale, lo devengado que conserva; o
-                                                      # por qué hoy se rechazaría
-    planes_de_los_cambios(cambios) -> {pk del cambio: PlanDelCambio}
+                                                      # que sale, lo devengado que conserva; de
+                                                      # cada precio, de cuánto a cuánto pasa y
+                                                      # con él el monto; o por qué hoy se
+                                                      # rechazaría
+    planes_de_los_cambios(cambios, alcances=None) -> {pk del cambio: PlanDelCambio}
                                                       # el de varios, con una lectura de cada
-                                                      # contrato y del saldo inicial de avance
-                                                      # por obra
+                                                      # contrato, de su alcance y del saldo
+                                                      # inicial de avance por obra
     lectura_de_opus(contrato) -> LecturaDeOpus       # cómo se lee su importe de Opus: completo
                                                       # (subcontrato) o su mano de obra (destajo),
                                                       # a salario base o real
@@ -201,7 +203,7 @@ from subcontratos.models import (
 CERO = Decimal("0.00")
 CIEN = Decimal(100)
 SALDO_ABIERTO = (
-    "La obra tiene abierto su saldo inicial de avance: el paso base de cada lote aún no se "
+    "La obra tiene abierto su saldo inicial de avance: el avance base de cada lote aún no se "
     "conoce. Se autoriza cuando control de obra lo cierre."
 )
 # El nombre de la retención al contratista que la migración les dio a los contratos que ya había.
@@ -875,8 +877,23 @@ class RenglonEnElAlcance:
     @property
     def monto(self) -> Decimal:
         """Lo que sigue, de su paso base a 100 %, más lo devengado por lo que salió (ADR 0021)."""
-        lo_que_sigue = sum((importe(self.precio, self.desde(f), 100) for f in self.partidas), CERO)
-        return lo_que_sigue + self.devengado_de_lo_que_salio
+        return self.monto_a(self.precio, {})
+
+    def monto_a(self, precio: Decimal, salen: dict[int, int]) -> Decimal:
+        """El monto que tendría a ese `precio` si además salieran las partidas × lote de `salen`,
+        {pk: el paso con que saldría}."""
+        de_las_que_estan = (
+            importe(precio, self.desde(f), salen.get(f.pk, 100)) for f in self.partidas
+        )
+        de_las_quitadas = (importe(precio, f.paso_base, f.paso_al_quitar) for f in self.quitadas)
+        return sum(de_las_que_estan, CERO) + sum(de_las_quitadas, CERO)
+
+    @property
+    def ya_hecho(self) -> Decimal:
+        """Lo que `monto` no cuenta de lo que sigue en el alcance, a su precio: lo anterior al paso
+        desde el que cuenta cada partida × lote."""
+        cuenta = sum((importe(self.precio, self.desde(f), 100) for f in self.partidas), CERO)
+        return self.precio * len(self.partidas) - cuenta
 
     def desde(self, fila: PartidaDelAlcance) -> int:
         """El paso desde el que cuenta en el monto: su paso base o, mientras el contrato no se
@@ -1010,18 +1027,34 @@ class QueSale:
 
 
 @dataclass(frozen=True)
+class QueCambiaDePrecio:
+    """Un renglón del alcance al que un cambio por autorizar le cambia el precio, de `anterior` a
+    `precio`, como lo haría su autorización hoy. `lotes`: en cuántos de los que ya tenía y
+    conserva (0 si la posición no tiene lotes). `monto_antes` y `monto_despues`: el monto del
+    contrato sin este precio y con él, con lo que entra y sale en el mismo cambio y los precios
+    anteriores a este ya contados: el último es el que quedaría."""
+
+    renglon: RenglonDelAlcance
+    anterior: Decimal
+    precio: Decimal
+    lotes: int
+    monto_antes: Decimal
+    monto_despues: Decimal
+
+
+@dataclass(frozen=True)
 class PlanDelCambio:
     """Lo que la autorización de un cambio por autorizar aplicaría si se diera hoy
-    (`plan_del_cambio`): lo que entra y lo que sale; los precios que cambian, (renglón, precio);
-    el IVA nuevo (None si no cambia); lo que hace con cada retención (`retenciones`), y los
-    anticipos que agrega, (monto, fecha), y los que quita. O, si hoy la revisión lo rechazaría,
-    `rechazo`: el mensaje con que se rechaza al autorizarlo, y nada más; `lo_detiene_el_saldo` si
-    ese rechazo es el del saldo inicial de avance abierto: entonces no se ofrece autorizarlo. Con
-    otra razón sí, y autorizarlo contesta esa razón."""
+    (`plan_del_cambio`): lo que entra y lo que sale; los precios que cambian, en el orden en que
+    los dice el cambio; el IVA nuevo (None si no cambia); lo que hace con cada retención
+    (`retenciones`), y los anticipos que agrega, (monto, fecha), y los que quita. O, si hoy la
+    revisión lo rechazaría, `rechazo`: el mensaje con que se rechaza al autorizarlo, y nada más;
+    `lo_detiene_el_saldo` si ese rechazo es el del saldo inicial de avance abierto: entonces no se
+    ofrece autorizarlo. Con otra razón sí, y autorizarlo contesta esa razón."""
 
     entran: list[QueEntra] = field(default_factory=list)
     salen: list[QueSale] = field(default_factory=list)
-    precios: list[tuple[RenglonDelAlcance, Decimal]] = field(default_factory=list)
+    precios: list[QueCambiaDePrecio] = field(default_factory=list)
     iva: Decimal | None = None
     retenciones: list[CambioDeRetencion] = field(default_factory=list)
     anticipos: list[tuple[Decimal, datetime.date]] = field(default_factory=list)
@@ -1038,18 +1071,32 @@ def plan_del_cambio(cambio: CambioAlContrato) -> PlanDelCambio:
     return planes_de_los_cambios([cambio])[cambio.pk]
 
 
-def planes_de_los_cambios(cambios: Iterable[CambioAlContrato]) -> dict[int, PlanDelCambio]:
+def planes_de_los_cambios(
+    cambios: Iterable[CambioAlContrato],
+    alcances: dict[int, list[RenglonEnElAlcance]] | None = None,
+) -> dict[int, PlanDelCambio]:
     """El `plan_del_cambio` de cada uno de esos cambios por autorizar, por su pk. Cada contrato se
     lee como está hoy, una vez, como lo relee la autorización, y no como lo traiga el cambio en
     memoria. El saldo inicial de avance se lee una vez por obra, y solo si algún cambio mete
-    partidas: la pantalla del contrato no lo lee una vez por cambio."""
+    partidas: la pantalla del contrato no lo lee una vez por cambio. El alcance, solo si alguno
+    cambia un precio, y una vez por contrato; `alcances`: los que ya se leyeron, por el pk de su
+    contrato."""
     cambios = list(cambios)
     hoy, abierto = timezone.localdate(), functools.cache(saldo_inicial.abierto)
+    leidos = dict(alcances or {})
+
+    def el_alcance(contrato: ContratoConContratista) -> list[RenglonEnElAlcance]:
+        if contrato.pk not in leidos:
+            leidos[contrato.pk] = alcance(contrato)
+        return leidos[contrato.pk]
+
     como_estan = ContratoConContratista.objects.select_related("obra").in_bulk(
         {cambio.contrato_id for cambio in cambios}
     )
     return {
-        cambio.pk: _plan_del_cambio(como_estan[cambio.contrato_id], cambio, hoy, abierto)
+        cambio.pk: _plan_del_cambio(
+            como_estan[cambio.contrato_id], cambio, hoy, abierto, el_alcance
+        )
         for cambio in cambios
     }
 
@@ -1059,6 +1106,7 @@ def _plan_del_cambio(
     cambio: CambioAlContrato,
     hoy: datetime.date,
     abierto: Callable[[int], bool],
+    el_alcance: Callable[[ContratoConContratista], list[RenglonEnElAlcance]],
 ) -> PlanDelCambio:
     try:
         plan = _revisar(contrato, cambio, hoy, abierto)
@@ -1067,11 +1115,12 @@ def _plan_del_cambio(
             rechazo=str(rechazo), lo_detiene_el_saldo=isinstance(rechazo, _SaldoAbierto)
         )
     precios = {renglon.pk: precio for renglon, precio in plan.precios}
+    entran = [
+        QueEntra(partida, plan.pasos[(partida.pk, lote)], precio)
+        for _, partida, lote, precio in plan.entran
+    ]
     return PlanDelCambio(
-        entran=[
-            QueEntra(partida, plan.pasos[(partida.pk, lote)], precio)
-            for _, partida, lote, precio in plan.entran
-        ],
+        entran=entran,
         salen=[
             QueSale(
                 fila,
@@ -1080,7 +1129,7 @@ def _plan_del_cambio(
             )
             for fila in plan.salen
         ],
-        precios=plan.precios,
+        precios=_los_precios(contrato, plan, entran, el_alcance(contrato)) if precios else [],
         iva=plan.iva,
         retenciones=plan.retenciones,
         anticipos=plan.anticipos,
@@ -1762,6 +1811,28 @@ def _revisar(
     pares += [(partida, lote) for _, partida, lote, _ in plan.entran]
     plan.pasos = capturas.pasos(pares, al=hoy) if pares else {}
     return plan
+
+
+def _los_precios(
+    contrato: ContratoConContratista,
+    plan: _Plan,
+    entran: list[QueEntra],
+    renglones: list[RenglonEnElAlcance],
+) -> list[QueCambiaDePrecio]:
+    """Los precios que cambia el plan, cada uno con el monto del contrato (`renglones`: su
+    `alcance`) antes y después de él: parte del que dejan lo que entra y lo que sale."""
+    salen = {f.pk: plan.pasos[(f.partida_id, f.lote_id)] for f in plan.salen}
+    va = contrato.ya_estimado + sum((e.cuenta for e in entran), CERO)
+    va += sum((r.monto_a(r.precio, salen) for r in renglones), CERO)
+    del_renglon = {r.renglon.pk: r for r in renglones}
+    precios = []
+    for renglon, precio in plan.precios:
+        en_el_alcance = del_renglon[renglon.pk]
+        antes, anterior = va, renglon.precio
+        va += en_el_alcance.monto_a(precio, salen) - en_el_alcance.monto_a(anterior, salen)
+        lotes = sum(f.lote_id is not None and f.pk not in salen for f in en_el_alcance.partidas)
+        precios.append(QueCambiaDePrecio(renglon, anterior, precio, lotes, antes, va))
+    return precios
 
 
 def _resolver(quien, cambio: CambioAlContrato, estado, motivo: str = "") -> None:

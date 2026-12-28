@@ -49,6 +49,7 @@ from typing import NamedTuple
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.forms import BoundField
 from django.http import Http404, HttpResponse
@@ -107,14 +108,24 @@ from compras.models import (
 )
 from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
+from cuentas.listas import en_lista
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
+from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo, PartidaDeControl
+from presupuesto.partidas import FUERA_DE_LOS_LOTES
 from presupuesto.por_partida import por_partida_y_lote
+
+# Las requisiciones enviadas y lo pedido a la bolsa por página, como «Pedidos de la obra».
+REQUISICIONES_POR_PAGINA = 100
+ARTICULOS_POR_PAGINA = 100
 
 
 def lista(request, obra_pk):
+    """Las requisiciones de la obra: el borrador de quien entra, las propuestas y las enviadas, de
+    la más nueva a la más vieja, en páginas de `REQUISICIONES_POR_PAGINA` (una página que no
+    existe lleva a la última)."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = REQUISICIONES.exigir(request.user, obra)
     enviadas = (
@@ -124,12 +135,13 @@ def lista(request, obra_pk):
     )
     if not ve_todas_las_requisiciones(request.user, obra):
         enviadas = enviadas.filter(pedida_por=request.user)
+    pagina = Paginator(enviadas, REQUISICIONES_POR_PAGINA).get_page(request.GET.get("pagina"))
     contexto = {
         "obra": obra,
         "edita": edita,
         "borrador": requisiciones.borrador_de(request.user, obra) if edita else None,
         "propuestas": list(propuestas.de_la_obra(obra)) if edita else [],
-        "enviadas": enviadas[:200],
+        "pagina": pagina,
     }
     return render(request, "compras/requisiciones.html", contexto)
 
@@ -349,23 +361,49 @@ def _por_partida(renglones):
 
 
 def agregar(request, pk):
-    """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL."""
+    """Los cuatro pasos de la captura de un renglón, según lo que ya trae la URL. La posición es la
+    de la primera partida elegida que siga vigente; si no queda ninguna, se vuelve al paso 1. Con
+    «Siguiente» del paso 2 sin marcar un lote, solo viene de qué partida son los lotes (`de=`): se
+    queda en ese paso, que lo pide."""
     elegida = _sin_enviar(request, pk)
     partidas = _partidas_elegidas(request, elegida)
+    sin_marcar = not partidas
+    if sin_marcar:
+        partidas = _partidas_elegidas(request, elegida, en="de")
     if not partidas:
         return _paso_partida(request, elegida)
-    posicion = vigente.posicion(partidas[0])
+    posicion = next(filter(None, map(vigente.posicion, partidas)), None)
     if posicion is None:
-        messages.info(request, f"«{partidas[0]}» ya no está en el presupuesto vigente.")
+        ya_no = "ya no está" if len(partidas) == 1 else "ya no están"
+        salieron = en_lista([f"«{p}»" for p in partidas])
+        messages.info(request, f"{salieron} {ya_no} en el presupuesto vigente.")
         return redirect("compras:agregar", pk=elegida.pk)
     de_la_posicion = {p.pk for p in posicion.partidas}
-    partidas = [p for p in partidas if p.pk in de_la_posicion]
+    elegidas, partidas = partidas, [p for p in partidas if p.pk in de_la_posicion]
+    if sin_marcar and posicion.con_lotes:
+        messages.info(request, "Marca al menos un lote.")
+        return _paso_lotes(request, elegida, posicion, partidas)
     if request.GET.get("lotes") and posicion.con_lotes:
         return _paso_lotes(request, elegida, posicion, partidas)
     insumos = _insumos_elegidos(request, elegida)
     if not insumos or request.GET.get("buscar"):
         return _paso_insumo(request, elegida, posicion, partidas, insumos)
-    return _paso_cantidad(request, elegida, posicion, partidas, insumos)
+    cambio = _la_lista_cambio(request, elegidas, partidas) if request.method == "POST" else ""
+    return _paso_cantidad(request, elegida, posicion, partidas, insumos, cambio=cambio)
+
+
+def _la_lista_cambio(request, elegidas, partidas) -> str:
+    """Lo que se dice al enviar el paso 4 si una de las partidas de la dirección (`p=`) ya no va
+    en `partidas`, las que quedan en su posición: `LA_LISTA_CAMBIO` y, de las `elegidas`, cuáles
+    salieron. La que control de obra quitó ya no está para nombrarla. "" si van todas."""
+    van = {p.pk for p in partidas}
+    if set(enviados.enteros(request.GET.getlist("p"))) <= van:
+        return ""
+    salieron = [str(p) for p in elegidas if p.pk not in van]
+    if not salieron:
+        return LA_LISTA_CAMBIO
+    ya_no = "Ya no está" if len(salieron) == 1 else "Ya no están"
+    return f"{LA_LISTA_CAMBIO} {ya_no} en la lista: {en_lista(salieron)}."
 
 
 def agregar_por_insumo(request, pk):
@@ -391,7 +429,7 @@ def agregar_por_insumo(request, pk):
     presupuestos = _lotes_por_presupuesto(elegida.obra)
     if not any(lotes for _, lotes in presupuestos):
         todos = [(presupuesto, lotes, False) for presupuesto, lotes in presupuestos]
-        return _paso_cantidades_por_insumo(request, elegida, insumos, todos, saldos)
+        return _paso_cantidades_por_insumo(request, elegida, insumos, todos, saldos, [])
     if not request.GET.get("cantidades"):
         return _paso_lotes_por_insumo(request, elegida, insumos, presupuestos)
     marcados = set(enviados.enteros(request.GET.getlist("lote")))
@@ -409,7 +447,20 @@ def agregar_por_insumo(request, pk):
     if not elegidos:
         messages.info(request, "Marca al menos un lote.")
         return _paso_lotes_por_insumo(request, elegida, insumos, presupuestos)
-    return _paso_cantidades_por_insumo(request, elegida, insumos, elegidos, saldos)
+    lo_marcado = _lo_marcado(presupuestos, elegidos)
+    return _paso_cantidades_por_insumo(request, elegida, insumos, elegidos, saldos, lo_marcado)
+
+
+def _lo_marcado(presupuestos, elegidos) -> list[str]:
+    """Lo marcado en «¿En qué lotes?», por nombre, para decirlo en las cantidades: los lotes
+    («Todos los lotes (8)» si son todos los de la obra y más de uno), «Fuera de los lotes» y los
+    presupuestos sin lotes."""
+    lotes = [lote.nombre for _, marcados, _ in elegidos for lote in marcados]
+    if len(lotes) > 1 and len(lotes) == sum(len(suyos) for _, suyos in presupuestos):
+        lotes = [f"Todos los lotes ({len(lotes)})"]
+    if any(con_fuera for *_, con_fuera in elegidos):
+        lotes.append(FUERA_DE_LOS_LOTES)
+    return lotes + [p.nombre for p, marcados, con_fuera in elegidos if not (marcados or con_fuera)]
 
 
 def _lotes_por_presupuesto(obra) -> list[tuple]:
@@ -573,7 +624,8 @@ def bolsa_de_la_obra(request, obra_pk, form=None):
     """Lo pedido a la bolsa de la obra y a la de indirectos, el formulario para pedir y, a quien
     puede, los montos de la bolsa de la obra. Quien ve todas las requisiciones ve todos los
     artículos; quien ve los montos de la bolsa de la obra, además de los suyos, los de esa bolsa;
-    los demás, los suyos."""
+    los demás, los suyos. Van del más nuevo al más viejo, en páginas de `ARTICULOS_POR_PAGINA`
+    (una página que no existe lleva a la última)."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     pide = BOLSA.exigir(request.user, obra)
     ve_montos = puede(request.user, Accion.VER_BOLSA, obra)
@@ -585,9 +637,10 @@ def bolsa_de_la_obra(request, obra_pk, form=None):
         if ve_montos:
             los_que_ve |= Q(bolsa=BolsaDelArticulo.OBRA)
         articulos = articulos.filter(los_que_ve)
+    paginas = Paginator(articulos.order_by("-numero"), ARTICULOS_POR_PAGINA)
     contexto = {
         "obra": obra,
-        "articulos": articulos.order_by("-numero")[:200],
+        "pagina": paginas.get_page(request.GET.get("pagina")),
         "form": (form or FormularioDeArticulo()) if pide else None,
         "rechaza": puede(request.user, Accion.RECHAZAR_REQUISICIONES, obra),
         "por_pedir": EstadoDeRenglon.POR_PEDIR,
@@ -677,6 +730,7 @@ def unidades_de(request, insumo_pk):
     administra = ADMINISTRAN_UNIDADES.en_alguna(request.user)
     contexto = {
         "insumo": insumo,
+        "la_ve": puede(request.user, Accion.VER_OBRA, insumo.obra),
         "unidades": lista_de_unidades,
         "form": form,
         "edita": edita,
@@ -940,14 +994,16 @@ def _paso_lotes_por_insumo(request, elegida, insumos, presupuestos):
     return render(request, "compras/agregar_por_insumo_lotes.html", contexto)
 
 
-def _paso_cantidades_por_insumo(request, elegida, insumos, marcados, saldos):
+def _paso_cantidades_por_insumo(request, elegida, insumos, marcados, saldos, lo_marcado):
     """«Agregar por insumo», paso 3: las celdas de los `insumos` en lo marcado en el paso 2
     (`marcados`: [(presupuesto, sus lotes marcados, si va «Fuera de los lotes»)], el sin lotes con
     la lista vacía), de `captura_por_insumo`, en el acomodo de la requisición por insumo: los
     insumos a la izquierda; a la derecha, los lotes del elegido y sus partidas. `saldos`: el saldo
     en la obra de cada insumo, contando lo que `elegida` ya lleva (`_para_elegir`); el insumo con
     compras previas sin partida de control lo dice en su encabezado (`_SaldoDeLaObra`), como
-    «Agregar por partida», y con él se sabe si agregar lo agota. Cada insumo va en una sola unidad
+    «Agregar por partida», y con él se sabe si agregar lo agota. `lo_marcado`: los nombres de lo
+    marcado en el paso 2, bajo el título, con su liga para cambiarlo (vacía si no hubo lotes que
+    marcar). Cada insumo va en una sola unidad
     (`FormularioDeCeldas.unidad_de`), la de su encabezado: la de la dirección (`unidad-<pk>`, de
     «Ver») o la última con que se requisitó; «Otra unidad…» lleva a su página de unidades y
     regresa aquí.
@@ -1057,6 +1113,7 @@ def _paso_cantidades_por_insumo(request, elegida, insumos, marcados, saldos):
             if insumo.pk in de_la_obra
         },
         "error_de_la_captura": error_de_la_captura,
+        "lo_marcado": lo_marcado,
         # «¿En qué lotes?», con los mismos insumos y el mismo «Agrupar por».
         "a_los_lotes": urlencode(a_los_lotes),
         "por_agrupador": request.GET.get("vista") == "agrupador",
@@ -1191,6 +1248,8 @@ def _paso_lotes(request, elegida, posicion, partidas):
         "elegidas": elegidas,
         "en_sus_lotes": en_sus_lotes,
         "grupos": filtro.grupos(en_sus_lotes),
+        # El que traía la dirección: «Siguiente» sin marcar un lote vuelve con él.
+        "agrupar_elegido": filtro.agrupar if request.GET.get("agrupar") == filtro.agrupar else "",
         "conservar": [("p", p.pk) for p in partidas] + [("lotes", "1")],
     }
     return render(request, "compras/agregar_lotes.html", contexto)
@@ -1241,10 +1300,8 @@ def _paso_insumo(request, elegida, posicion, partidas, marcados):
     encontrados = []
     hay_mas = False
     if buscado:
-        casan = (
-            Insumo.objects.filter(obra=elegida.obra)
-            .filter(Q(descripcion__icontains=buscado) | Q(clave__icontains=buscado))
-            .exclude(pk__in=de_la_partida | marcados_pk)
+        casan = que_casan(Insumo.objects.filter(obra=elegida.obra), buscado).exclude(
+            pk__in=de_la_partida | marcados_pk
         )
         encontrados = list(requisitables(casan).order_by("clave")[:_OTROS_INSUMOS])
         # El aviso cuenta todos los que casan, también los que no se requisitan.
@@ -1321,9 +1378,13 @@ def _en_unidades(insumo, por_requisitar, partes, suyas, maximos, de_la_obra) -> 
 
 def _avisos(nombre, *, sin_motivo, tope, opus, en_la_obra) -> tuple[str, str]:
     """El aviso de rebasar el máx y el de rebasar lo por requisitar de una unidad, con sus cifras
-    ya escritas. `en_la_obra`: None si el saldo de la obra no limita el máx; si lo limita, su
-    equivalente en Opus (vacío en la de Opus)."""
-    de_motivo = f"Rebasa lo por requisitar: {sin_motivo} {nombre}{' ' + opus if opus else ''}."
+    ya escritas. El segundo dice por cuánto se pasa: «{exceso}» y «{pides}» los llena
+    `static/js/capturas.js` con lo tecleado. `en_la_obra`: None si el saldo de la obra no limita el
+    máx; si lo limita, su equivalente en Opus (vacío en la de Opus)."""
+    quedan = f"{sin_motivo} {nombre} {opus}" if opus else sin_motivo
+    de_motivo = (
+        f"Te pasas por {{exceso}} {nombre}: pides {{pides}} y quedan {quedan}. Escribe el motivo."
+    )
     if en_la_obra is None:
         return de_motivo, de_motivo
     return _rebasa_la_obra(nombre, tope, en_la_obra), de_motivo
@@ -1401,9 +1462,12 @@ class _Bloque:
     otra_unidad: str
 
 
-def _paso_cantidad(request, elegida, posicion, partidas, insumos):
+def _paso_cantidad(request, elegida, posicion, partidas, insumos, *, cambio: str = ""):
     """Un bloque por insumo marcado y un solo envío: lo que va sin cantidad no se agrega. Si
-    alguno rebasa sin motivo no se agrega ninguno y el bloque de cada uno dice por qué."""
+    alguno rebasa sin motivo no se agrega ninguno y el bloque de cada uno dice por qué. Con
+    `cambio` (`_la_lista_cambio`) tampoco se agrega nada: lo escrito se repartiría entre menos
+    partidas de las que se veían. La pantalla vuelve con lo escrito, y su formulario ya va solo a
+    las `partidas` que muestra."""
     unidades_por_insumo = unidades.por_insumo(insumos)
     de_la_obra = requisiciones.saldos_de_la_obra(elegida, insumos)
     form = FormularioDeCantidades(
@@ -1415,14 +1479,19 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos):
     pide_motivo = {
         i.pk for i in insumos if enviados.texto(request.POST.get(f"motivo-{i.pk}")).strip()
     }
+    falta_motivo = False
+    if cambio and form.is_bound:
+        form.add_error(None, cambio)
     if request.method == "POST" and form.is_valid():
         por_agregar = form.por_agregar()
         try:
             requisiciones.agregar_varios(elegida, partidas, por_agregar)
         except requisiciones.FaltaMotivo as error:
+            falta_motivo = True
             for pk, mensaje in error.por_insumo.items():
                 form.add_error(f"motivo-{pk}", mensaje)
                 pide_motivo.add(pk)
+            form.empezar_en_el_motivo(next(i for i in insumos if i.pk in error.por_insumo))
             if len(insumos) > 1:
                 form.add_error(None, str(error))
         except requisiciones.RequisicionRechazada as error:
@@ -1459,13 +1528,18 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos):
                 otra_unidad=enlaces[insumo.pk],
             )
         )
+    accion = request.GET.copy()
+    accion.setlist("p", [p.pk for p in partidas])
     contexto = {
         "requisicion": elegida,
+        "accion": accion.urlencode(),
         "posicion": posicion,
         "partidas": partidas,
         "todos_los_lotes": _todos_los_lotes(posicion, partidas),
         "bloques": bloques,
         "form": form,
+        # El error de arriba es solo del motivo que falta: con JavaScript se quita al escribirlo.
+        "falta_motivo": falta_motivo,
         "consulta": _consulta(partidas),
         "da_de_alta_unidades": da_de_alta,
     }
@@ -1538,8 +1612,10 @@ def _renglon_visible(request, pk) -> RenglonDeRequisicion:
     return renglon
 
 
-def _partidas_elegidas(request, elegida) -> list[PartidaDeControl]:
-    pks = enviados.enteros(request.GET.getlist("p"))
+def _partidas_elegidas(request, elegida, *, en: str = "p") -> list[PartidaDeControl]:
+    """Las partidas de la obra que trae la dirección (en `p=`, las marcadas), en ese orden y una
+    vez cada una."""
+    pks = enviados.enteros(request.GET.getlist(en))
     if not pks:
         return []
     elegidas = vigente.partidas_de_la_obra(elegida.obra).filter(pk__in=pks)

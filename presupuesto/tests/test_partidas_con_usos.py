@@ -24,13 +24,13 @@ from presupuesto.tests.utiles import (
     con_control_de_obra,
     con_edificios,
     concepto_de_la_cimentacion,
+    dos_de_una_posicion_en_el_edificio_1,
     losa,
     pantalla_de_partidas,
     partida_de_opus,
     prototipo_de_cimentacion_y_losas,
     prototipo_de_cuatro_niveles,
     publicar_sintetico,
-    rama_modelo_rehecha,
     renglon_de_opus,
     usos_dobles,
 )
@@ -282,18 +282,10 @@ def test_el_avance_de_la_clave_del_lote_que_vuelve_desactiva_quitar_en_la_que_ma
     assert _desactivados(_controles(_renglon_de(pantalla, otra), 'name="quitar"')) == [False]
 
 
-def _dos_de_una_posicion_en_el_edificio_1(obra, control):
-    """«Muro N1» del sucesor (3020) sale solo al Edificio 1 rehecho, que ya tiene la suya
-    (51020): las dos quedan de más, y la del 51020 manda en la posición."""
-    presupuesto = rama_modelo_rehecha(obra, control)
-    publicar_sintetico(obra, con_edificios(4, rehechos=(1,), movidos={3020: 51000}))
-    return presupuesto
-
-
 def test_la_que_quedo_de_mas_y_manda_se_quita_sola_aunque_otra_de_su_posicion_tenga_avance(
     client,
 ):
-    presupuesto, lotes = con_control_de_obra(client, _dos_de_una_posicion_en_el_edificio_1)
+    presupuesto, lotes = con_control_de_obra(client, dos_de_una_posicion_en_el_edificio_1)
     de_mas, la_otra, del_4 = (partida_de_opus(i) for i in (51020, 3020, 4020))
     url = pantalla_de_partidas(presupuesto, lotes[51000])
 

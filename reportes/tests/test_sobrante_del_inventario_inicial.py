@@ -377,9 +377,9 @@ def test_con_faltante_antes_de_la_app_no_descuenta_ni_lo_dice(client, por_semana
         0,
         D("200"),
     )
-    fila = _junto(elementos(html, "[data-fila-de-semana]")[0])
-    assert "frente a las compras previas ($2,705.00), la nómina previa ($3,000.00)" in fila
-    assert "menos" not in fila
+    antes = _junto(elemento(html, "[data-antes-de-la-app]"))
+    assert "frente a las compras previas ($2,705.00), la nómina previa ($3,000.00)" in antes
+    assert "menos" not in antes
 
 
 def test_el_excel_por_semana_dice_lo_que_seguia_en_el_almacen_tras_las_compras_previas(

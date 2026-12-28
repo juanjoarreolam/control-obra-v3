@@ -11,6 +11,10 @@ directo. Ninguno deduce la causa: la dice `SinSalarioBase.anterior_al_importador
 
 `falta` es un `SinSalarioBase` con alguna categoría; `faltan`, `{Presupuesto: SinSalarioBase}`.
 
+El de la explosión de una versión que no es la vigente, en las mismas tres salidas:
+
+    insumos_de_hoy(numero) -> sus cantidades son las de esa versión, y sus insumos, los de hoy
+
 También los de la mano de obra con más de un salario base para la misma clave (spec #725), que
 escriben la revisión antes de publicar (`templatetags/varios_salarios.py`) y el importador
 (`importar_opus`), de los `VariosSalariosBase` del archivo (`varias`, cada uno o una lista):
@@ -81,6 +85,15 @@ def _del_presupuesto(presupuesto: Presupuesto, falta: SinSalarioBase, con_la_ver
     return (
         f"a {cual} le falta en Opus el salario base de {categorias(falta.categorias)} (hay que "
         f"{lo} en Opus, generar el archivo otra vez y publicar otra versión)"
+    )
+
+
+def insumos_de_hoy(numero: int) -> str:
+    """El insumo es uno solo en la obra y publicar lo pone al día (ADR 0019): una versión anterior
+    guarda sus cantidades y sus importes, no la unidad, la descripción ni el tipo que traía."""
+    return (
+        f"Las cantidades son las de la versión {numero}, pero la unidad, la descripción y el tipo "
+        "de cada insumo son los de hoy: pudieron cambiar desde entonces."
     )
 
 

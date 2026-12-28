@@ -344,7 +344,7 @@ def test_el_detalle_muestra_lo_devengado_de_lo_que_salio_y_lo_que_se_ve_suma_el_
     assert _cifra(de_pb, "monto-del-renglon") == "$40,000.00"
     assert muestra_monto(elemento(html, "[data-total-del-alcance]"), D("85000"))
     por_que = _texto(elemento(html, "[data-por-que-no-baja]"))
-    assert "por lo devengado hasta el paso con que salió" in por_que
+    assert "por lo devengado hasta el avance con que salió" in por_que
 
 
 def test_el_renglon_con_una_parte_afuera_suma_lo_que_sigue_y_lo_devengado(
@@ -936,7 +936,8 @@ def test_otro_cambio_que_no_se_autorizo_no_mueve_el_precio_de_lo_que_entra(
 
     texto = _el_cambio(client, cambio)
 
-    assert "Cambia el precio de «Muro PB» a $800.00" in _el_cambio(client, baja)  # control
+    de_cuanto = "a $800.00" if rechazado else "de $1,000.00 a $800.00 por lote"
+    assert f"Cambia el precio de «Muro PB» {de_cuanto}" in _el_cambio(client, baja)  # control
     assert ENTRA_PB_A_1000 in texto
     assert "se propuso" not in texto
 

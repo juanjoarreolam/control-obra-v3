@@ -34,6 +34,7 @@ from compras.requisiciones import LA_DE_CADA_RENGLON, EnCeldas, PorAgregar
 from compras.rfc import limpio
 from cuentas import doble_envio, enviados
 from cuentas.campos import CampoDeFecha
+from cuentas.lo_mostrado import ConLoMostrado
 from presupuesto.models import PartidaDeControl
 
 
@@ -83,6 +84,12 @@ class FormularioDeCantidades(forms.Form):
                 label="Motivo para rebasar el saldo",
                 widget=forms.Textarea(attrs={"rows": 2}),
             )
+
+    def empezar_en_el_motivo(self, insumo) -> None:
+        """El cursor cae en el motivo de `insumo` (el que falta), no en la primera cantidad."""
+        for campo in self.fields.values():
+            campo.widget.attrs.pop("autofocus", None)
+        self.fields[f"motivo-{insumo.pk}"].widget.attrs["autofocus"] = True
 
     def campos(self, insumo):
         """Para la plantilla: (cantidad, unidad, motivo) de un insumo."""
@@ -438,8 +445,14 @@ class FormularioDeEdicion(forms.Form):
 
     DECIMALES = FormularioDeCantidades.DECIMALES
 
-    unidad = forms.ChoiceField(required=False, label="Unidad")
-    unidad_al_abrir = forms.CharField(required=False, widget=forms.HiddenInput)
+    # Sin que el navegador las reponga con «Atrás», como los campos de las cantidades
+    # (`compras/_renglon_a_editar.html`): vuelven juntos a lo que pintó el servidor.
+    unidad = forms.ChoiceField(
+        required=False, label="Unidad", widget=forms.Select(attrs={"autocomplete": "off"})
+    )
+    unidad_al_abrir = forms.CharField(
+        required=False, widget=forms.HiddenInput(attrs={"autocomplete": "off"})
+    )
     motivo = forms.CharField(required=False, label="Motivo, si rebasa el saldo")
 
     def __init__(self, data=None, *, insumo, renglones, unidades: list[UnidadDeCompra]):
@@ -612,13 +625,16 @@ class FormularioDeArticulo(forms.Form):
     )
 
 
-class FormularioDeProveedor(forms.Form):
-    """El alta y la ficha de un proveedor. Con `rfc_fijo` (el RFC guardado de un proveedor
-    validado, a quien no lo puede cambiar), el campo del RFC va deshabilitado y su ayuda dice por
-    qué; el navegador no lo manda y se guarda el que tenía. Un campo deshabilitado de Django ignora
-    en silencio lo que llega, así que si alguien lo manda con otro RFC (o vacío), `clean` lo
-    rechaza en el campo: la ficha no dice «guardado» sin haberlo cambiado. Al volver con el error,
-    el campo pinta el RFC guardado."""
+class FormularioDeProveedor(ConLoMostrado, forms.Form):
+    """El alta y la ficha de un proveedor. La ficha manda lo que mostraba cada campo
+    (`cuentas.lo_mostrado`), para guardar solo lo que se cambió.
+
+    Con `rfc_fijo` (el RFC guardado de un proveedor validado, a quien no lo puede cambiar), el
+    campo del RFC va deshabilitado y su ayuda dice por qué; el navegador no lo manda y se guarda el
+    que tenía. Un campo deshabilitado de Django ignora en silencio lo que llega, así que si alguien
+    lo manda con otro RFC (o vacío), `clean` lo rechaza en el campo: la ficha no dice «guardado»
+    sin haberlo cambiado; si es el que mostraba la ficha, no lo tocó y no se rechaza. Al volver con
+    el error, el campo pinta el RFC guardado."""
 
     nombre = forms.CharField(max_length=200, label="Nombre del proveedor")
     correo = forms.EmailField(
@@ -641,9 +657,13 @@ class FormularioDeProveedor(forms.Form):
     def clean(self):
         datos = super().clean()
         nombre = self.add_prefix("rfc")
-        llego = self.rfc_fijo is not None and nombre in self.data
-        if llego and limpio(enviados.texto(self.data.get(nombre))) != self.rfc_fijo:
-            self.add_error("rfc", SOLO_EL_ADMINISTRADOR)
+        if self.rfc_fijo is not None and nombre in self.data:
+            llego, mostraba = (
+                limpio(enviados.texto(self.data.get(campo, self.rfc_fijo)))
+                for campo in (nombre, self.add_initial_prefix("rfc"))
+            )
+            if llego not in (self.rfc_fijo, mostraba):
+                self.add_error("rfc", SOLO_EL_ADMINISTRADOR)
         return datos
 
 
@@ -742,7 +762,13 @@ class FormularioDeCotizacion(forms.Form):
                 max_digits=18,
                 decimal_places=4,
                 label="Precio sin IVA",
-                widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
+                widget=forms.NumberInput(
+                    attrs={
+                        "inputmode": "decimal",
+                        "step": "any",
+                        "aria-label": f"Precio sin IVA: {item.descripcion}",
+                    }
+                ),
             )
             unidad = None
             if not isinstance(item, ArticuloDeLaBolsa):

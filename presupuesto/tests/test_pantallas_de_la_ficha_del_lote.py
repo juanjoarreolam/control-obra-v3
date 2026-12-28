@@ -10,9 +10,14 @@ from cuentas.roles import crear_rol
 from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
-from presupuesto import ficha_del_lote, vigente
-from presupuesto.tests.utiles import edificio_4_en_lugar_del_3, publicar_sintetico
-from tests.elementos import elemento, elementos
+from presupuesto import ficha_del_lote, vigente, viviendas
+from presupuesto.tests.utiles import (
+    edificio_4_en_lugar_del_3,
+    prototipo_de_cuatro_niveles,
+    publicar_sintetico,
+)
+from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -255,12 +260,188 @@ def test_una_manzana_no_se_repite_en_la_obra_aunque_cambien_mayusculas_y_espacio
     client.post(_ficha(uno), {"nueva_manzana": "Manzana 3"})
 
     repetida = client.post(_ficha(dos), {"nueva_manzana": "  manzana   3 "}, follow=True)
-    vacia = client.post(_ficha(dos), {"nueva_manzana": "   "}, follow=True)
+    vacia = client.post(
+        _ficha(dos), {"nueva_manzana": "   ", "dar_de_alta": "manzana"}, follow=True
+    )
 
     assert "ya existe" in repetida.text
     assert "Escribe el nombre de la manzana" in vacia.text
     assert [m.nombre for m in ficha_del_lote.manzanas(arboleda)] == ["Manzana 3"]
     assert [f.lote.manzana for f in ficha_del_lote.lotes_de_la_obra(arboleda)][1] is None
+
+
+def _llenada(client, lote, boton=None, **escrito) -> dict:
+    """Lo que manda la ficha del lote con `escrito` en sus campos, al pulsar `boton` (su marca)."""
+    html = client.get(_ficha(lote)).text
+    datos = como_datos(lo_que_manda(html, "#ficha-del-lote", boton))
+    assert set(escrito) <= set(datos)
+    return datos | escrito
+
+
+def _de_la_ficha(lote) -> tuple:
+    lote.refresh_from_db()
+    return (
+        lote.manzana and lote.manzana.nombre,
+        lote.etapa and lote.etapa.nombre,
+        lote.orientacion,
+    )
+
+
+def test_la_manzana_la_etapa_y_la_orientacion_se_guardan_con_un_solo_boton(
+    client, arboleda, edificios
+):
+    _, dos, _ = edificios
+    manzana = ficha_del_lote.nueva_manzana(arboleda, "Manzana 1")
+    etapa = ficha_del_lote.nueva_etapa(arboleda, "Etapa 1")
+    como(client, "control-de-obra", arboleda)
+
+    respuesta = client.post(
+        _ficha(dos),
+        _llenada(client, dos, manzana=manzana.pk, etapa=etapa.pk, orientacion_del_lote="Norte"),
+        follow=True,
+    )
+
+    assert _de_la_ficha(dos) == ("Manzana 1", "Etapa 1", "Norte")
+    assert mensajes(respuesta.text) == [f"Ficha de {dos.nombre} guardada."]
+    contenido = elemento(respuesta.text, "#contenido")
+    assert len(re.findall(r"<button[^>]*>\s*Guardar\s*</button>", contenido)) == 1
+
+
+def test_dar_de_alta_una_manzana_o_una_etapa_guarda_lo_escrito_en_la_ficha(
+    client, arboleda, edificios
+):
+    _, dos, _ = edificios
+    etapa = ficha_del_lote.nueva_etapa(arboleda, "Etapa 1")
+    como(client, "control-de-obra", arboleda)
+
+    con_manzana = client.post(
+        _ficha(dos),
+        _llenada(
+            client,
+            dos,
+            "[data-dar-de-alta=manzana]",
+            etapa=etapa.pk,
+            orientacion_del_lote="Norte",
+            nueva_manzana="Manzana 3",
+        ),
+        follow=True,
+    )
+    assert _de_la_ficha(dos) == ("Manzana 3", "Etapa 1", "Norte")
+    assert mensajes(con_manzana.text) == [
+        f"Manzana «Manzana 3» dada de alta y asignada a {dos.nombre}. "
+        f"Ficha de {dos.nombre} guardada."
+    ]
+
+    client.post(
+        _ficha(dos),
+        _llenada(
+            client,
+            dos,
+            "[data-dar-de-alta=etapa]",
+            orientacion_del_lote="Sur",
+            nueva_etapa="Etapa 2",
+        ),
+    )
+    assert _de_la_ficha(dos) == ("Manzana 3", "Etapa 2", "Sur")
+
+
+def test_un_alta_rechazada_no_guarda_nada_y_vuelve_con_lo_escrito(client, arboleda, edificios):
+    _, dos, _ = edificios
+    ficha_del_lote.nueva_manzana(arboleda, "Manzana 3")
+    etapa = ficha_del_lote.nueva_etapa(arboleda, "Etapa 1")
+    como(client, "control-de-obra", arboleda)
+
+    html = client.post(
+        _ficha(dos),
+        _llenada(
+            client,
+            dos,
+            "[data-dar-de-alta=manzana]",
+            etapa=etapa.pk,
+            orientacion_del_lote="Norte",
+            nueva_manzana="manzana 3",
+        ),
+    ).text
+
+    assert mensajes(html) == [f"La manzana «manzana 3» ya existe en {arboleda}."]
+    assert _de_la_ficha(dos) == (None, None, "")
+    vuelve = dict(lo_que_manda(html, "#ficha-del-lote"))
+    assert (vuelve["etapa"], vuelve["orientacion_del_lote"], vuelve["nueva_manzana"]) == (
+        str(etapa.pk),
+        "Norte",
+        "manzana 3",
+    )
+
+
+def test_si_la_etapa_nueva_se_repite_la_manzana_nueva_tampoco_se_da_de_alta(
+    client, arboleda, edificios
+):
+    """El alta de la manzana va antes que la de la etapa en el mismo envío: todo o nada."""
+    _, dos, _ = edificios
+    ficha_del_lote.nueva_etapa(arboleda, "Etapa 1")
+    como(client, "control-de-obra", arboleda)
+
+    def dar_de_alta(etapa):
+        escrito = {"nueva_manzana": "Manzana 3", "nueva_etapa": etapa}
+        datos = _llenada(client, dos, "[data-dar-de-alta=etapa]", **escrito)
+        html = client.post(_ficha(dos), datos, follow=True).text
+        return mensajes(html), [m.nombre for m in ficha_del_lote.manzanas(arboleda)]
+
+    con_la_repetida = dar_de_alta("etapa 1")
+    ficha = _de_la_ficha(dos)
+    con_otra = dar_de_alta("Etapa 2")  # control: la misma manzana, con una etapa que no se repite
+
+    assert con_la_repetida == ([f"La etapa «etapa 1» ya existe en {arboleda}."], [])
+    assert ficha == (None, None, "")
+    assert con_otra[1] == ["Manzana 3"]
+    assert _de_la_ficha(dos) == ("Manzana 3", "Etapa 2", "")
+
+
+def test_lo_que_no_viene_en_el_envio_se_queda_como_estaba(client, arboleda, edificios):
+    uno, dos, _ = edificios
+    manzana = ficha_del_lote.nueva_manzana(arboleda, "Manzana 3")
+    for lote in (uno, dos):
+        ficha_del_lote.cambiar(lote, manzana=manzana, etapa=None)
+        viviendas.orientar_el_lote(lote, "Norte")
+    como(client, "control-de-obra", arboleda)
+
+    client.post(_ficha(uno), {"orientacion_del_lote": "Oriente"})
+    # Control: lo que viene vacío sí se quita.
+    client.post(_ficha(dos), {"manzana": "", "etapa": "", "orientacion_del_lote": ""})
+
+    assert _de_la_ficha(uno) == ("Manzana 3", None, "Oriente")
+    assert _de_la_ficha(dos) == (None, None, "")
+
+
+def test_con_niveles_la_ficha_no_pide_la_orientacion_del_lote(client, arboleda):
+    como(client, "control-de-obra", arboleda)
+    presupuesto = prototipo_de_cuatro_niveles(arboleda, crear_usuario("quien-elige"), edificios=2)
+    uno, _ = vigente.lotes(presupuesto)
+    etapa = ficha_del_lote.nueva_etapa(arboleda, "Etapa 1")
+
+    datos = _llenada(
+        client,
+        uno,
+        "[data-dar-de-alta=manzana]",
+        etapa=etapa.pk,
+        nueva_manzana="Manzana 3",
+    )
+    client.post(_ficha(uno), datos)
+
+    assert "orientacion_del_lote" not in datos
+    assert _de_la_ficha(uno) == ("Manzana 3", "Etapa 1", "")
+
+
+def test_quien_solo_consulta_lee_la_orientacion_en_la_ficha(client, arboleda, edificios):
+    uno, dos, _ = edificios
+    viviendas.orientar_el_lote(uno, "Norte")
+    como(client, "residente", arboleda)
+
+    def orientacion(lote):
+        return texto(elemento(client.get(_ficha(lote)).text, "[data-orientacion-del-lote]"))
+
+    assert orientacion(uno) == "Norte"
+    assert orientacion(dos) == "Sin capturar"
 
 
 def test_la_ficha_se_abre_desde_la_lista_de_lotes_de_su_presupuesto(client, arboleda, edificios):
