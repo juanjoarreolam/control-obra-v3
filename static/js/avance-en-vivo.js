@@ -8,7 +8,8 @@
 // deja el % en blanco.
 //
 // La cantidad y el % no van juntos (`reglas.valor_elegido`): escribir la cantidad desmarca el % y
-// borra «Otra»; elegir un % o escribir en «Otra» borra la cantidad.
+// borra «Otra»; elegir un % o escribir en «Otra» borra la cantidad. Escribir en «Otra» la marca,
+// también en la partida sin medida, que solo lleva el %.
 //
 // La rejilla de la hoja de avance (static/js/rejilla-de-avance.js) lee con las mismas reglas:
 //
@@ -172,11 +173,17 @@
 
   document.querySelectorAll("[data-valor]").forEach(function (control) {
     var campo = control.querySelector("input[data-total]");
+    var opciones = control.querySelectorAll("input[type=radio]");
+    var otra = control.querySelector("input[type=text]:not([data-total])");
+    var laDeOtra = control.querySelector("[data-otra] input[type=radio]");
+    if (otra && laDeOtra) {
+      otra.addEventListener("input", function () {
+        laDeOtra.checked = true;
+      });
+    }
     if (!campo) {
       return;
     }
-    var opciones = control.querySelectorAll("input[type=radio]");
-    var otra = control.querySelector("input[type=text]:not([data-total])");
     campo.addEventListener("input", function () {
       if (campo.value.trim()) {
         opciones.forEach(function (opcion) {

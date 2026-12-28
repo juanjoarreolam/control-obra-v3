@@ -39,21 +39,6 @@
           <p class="vacio">Lote retirado: no recibe viviendas.</p>
         {% elif viviendas.sin_niveles %}
           <p data-sin-niveles>{% if viviendas.sin_partidas %}El prototipo aún no tiene partidas de control: por ahora este lote cuenta como una vivienda.{% else %}Vivienda horizontal: el lote es la vivienda (1 vivienda).{% endif %}</p>
-          {% if edita %}
-            <form method="post" class="formulario formulario--angosto">
-              {% csrf_token %}
-              <div>
-                <label for="orientacion_del_lote">Orientación</label>
-                <input type="text" name="orientacion_del_lote" id="orientacion_del_lote" value="{{ lote.orientacion }}" maxlength="40" list="orientaciones">
-              </div>
-              <button type="submit" class="boton">Guardar</button>
-            </form>
-          {% else %}
-            <dl class="propiedades lote__propiedades">
-              <dt>Orientación</dt>
-              <dd>{% if lote.orientacion %}{{ lote.orientacion }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</dd>
-            </dl>
-          {% endif %}
         {% else %}
           <p class="tenue" data-cuantas-viviendas>{{ viviendas.cuantas }} vivienda{{ viviendas.cuantas|pluralize }}{% if viviendas.con_excepcion %} <span class="etiqueta">con excepción</span>{% endif %}</p>
           <div class="tabla tabla--apilada tabla--viviendas">
@@ -132,31 +117,34 @@
       <section class="lado__bloque">
         <h2 id="ficha">Ficha del lote</h2>
         {% if form %}
-          {% include "_formulario.html" with boton="Guardar" %}
+          <form method="post" class="formulario" id="ficha-del-lote">
+            {% csrf_token %}
+            {{ form }}
+            <button type="submit" class="boton">Guardar</button>
+          </form>
+          {% comment %}Las altas son del mismo formulario (`form`): dar de alta guarda también lo escrito en la ficha.{% endcomment %}
           <div class="lote__altas">
-            <details>
+            <details{% if nuevas.manzana %} open{% endif %}>
               <summary>Otra manzana</summary>
-              <form method="post" class="formulario">
-                {% csrf_token %}
+              <div class="formulario">
                 <div>
                   <label for="nueva_manzana">Nombre de la manzana</label>
-                  <input type="text" name="nueva_manzana" id="nueva_manzana" maxlength="80" required>
-                  <p class="helptext">Queda en el catálogo de {{ obra.nombre }} y asignada a este lote.</p>
+                  <input type="text" name="nueva_manzana" id="nueva_manzana" form="ficha-del-lote" value="{{ nuevas.manzana }}" maxlength="80">
+                  <p class="helptext">Queda en el catálogo de {{ obra.nombre }} y asignada a este lote, con lo demás de la ficha.</p>
                 </div>
-                <button type="submit" class="boton">Dar de alta</button>
-              </form>
+                <button type="submit" class="boton boton--secundario" form="ficha-del-lote" name="dar_de_alta" value="manzana" data-dar-de-alta="manzana">Dar de alta</button>
+              </div>
             </details>
-            <details>
+            <details{% if nuevas.etapa %} open{% endif %}>
               <summary>Otra etapa</summary>
-              <form method="post" class="formulario">
-                {% csrf_token %}
+              <div class="formulario">
                 <div>
                   <label for="nueva_etapa">Nombre de la etapa</label>
-                  <input type="text" name="nueva_etapa" id="nueva_etapa" maxlength="80" required>
-                  <p class="helptext">Queda en el catálogo de {{ obra.nombre }} y asignada a este lote.</p>
+                  <input type="text" name="nueva_etapa" id="nueva_etapa" form="ficha-del-lote" value="{{ nuevas.etapa }}" maxlength="80">
+                  <p class="helptext">Queda en el catálogo de {{ obra.nombre }} y asignada a este lote, con lo demás de la ficha.</p>
                 </div>
-                <button type="submit" class="boton">Dar de alta</button>
-              </form>
+                <button type="submit" class="boton boton--secundario" form="ficha-del-lote" name="dar_de_alta" value="etapa" data-dar-de-alta="etapa">Dar de alta</button>
+              </div>
             </details>
           </div>
         {% else %}
@@ -165,6 +153,10 @@
             <dd>{% if lote.manzana %}{{ lote.manzana.nombre }}{% else %}<span class="tenue">{% rotulo "sin_manzana" %}</span>{% endif %}</dd>
             <dt>Etapa</dt>
             <dd>{% if lote.etapa %}{{ lote.etapa.nombre }}{% else %}<span class="tenue">{% rotulo "sin_etapa" %}</span>{% endif %}</dd>
+            {% if viviendas.sin_niveles and not viviendas.retirado %}
+              <dt>Orientación</dt>
+              <dd data-orientacion-del-lote>{% if lote.orientacion %}{{ lote.orientacion }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</dd>
+            {% endif %}
           </dl>
         {% endif %}
       </section>

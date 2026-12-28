@@ -444,6 +444,26 @@ def test_en_pedidos_por_facturar_la_ligada_y_la_marcada_no_encontradas_van_en_gr
     assert estatus(f"[data-candidata={a8.pk}]") == [AMBAR]
 
 
+def test_en_pedidos_por_facturar_la_ligada_no_encontrada_dice_que_no_cuenta(client, c):
+    a1 = c.facturas["A-1"]
+    _no_encontrado(a1)
+    a4 = _factura(c, "A-4", "300.00", sat=EXPIRADO, pedido=c.cod7, situacion=LIGADA)
+    client.force_login(c.renata)
+
+    html = client.get(
+        reverse("compras:facturas"),
+        {"empresa": c.promotora.pk, "pestana": "pedidos_por_facturar", "pedido": c.cod7.pk},
+    ).text
+
+    def marcas(factura) -> list[str]:
+        ligada = elemento(html, f"[data-ligada={factura.pk}]")
+        return [texto(marca) for marca in elementos(ligada, "[data-marca]")]
+
+    assert marcas(a1) == ["El SAT no la encuentra: no cuenta"]
+    # Control: la expirada cuenta y no lo dice.
+    assert marcas(a4) == []
+
+
 def test_el_cuadre_pinta_en_gris_la_factura_y_el_egreso_que_el_sat_no_encuentra(client, c):
     _no_encontrado(c.facturas["A-1"])
     _factura(c, "A-4", "300.00", sat=EXPIRADO, pedido=c.cod7, situacion=LIGADA)

@@ -119,7 +119,9 @@ def test_la_cantidad_que_lleva_a_un_porcentaje_va_hacia_arriba_y_de_vuelta_da_el
         ("50", "", "", 50),
         ("otra", "40", "", 40),
         ("otra", "40", "  ", 40),  # solo espacios no es una cantidad
-        ("", "40", "", None),  # lo escrito en «Otra» sin elegirla no cuenta
+        ("", "40", "", 40),  # lo escrito en «Otra» cuenta aunque no se elija
+        ("25", "40", "", 25),  # el atajo elegido manda
+        ("", "  ", "", None),
         ("", "", "", None),
     ],
 )
@@ -134,6 +136,8 @@ def test_la_cantidad_y_un_porcentaje_a_la_vez_se_rechazan_sin_adivinar_cual_mand
         reglas.valor_elegido("50", "", "18")
 
     assert str(rechazo.value) == "Escribe la cantidad o elige el %, no los dos."
+    with pytest.raises(reglas.ValorInvalido, match="no los dos"):
+        reglas.valor_elegido("", "40", "18")  # el % escrito en «Otra», sin elegirla
     # Control positivo: cada uno solo sí es un valor.
     assert reglas.valor_elegido("50", "", "") == 50
     assert reglas.valor_elegido("", "", "18") == reglas.Cantidad(D("18"))
@@ -156,6 +160,7 @@ def test_la_cantidad_y_el_porcentaje_escritos_en_un_renglon_de_la_hoja_se_rechaz
         ("", "", "abc", reglas.CantidadInvalida),
         ("", "", "-3", reglas.CantidadInvalida),
         ("otra", "101", "", reglas.PorcentajeInvalido),
+        ("", "101", "", reglas.PorcentajeInvalido),
     ],
 )
 def test_el_valor_que_no_se_lee_se_rechaza_con_el_porque_de_la_cantidad_o_del_porcentaje(

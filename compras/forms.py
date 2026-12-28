@@ -85,6 +85,12 @@ class FormularioDeCantidades(forms.Form):
                 widget=forms.Textarea(attrs={"rows": 2}),
             )
 
+    def empezar_en_el_motivo(self, insumo) -> None:
+        """El cursor cae en el motivo de `insumo` (el que falta), no en la primera cantidad."""
+        for campo in self.fields.values():
+            campo.widget.attrs.pop("autofocus", None)
+        self.fields[f"motivo-{insumo.pk}"].widget.attrs["autofocus"] = True
+
     def campos(self, insumo):
         """Para la plantilla: (cantidad, unidad, motivo) de un insumo."""
         return tuple(self[f"{campo}-{insumo.pk}"] for campo in ("cantidad", "unidad", "motivo"))

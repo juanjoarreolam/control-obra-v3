@@ -121,6 +121,12 @@ def test_rebasar_el_saldo_en_pantalla_pide_el_motivo(client, g):
 
     assert respuesta.status_code == 200
     assert not _motivo_oculto(respuesta.text)
+    # Bajo la cantidad y antes de la unidad.
+    assert (
+        respuesta.text.index(f'name="cantidad-{cemento.pk}"')
+        < respuesta.text.index(f'name="motivo-{cemento.pk}"')
+        < respuesta.text.index(f'name="unidad-{cemento.pk}"')
+    )
     motivo = elemento(respuesta.text, "[data-motivo]")
     assert "Rebasa el saldo por requisitar por 1 bulto" in motivo
     assert f'name="motivo-{cemento.pk}"' in motivo
@@ -571,9 +577,11 @@ def test_el_aviso_de_la_captura_dice_lo_por_requisitar_en_la_unidad_y_su_equival
     paso = client.get(_agregar(g, requisicion, [g.muros(1)], insumo=cemento.pk)).text
 
     (captura,) = capturas(paso)
+    # El exceso y lo que se pide los pone la pantalla con lo tecleado (static/js/capturas.js).
     assert [u["aviso"] for u in captura] == [
-        "Rebasa lo por requisitar: 4 bulto.",
-        f"Rebasa lo por requisitar: 200 {kilo.nombre} = 4 bulto de Opus.",
+        "Te pasas por {exceso} bulto: pides {pides} y quedan 4. Escribe el motivo.",
+        f"Te pasas por {{exceso}} {kilo.nombre}: pides {{pides}} y quedan 200 {kilo.nombre} "
+        "= 4 bulto de Opus. Escribe el motivo.",
     ]
     # Sin compras previas sin partida, el máx es lo por requisitar: rebasarlo pide motivo.
     assert [(u["tope"], u["sin-motivo"]) for u in captura] == [("4", "4"), ("200", "200")]
@@ -724,6 +732,10 @@ def test_si_uno_rebasa_sin_motivo_no_se_agrega_ninguno_y_se_marca_sin_perder_lo_
     assert respuesta.status_code == 200
     assert not requisicion.renglones.exists()
     assert _con_error(respuesta.text) == [str(arena.pk)]
+    # El cursor cae en el motivo que falta, no en la primera cantidad.
+    assert re.findall(r'<(?:input|textarea) name="([^"]+)"[^>]* autofocus', respuesta.text) == [
+        f"motivo-{arena.pk}"
+    ]
     assert "Arena rebasa el saldo por requisitar: escribe el motivo." in respuesta.text
     assert "Rebasa el saldo por requisitar por 0.2 m3: escribe el motivo." in respuesta.text
     for insumo in (cemento, arena, clavo):

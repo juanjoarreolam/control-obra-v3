@@ -13,6 +13,9 @@
     <div class="formulario--angosto" data-agrupar-lotes>{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>
   {% endif %}
   <form method="get" class="formulario formulario--angosto" data-lotes>
+    {% comment %}De qué partida son: «Siguiente» sin marcar un lote se queda en este paso.{% endcomment %}
+    <input type="hidden" name="de" value="{{ en_sus_lotes.0.pk }}">
+    {% if agrupar_elegido %}<input type="hidden" name="agrupar" value="{{ agrupar_elegido }}">{% endif %}
     <div class="seccion">
       <p class="acciones"><a class="boton boton--secundario" href="?{% for partida in en_sus_lotes %}p={{ partida.pk }}{% if not forloop.last %}&amp;{% endif %}{% endfor %}">Todos los lotes ({{ en_sus_lotes|length }})</a></p>
       {% if grupos %}

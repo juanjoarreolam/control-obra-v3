@@ -8,7 +8,7 @@
       <td class="numero tenue" data-etiqueta="A salario real" data-a-salario-real>${{ renglon.a_salario_real|floatformat:"2g" }}</td>
     {% endif %}
     {% with diferencia=renglon.diferencia %}
-      <td class="numero comparacion__diferencia" data-etiqueta="Diferencia">{% if diferencia is None %}<span class="tenue">—</span>{% elif diferencia < 0 %}−${{ diferencia|negativo|floatformat:"2g" }}{% elif diferencia == 0 %}${{ diferencia|floatformat:"2g" }}{% else %}+${{ diferencia|floatformat:"2g" }}{% endif %}</td>
+      <td class="numero comparacion__diferencia" data-etiqueta="Ganado menos pagado">{% if diferencia is None %}<span class="tenue">—</span>{% elif diferencia < 0 %}−${{ diferencia|negativo|floatformat:"2g" }}{% elif diferencia == 0 %}${{ diferencia|floatformat:"2g" }}{% else %}+${{ diferencia|floatformat:"2g" }}{% endif %}</td>
     {% endwith %}
   {% endif %}
 </tr>

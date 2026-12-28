@@ -7,7 +7,9 @@
 //                        (tbody[data-si-lote]) con su sugerencia; la de 0 no la escribe
 //   [data-llenar-insumo] «Lo que falta, en todos sus lotes»: llena todas las celdas del insumo
 //   [data-a-cada-lote]   en «Todos los lotes» y «Cada partida», el campo de cada partida (su
-//                        posición): escribe lo mismo en su celda de cada lote ([data-posicion])
+//                        posición): escribe lo mismo en su celda de cada lote ([data-posicion]);
+//                        con más de un lote y mientras todos lleven eso, debajo la cuenta de lo
+//                        que suma ([data-por-lote]): «500 × 3 lotes = 1,500 kg»
 //   [data-capturado]     en la lista, lo que el insumo lleva capturado ([data-suma])
 //   [data-rebasa-la-obra]
 //                        en el encabezado del insumo con compras previas sin partida, el aviso de
@@ -138,7 +140,27 @@
     return partes.length ? partes.join(" · ") : "Sin cambios";
   }
 
+  function deCadaLote(aCada) {
+    return todos(
+      '[data-celda][data-posicion="' + aCada.dataset.aCadaLote + '"] input',
+      aCada.closest("[data-de-insumo]")
+    );
+  }
+
+  function contarPorLote(aCada) {
+    var q = numero(aCada.value);
+    var suyas = deCadaLote(aCada);
+    var igual = suyas.every(function (campo) {
+      return numero(campo.value) === q;
+    });
+    var cuenta = aCada.closest("td").querySelector("[data-por-lote]");
+    cuenta.querySelector("[data-cuenta-por-lote]").textContent =
+      escribir(q) + " × " + suyas.length + " lotes = " + escribir(q * suyas.length);
+    cuenta.parentNode.hidden = !(q > 0 && suyas.length > 1 && igual);
+  }
+
   function sumar() {
+    todos("[data-a-cada-lote]").forEach(contarPorLote);
     var nuevos = 0;
     var seSuman = 0;
     todos("[data-de-insumo]").forEach(function (seccion) {
@@ -336,9 +358,7 @@
   formulario.addEventListener("input", function (evento) {
     var aCada = evento.target.closest("[data-a-cada-lote]");
     if (aCada) {
-      var seccion = aCada.closest("[data-de-insumo]");
-      var suyas = '[data-celda][data-posicion="' + aCada.dataset.aCadaLote + '"] input';
-      todos(suyas, seccion).forEach(function (campo) {
+      deCadaLote(aCada).forEach(function (campo) {
         campo.value = aCada.value;
       });
     }

@@ -46,7 +46,7 @@
     {% endif %}
 
     {% if con_partidas %}
-      <p>{% if faltan %}<strong>Faltan {{ faltan }} de {{ con_partidas }} {% if de_lotes %}lotes{% else %}ubicaciones{% endif %}</strong> por guardar{% if saldo.abierto %}: al cerrar, lo que no se guardó queda en 0{% endif %}.{% else %}Todas se guardaron al menos una vez.{% endif %}</p>
+      <p data-cuantos-faltan>{% if not faltan %}Todas se guardaron al menos una vez.{% elif saldo.abierto %}<strong>Faltan {{ faltan }} de {{ con_partidas }} {% if de_lotes %}lotes{% else %}ubicaciones{% endif %}</strong> por guardar: al cerrar, lo que no se guardó queda en 0.{% else %}<strong>{{ faltan }} de {{ con_partidas }} {% if de_lotes %}lotes{% else %}ubicaciones{% endif %}</strong> {{ faltan|pluralize:"quedó,quedaron" }} en 0{% if en_parte %}, {% if de_lotes %}completo{{ faltan|pluralize }}{% else %}completa{{ faltan|pluralize }}{% endif %} o en parte{% endif %}.{% endif %}</p>
     {% endif %}
 
     {% if agrupar %}{% include "_filtro_de_lotes.html" with solo_agrupar=True %}{% endif %}
@@ -87,12 +87,25 @@
         {% if por_que_aun_no_se_cierra %}
           <p class="mensaje mensaje--warning">{{ por_que_aun_no_se_cierra }}</p>
         {% elif not no_dejan_cerrar %}
+          {% comment %}Con lotes por guardar, el botón abre la ventana que los nombra y cierra desde ahí: cerrado no se reabre. Con todo guardado, cierra sin preguntar.{% endcomment %}
           <form method="post" action="{% url 'avance:cerrar_saldo' obra.pk %}" class="seccion zona saldo__cierre">
             {% csrf_token %}
             <p>Al cerrar, cada partida con avance mayor que 0 queda como una captura al {{ obra.fecha_de_corte|date:"d/m/Y" }}, marcada como saldo inicial. Se cierra una sola vez: después, lo que falte se corrige con capturas.</p>
             <div class="acciones">
-              <button type="submit" class="boton">Cerrar el saldo inicial</button>
+              {% if faltan %}<button type="button" class="boton" popovertarget="cerrar-saldo" data-abrir-el-cierre>Cerrar el saldo inicial</button>{% else %}<button type="submit" class="boton">Cerrar el saldo inicial</button>{% endif %}
             </div>
+            {% if faltan %}
+              <div id="cerrar-saldo" class="emergente" popover role="dialog" aria-labelledby="cerrar-saldo-titulo">
+                <div class="formulario">
+                  <h2 id="cerrar-saldo-titulo">Cerrar el saldo inicial</h2>
+                  <p data-quedan-en-0>{{ faltan|pluralize:"Queda,Quedan" }} en 0 y ya no se {{ faltan|pluralize:"podrá,podrán" }} guardar aquí: {{ lo_que_queda_en_0 }}. El saldo inicial se cierra una sola vez.</p>
+                  <div class="acciones">
+                    <button type="submit" class="boton">Cerrar con {{ faltan }} {% if de_lotes %}lote{% else %}ubicaci{{ faltan|pluralize:"ón,ones" }}{% endif %}{% if de_lotes %}{{ faltan|pluralize }}{% endif %} en 0</button>
+                    <button type="button" class="boton boton--secundario" popovertarget="cerrar-saldo" popovertargetaction="hide" autofocus>Volver</button>
+                  </div>
+                </div>
+              </div>
+            {% endif %}
           </form>
         {% endif %}
       </div>

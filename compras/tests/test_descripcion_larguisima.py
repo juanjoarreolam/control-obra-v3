@@ -10,7 +10,7 @@ from django.urls import reverse
 from compras import cotizaciones, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import Pedido
-from compras.tests.pdf_de_la_solicitud import lineas_del_pdf
+from compras.tests.hojas_del_pdf import a_la_derecha_de, trozos
 from compras.tests.utiles import arboleda, constructora_robledo, requisitar
 from presupuesto.models import Insumo
 from tests.envio import envio_al_abrir
@@ -46,12 +46,12 @@ def larguisima(request, g) -> str:
     return descripcion
 
 
-def _recortada_y_completa(lineas: list[str]) -> None:
+def _recortada_y_completa(pdf: bytes) -> None:
     """El PDF lleva la descripción larga hasta donde cabe y la otra completa, con su cantidad."""
-    todo = " ".join(lineas)
+    todo = " ".join(trozos(pdf))
     assert "Bomba sumergible" in todo
     assert "…" in todo and "FIN." not in todo
-    assert lineas[lineas.index("Arena") :].index("0.8") > 0
+    assert a_la_derecha_de(pdf, "Arena")[0] == "0.8"
 
 
 def test_la_solicitud_de_cotizacion_sale_con_la_descripcion_recortada(
@@ -75,7 +75,7 @@ def test_la_solicitud_de_cotizacion_sale_con_la_descripcion_recortada(
     )
 
     assert respuesta["Content-Type"] == "application/pdf"
-    _recortada_y_completa(lineas_del_pdf(respuesta.content))
+    _recortada_y_completa(respuesta.content)
 
 
 def test_el_pedido_se_crea_con_la_descripcion_completa_y_su_pdf_la_recorta(
@@ -94,7 +94,7 @@ def test_el_pedido_se_crea_con_la_descripcion_completa_y_su_pdf_la_recorta(
     pedido = Pedido.objects.get()
     assert respuesta.url == reverse("compras:pedido", args=[pedido.pk])
     assert {r.descripcion for r in pedido.renglones.all()} == {larguisima, "Arena"}
-    _recortada_y_completa(lineas_del_pdf(pedidos.pdf(pedido)))
+    _recortada_y_completa(pedidos.pdf(pedido))
 
 
 def test_una_descripcion_de_300_caracteres_sale_completa_en_el_pedido(g, robledo):
@@ -107,7 +107,7 @@ def test_una_descripcion_de_300_caracteres_sale_completa_en_el_pedido(g, robledo
     cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
     pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
 
-    todo = " ".join(lineas_del_pdf(pedidos.pdf(pedido)))
+    todo = " ".join(trozos(pedidos.pdf(pedido)))
 
     assert descripcion in todo
     assert "…" not in todo

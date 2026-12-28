@@ -1,4 +1,4 @@
-{% load del_avance %}{% comment %}El panel inferior de la hoja de avance en el celular (#27 de la spec #20): lo abre y lo llena static/js/hoja-de-avance-en-el-celular.js al tocar una partida de la lista; sin JavaScript no sale. Con el nombre abreviado de la partida y cuál es de su grupo, lo que llevaba, el nombre completo y la liga a su historial plegados, los atajos (`pasos`), el campo con su rótulo (la cantidad es la acumulada, no la de hoy) y su unidad, el interruptor «Cantidad | %» (solo con medida), el % en vivo con su aviso, y «‹» y «Siguiente partida ›». Al abrir no enfoca el campo: los atajos se tocan sin teclado. Sus campos no llevan nombre: lo que se captura va al «Hoy» del renglón, que es lo que se manda.
+{% load del_avance %}{% comment %}El panel inferior de la hoja de avance en el celular (#27 de la spec #20): lo abre y lo llena static/js/hoja-de-avance-en-el-celular.js al tocar una partida de la lista; sin JavaScript no sale. Con el nombre abreviado de la partida y cuál es de su grupo, lo que llevaba, el nombre completo y la liga a su historial (en otra pestaña: la hoja se queda con lo capturado) plegados, los atajos (`pasos`), el campo con su rótulo (la cantidad es la acumulada, no la de hoy) y su unidad, el interruptor «Cantidad | %» (solo con medida), el % en vivo con su aviso, y «‹» y «Siguiente partida ›». Al abrir no enfoca el campo: los atajos se tocan sin teclado. Sus campos no llevan nombre: lo que se captura va al «Hoy» del renglón, que es lo que se manda.
 
 Los atajos y el interruptor llevan su `aria-pressed` del script, que es el que abre el panel.
 
@@ -15,7 +15,7 @@ Marcas: `data-hoja-inferior`, `data-hoja-panel`, `data-cerrar-hoja` (el fondo y 
     <details class="hoja-inferior__completo" data-hoja-completo>
       <summary>Nombre completo e historial</summary>
       <p data-hoja-nombre-completo></p>
-      <a href="#" data-hoja-historial>Historial de la partida ›</a>
+      <a href="#" target="_blank" rel="noopener" data-hoja-historial>Historial de la partida ›</a>
     </details>
     <div class="avance__pasos hoja-inferior__atajos" role="group" aria-label="Atajos">
       {% for paso in pasos %}<button type="button" class="avance__paso" data-atajo="{{ paso }}">{{ paso|porciento }}</button>{% endfor %}

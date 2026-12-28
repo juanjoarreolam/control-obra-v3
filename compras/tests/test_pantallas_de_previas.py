@@ -145,13 +145,14 @@ def test_rebasar_el_saldo_de_la_obra_avisa_y_solo_lo_por_requisitar_pide_motivo(
             "1.6061",
             "4",
             "Rebasa el saldo de la obra: 1.6061 bulto.",
-            "Rebasa lo por requisitar: 4 bulto.",
+            "Te pasas por {exceso} bulto: pides {pides} y quedan 4. Escribe el motivo.",
         ),
         (
             "80.306",
             "200",
             "Rebasa el saldo de la obra: 80.306 kilo = 1.6061 bulto de Opus.",
-            "Rebasa lo por requisitar: 200 kilo = 4 bulto de Opus.",
+            "Te pasas por {exceso} kilo: pides {pides} y quedan 200 kilo = 4 bulto de Opus. "
+            "Escribe el motivo.",
         ),
     ]
     respuesta = client.post(url, {f"cantidad-{cemento.pk}": "200", f"unidad-{cemento.pk}": kilo.pk})
