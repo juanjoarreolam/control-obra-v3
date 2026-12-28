@@ -6,6 +6,33 @@ class AlmacenConfig(AppConfig):
     verbose_name = "Almacén"
 
     def ready(self):
+        # Una obra nace con su almacén y, mientras surta solo a ella y se llame como ella, el
+        # almacén se renombra con ella (ADR 0038): `obras` no lo conoce.
+        from django.db import transaction
+        from django.db.models.signals import post_save
+
+        from almacen import almacenes
+        from obras.models import Obra
+        from obras.parametros import renombrada
+
+        def dar_su_almacen(sender, instance, created, raw=False, **_):
+            if created and not raw:
+                almacenes.nace_con(instance)
+
+        def renombrar_su_almacen(sender, obra, antes, **_):
+            # Al confirmarse, en su propia transacción: nadie toma un almacén con la obra tomada
+            # (ADR 0010). La obra ya se renombró: si esto falla, queda en el registro de errores.
+            transaction.on_commit(
+                lambda: almacenes.renombrar_con_la_obra(obra.pk, antes), robust=True
+            )
+
+        post_save.connect(
+            dar_su_almacen, sender=Obra, weak=False, dispatch_uid="almacen_dar_su_almacen"
+        )
+        renombrada.connect(
+            renombrar_su_almacen, weak=False, dispatch_uid="almacen_renombrar_su_almacen"
+        )
+
         # `presupuesto` no conoce el almacén: una partida de control (o un lote) con salidas,
         # devoluciones o entregas directas ya no se quita ni se rehace con otra lotificación.
         from almacen.models import Movimiento

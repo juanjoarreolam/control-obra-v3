@@ -40,7 +40,7 @@ la existencia nunca queda negativa.
 
 Solicitar y aplicar corren en la unidad de trabajo del almacén (`libro.unidad_de_trabajo`) con
 su insumo: la regla de un solo ajuste pendiente, la existencia y el costo promedio se leen con
-el insumo ya bloqueado, así dos solicitudes (o una solicitud y lo contado en un conteo) a la vez
+su existencia ya bloqueada, así dos solicitudes (o una solicitud y lo contado en un conteo) a la vez
 se forman en fila y la segunda ya ve a la primera, y el ajuste se valúa al promedio que deja el
 movimiento que corría a la vez.
 """
@@ -127,7 +127,7 @@ def solicitar(
         exigir_que_pase_por_el_almacen(insumo, existencia=trabajo.existencia)
         exigir_sin_pendientes(trabajo, [insumo])
         # Una lectura, no un candado: el conteo que agregue el insumo después no lo contará
-        # mientras este ajuste siga pendiente (`contar` ve el pendiente con el insumo bloqueado).
+        # mientras este ajuste siga pendiente (`contar` lo ve con la existencia bloqueada).
         if en_un_conteo := por_el_conteo(insumo):
             raise AjusteRechazado(en_un_conteo)
         if en_mas:

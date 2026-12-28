@@ -71,8 +71,8 @@ devuelve como siempre.
 **Fotos** (spec #1): la salida y el envío llevan, si el almacenista quiere, de cero a cinco
 fotos (`fotos`: las fichas de las subidas al bucket, `archivos`), como la captura de avance.
 Más de cinco se rechaza antes de todo; la ficha que va dos veces es la misma foto y se guarda una
-vez. Cada ficha se confirma con el almacenamiento antes de tomar la unidad de trabajo (con el
-insumo bloqueado no se llama a la red), y solo sirve la de una subida con el prefijo de la obra
+vez. Cada ficha se confirma con el almacenamiento antes de tomar la unidad de trabajo (con la
+existencia bloqueada no se llama a la red), y solo sirve la de una subida con el prefijo de la obra
 del insumo (`prefijo_de_fotos`): la de otra obra se rechaza. Las fotos nunca impiden sacar
 material: la que ya lleva otra salida sirve igual. La ficha no hace de token: lo que evita
 registrar dos veces el mismo formulario es su token. Las claves se guardan en la misma

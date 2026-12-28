@@ -1,5 +1,6 @@
 """La unidad de trabajo del almacén (`libro.unidad_de_trabajo`): se abre con los insumos que va
-a tocar, los bloquea de entrada y por pk, y dentro se mueven con el saldo leído ya bloqueado.
+a tocar, bloquea sus existencias de entrada y por pk, y dentro se mueven con el saldo leído ya
+bloqueado.
 Es reentrante: dentro de otra que ya los cubre, se une sin volver a bloquear."""
 
 import re
@@ -9,7 +10,8 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from almacen import libro
+from almacen import almacenes, libro
+from almacen.models import Existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from obras.tests.utiles import crear_obra, crear_usuario
@@ -54,20 +56,69 @@ def test_dentro_de_la_unidad_varios_movimientos_parten_cada_uno_del_anterior(alm
 
 
 @pytest.mark.django_db
-def test_la_unidad_bloquea_sus_insumos_en_una_sola_consulta_por_pk(almacenista):
+def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenista):
     arboleda = crear_obra()
     cemento, arena = _con_existencia(arboleda, almacenista, "MAT-CEM", "MAT-ARE")
 
     with CaptureQueriesContext(connection) as consultas, libro.unidad_de_trabajo([arena, cemento]):
         pass
 
+    # Una sola consulta: las existencias por pk y, ya con ellas, los insumos por pk y compartidos
+    # (solo detienen a quien les cambia un dato: publicar).
     (candado,) = _candados(consultas)
-    # Por pk: trae solo el id y ordena por él, por nombre o por posición («ORDER BY 1»).
-    assert candado.startswith('SELECT "presupuesto_insumo"."id" ')
-    assert re.search(r'ORDER BY (?:1|"presupuesto_insumo"\."id") ASC FOR NO KEY UPDATE', candado)
-    pks = re.search(r'"presupuesto_insumo"\."id" IN \(([\d, ]+)\)', candado)[1]
-    assert {int(pk) for pk in pks.split(",")} == {cemento.pk, arena.pk}
-    assert "obras_obra" not in candado  # sin arrastrar la obra
+    de_existencias, de_insumos = (parte.strip() for parte in candado.split("FOR NO KEY UPDATE"))
+    assert re.search(
+        r'FROM "almacen_existencia"\s+WHERE id IN .* ORDER BY id$', de_existencias, re.S
+    )
+    assert de_insumos.endswith("ORDER BY i.id FOR SHARE OF i")
+    assert "almacen_almacen" not in candado  # sin arrastrar el almacén
+
+
+@pytest.mark.django_db
+def test_las_existencias_que_faltan_se_crean_por_almacen_y_clave(almacenista):
+    """Sin un orden fijo, dos obras que abren a la vez con las mismas claves nuevas se traban."""
+    arboleda, alameda = crear_obra(), crear_obra("Alameda")
+    claves = [f"MAT-{n:02}" for n in range(12)]
+    insumos = [_insumo(obra, clave=clave) for obra in (alameda, arboleda) for clave in claves]
+
+    with (
+        CaptureQueriesContext(connection) as consultas,
+        libro.unidad_de_trabajo(insumos[::-1] + insumos[::5]),
+    ):
+        pass
+
+    creadas = list(Existencia.objects.order_by("pk").values_list("almacen__ligas__obra", "clave"))
+    assert creadas == [(obra.pk, clave) for obra in (arboleda, alameda) for clave in claves]
+    # Antes de tener bloqueada ninguna: la primera consulta no toma nada si falta una.
+    sql = [c["sql"] for c in consultas.captured_queries]
+    (crea,) = [i for i, texto in enumerate(sql) if 'INSERT INTO "almacen_existencia"' in texto]
+    assert len([texto for texto in sql[crea:] if "FOR NO KEY UPDATE" in texto]) == 1
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_si_falta_una_existencia_no_bloquea_ninguna_mientras_la_crea(monkeypatch, almacenista):
+    arboleda = crear_obra()
+    (cemento,) = _con_existencia(arboleda, almacenista, "MAT-CEM")
+    arena = _insumo(arboleda, clave="MAT-ARE")
+    detenida = hilos.detener(monkeypatch, almacenes, "asegurar")  # justo antes de crearla
+
+    def abre():
+        with libro.unidad_de_trabajo([cemento, arena]) as trabajo:
+            return trabajo.existencia(cemento)
+
+    espera = hilos.en_otro_hilo(abre)
+    detenida.esperar()
+    try:
+        sale = hilos.en_otro_hilo(
+            lambda: libro.registrar_salida(
+                cemento, Cantidad(D("4")), origen=arboleda, quien=almacenista
+            )
+        )
+        assert sale.termina_en(5), "la salida espera a quien todavía no tiene todo"
+    finally:
+        detenida.soltar()
+    sale.resultado()
+    assert espera.resultado() == D("6")
 
 
 @pytest.mark.django_db

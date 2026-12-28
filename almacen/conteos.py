@@ -416,6 +416,17 @@ def capturar(
             raise ConteoRechazado(f"{renglon.insumo.descripcion} no es de este conteo.")
     mostrado = mostrado or {}
     errores, juicios, ya_no_estan = [], {}, []
+    # Las existencias que falten, de una vez: así contar un insumo que nunca se ha movido (casi
+    # todos los de un inventario inicial) cuesta lo que cualquier otro.
+    libro.preparar_existencias(
+        [
+            renglon.insumo
+            for renglon, (cantidad, unidad) in capturado.items()
+            if cantidad is not None
+            and mostrado.get(renglon, NO_SE_SABE)
+            != lo_que_dice(cantidad, unidad.pk if unidad else None)
+        ]
+    )
     for renglon, (cantidad, unidad) in capturado.items():
         mostraba = mostrado.get(renglon, NO_SE_SABE)
         if mostraba == lo_que_dice(cantidad, unidad.pk if unidad else None):

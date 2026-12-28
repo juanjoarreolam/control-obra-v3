@@ -14,6 +14,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
+from almacen import almacenes
 from compras import cuadre
 from compras.models import Comprobante, Pedido
 from cuentas.models import Usuario
@@ -63,6 +64,10 @@ def test_cada_factura_lleva_cinco_conceptos_y_cada_pedido_cinco_renglones(script
 
     assert [f.conceptos.count() for f in Comprobante.objects.all()] == [5] * 20
     assert [p.renglones.count() for p in Pedido.objects.all()] == [5] * 10
+    # Y cada obra tiene su almacén, aunque se siembren sin pasar por la señal que se lo da.
+    assert {almacenes.de(obra).nombre for obra in Obra.objects.all()} == {
+        obra.nombre for obra in Obra.objects.all()
+    }
     # Todos sus nombres son inventados y dicen para qué son.
     nombres = {str(p.proveedor) for p in Pedido.objects.all()} | {
         str(p.obra) for p in Pedido.objects.all()
