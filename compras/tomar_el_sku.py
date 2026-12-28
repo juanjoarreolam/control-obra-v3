@@ -46,8 +46,9 @@ TODAS_CON_SKU = "Todas las líneas del pedido ya tienen SKU: no se toma."
 
 @dataclass(frozen=True)
 class Pulsado:
-    """El «Tomar … como SKU» que se pulsó, como llegó: el concepto (su pk) y la clave de la línea
-    ("" si no llegó)."""
+    """El par de un «Tomar … como SKU»: el concepto (su pk) y la clave de la línea. El que se pulsó,
+    como llegó (la línea, "" si no llegó), y también cada uno de los que se pueden pulsar: es la
+    llave de `QueSeToma.ofrecidos`."""
 
     concepto: int
     linea: str
@@ -64,12 +65,11 @@ class NoEstaConTomar:
 
 @dataclass(frozen=True)
 class PorConfirmar:
-    """El «Tomar» que se pulsó, antes de confirmarlo: el concepto (su pk), el número, la línea y si
-    es de la bolsa (el aviso cambia: ahí no se recuerda)."""
+    """El «Tomar» que se pulsó, antes de confirmarlo: su par, el número, la descripción de la línea
+    y si es de la bolsa (el aviso cambia: ahí no se recuerda)."""
 
-    concepto: int
+    pulsado: Pulsado
     numero: str
-    clave: str
     descripcion: str
     de_la_bolsa: bool
 
@@ -80,11 +80,11 @@ class QueSeToma:
 
     no_estan: tuple[NoEstaConTomar, ...]  # en el orden de `Comparacion.no_estan_en_el_pedido`
     por_confirmar: PorConfirmar | None
-    # (concepto, línea): el número que se ofrece tomar; en una línea, el primer concepto de cada
-    # número; de uno que no está en el pedido, en cada línea sin SKU.
-    ofrecidos: dict[tuple[int, str], str]
-    # (concepto, línea) de los que no se ofrecen porque su número pasa del tope del SKU.
-    del_tope: frozenset[tuple[int, str]]
+    # De cada par, el número que se ofrece tomar; en una línea, el primer concepto de cada número;
+    # de uno que no está en el pedido, en cada línea sin SKU.
+    ofrecidos: dict[Pulsado, str]
+    # Los pares que no se ofrecen porque su número pasa del tope del SKU.
+    del_tope: frozenset[Pulsado]
 
 
 def que_se_toma(comparacion: Comparacion, pulsado: Pulsado | None) -> QueSeToma:
@@ -93,8 +93,8 @@ def que_se_toma(comparacion: Comparacion, pulsado: Pulsado | None) -> QueSeToma:
     por número distinto, y en cada concepto «no está en el pedido», en cada línea sin SKU. No se
     ofrece con un número de más de `TOPE_DEL_SKU` caracteres ni en una línea con SKU. Con
     `pulsado`, si es de los que se ofrecen, el que se va a confirmar."""
-    ofrecidos: dict[tuple[int, str], str] = {}  # (concepto, línea): el número
-    del_tope: set[tuple[int, str]] = set()
+    ofrecidos: dict[Pulsado, str] = {}
+    del_tope: set[Pulsado] = set()
     for linea in comparacion.lineas:
         if linea.sku:
             continue
@@ -105,10 +105,10 @@ def que_se_toma(comparacion: Comparacion, pulsado: Pulsado | None) -> QueSeToma:
             if concepto.pareja != Pareja.LINEA or concepto.por_que == PorQue.SKU or not numero:
                 continue
             if len(numero) > TOPE_DEL_SKU:
-                del_tope.add((concepto.concepto.pk, clave))
+                del_tope.add(Pulsado(concepto.concepto.pk, clave))
             elif numero not in tomados:
                 tomados.add(numero)
-                ofrecidos[(concepto.concepto.pk, clave)] = numero
+                ofrecidos[Pulsado(concepto.concepto.pk, clave)] = numero
     sin_sku = [x.linea.clave for x in comparacion.lineas if not x.sku]
     no_estan = []
     for concepto in comparacion.no_estan_en_el_pedido:
@@ -118,7 +118,7 @@ def que_se_toma(comparacion: Comparacion, pulsado: Pulsado | None) -> QueSeToma:
         elif numero and not sin_sku:
             numero, motivo = "", TODAS_CON_SKU
         for clave in sin_sku if numero else ():
-            ofrecidos[(concepto.concepto.pk, clave)] = numero
+            ofrecidos[Pulsado(concepto.concepto.pk, clave)] = numero
         no_estan.append(NoEstaConTomar(numero, motivo))
     return QueSeToma(
         no_estan=tuple(no_estan),
@@ -129,17 +129,16 @@ def que_se_toma(comparacion: Comparacion, pulsado: Pulsado | None) -> QueSeToma:
 
 
 def _por_confirmar(
-    comparacion: Comparacion, ofrecidos: dict[tuple[int, str], str], pulsado: Pulsado | None
+    comparacion: Comparacion, ofrecidos: dict[Pulsado, str], pulsado: Pulsado | None
 ) -> PorConfirmar | None:
     """El «Tomar» que se pulsó, si es uno de los que se ofrecen; si no, ninguno."""
     if pulsado is None:
         return None
-    clave = pulsado.linea
-    numero = ofrecidos.get((pulsado.concepto, clave))
+    numero = ofrecidos.get(pulsado)
     if not numero:
         return None
-    linea = next(x.linea for x in comparacion.lineas if x.linea.clave == clave)
-    return PorConfirmar(pulsado.concepto, numero, clave, linea.descripcion, linea.es_de_la_bolsa)
+    linea = next(x.linea for x in comparacion.lineas if x.linea.clave == pulsado.linea)
+    return PorConfirmar(pulsado, numero, linea.descripcion, linea.es_de_la_bolsa)
 
 
 @dataclass(frozen=True)

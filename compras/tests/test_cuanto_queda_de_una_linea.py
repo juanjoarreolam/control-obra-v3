@@ -19,18 +19,19 @@ from compras.tests.ligar_en_facturas import (
     Concepto,
     Encinal,
     Linea,
-    abrir_la_pestana,
     casilla_del_par,
     en_diciembre,
     encinal,
     linea_de_la_barra,
+    lo_que_dice_la_que_no_viene,
+    lo_que_queda_por_linea,
     par_de_la_barra,
     pares_de_la_barra,
     pedir_las_marcadas,
 )
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -189,6 +190,44 @@ def test_si_solo_trae_otra_unidad_dice_las_cifras(e, pe430, ligados, conceptos, 
     ]
 
 
+# Sin SKU ni precio igual, los m2 solo caen en la línea si su importe es lo que le queda: 100 m2
+# valen los 5 rollo, y 60 m2, los 3 que quedan tras 2.
+@pytest.mark.parametrize(
+    "conceptos",
+    [
+        (m2("100", numero=""), rollo("5", numero="")),
+        (rollo("2", numero=""), m2("60", numero="")),
+    ],
+)
+def test_sin_sku_una_factura_con_m2_y_rollo_tampoco_se_juzga_en_ninguno(e, conceptos):
+    pedido = e.pedido("PE-430", e.torre_arce, (replace(MALLA, sku=""),))
+    factura = e.factura("BV-3002", en_diciembre(2), *conceptos)
+
+    comparacion = _comparar(pedido, e.tomas, factura)
+
+    assert _en_que_lineas(comparacion, factura) == [[1], [1]]
+    assert _cantidades(comparacion, factura) == [SIN_JUZGAR, SIN_JUZGAR]
+
+
+def test_sin_sku_lo_que_la_factura_trae_a_otra_linea_no_cuenta(e):
+    cemento = Linea("Cemento gris", "20", "bulto", "200.00")
+    pedido = e.pedido("PE-430", e.torre_arce, (replace(MALLA, sku=""), cemento))
+    factura = e.factura(
+        "BV-3002",
+        en_diciembre(2),
+        m2("100", numero=""),
+        Concepto("", "CEMENTO GRIS", "20", "bulto", "200.00"),
+    )
+
+    comparacion = _comparar(pedido, e.tomas, factura)
+
+    assert _en_que_lineas(comparacion, factura) == [[1], [2]]
+    assert _cantidades(comparacion, factura) == [
+        (Estado.PARCIAL, "dos cantidades (100 m2 contra 5 rollo)"),
+        _lo_que_queda("20 bulto"),
+    ]
+
+
 # En un grupo con el mismo SKU, si una línea recibió algo en otra unidad, de ninguna se sabe.
 
 GALVANIZADA = Linea("Malla galvanizada 6-6/10-10", "5", "rollo", "1850.00", "MALLA-66")
@@ -278,6 +317,24 @@ def test_sin_sku_el_grupo_no_se_juzga_y_la_otra_linea_no_cambia(e):
     assert _cantidades(de_la_2, solo_en_la_2) == [_lo_que_queda("5 rollo")]
 
 
+@pytest.mark.parametrize(
+    ("conceptos", "caen_en"),
+    [
+        ((m2("100", "MALLA GALVANIZADA", numero=""), rollo("10", numero="")), [[2], [1, 2]]),
+        ((rollo("5", numero=""), m2("100", "MALLA GALVANIZADA", numero="")), [[1, 2], [2]]),
+    ],
+)
+def test_sin_sku_lo_que_la_factura_trae_a_una_del_grupo_cuenta_para_el_grupo(e, conceptos, caen_en):
+    lineas = (replace(MALLA, sku=""), replace(GALVANIZADA, sku=""))
+    pedido = e.pedido("PE-430", e.torre_arce, lineas)
+    factura = e.factura("BV-3002", en_diciembre(2), *conceptos)
+
+    comparacion = _comparar(pedido, e.tomas, factura)
+
+    assert _en_que_lineas(comparacion, factura) == caen_en
+    assert _cantidades(comparacion, factura) == [SIN_JUZGAR, SIN_JUZGAR]
+
+
 # El empate, las unidades que se convierten y quien no ve costos siguen con su regla.
 
 
@@ -338,17 +395,9 @@ def _pares(client, quien, e, *marcadas: str, folio="PE-430") -> str:
     return pares_de_la_barra(respuesta.content.decode())
 
 
-def _que_no_viene(client, quien, e, numero: int, marcada="BV-3009") -> str:
-    """Lo que dice la línea `numero`, a la que `marcada` no toca, en la barra desplegada."""
-    no_vienen = elemento(_pares(client, quien, e, marcada), "[data-no-vienen]")
-    linea = elemento(no_vienen, f"[data-linea-de-la-barra={numero}]")
-    return texto(elemento(linea, "[data-como-queda]"))
-
-
-def _lo_que_tiene(client, quien, e) -> list[str]:
-    """Lo que queda de cada línea en «Lo que tiene el pedido»."""
-    html = elemento(abrir_la_pestana(client, quien, e, folio="PE-430"), "[data-lo-que-tiene]")
-    return [texto(queda) for queda in elementos(html, "[data-de-linea=queda]")]
+def _que_no_viene(client, quien, e, numero: int) -> str:
+    """Lo que dice la línea `numero` del PE-430, a la que BV-3009 no toca."""
+    return lo_que_dice_la_que_no_viene(client, quien, e, numero, folio="PE-430", marcada="BV-3009")
 
 
 def test_la_columna_suma_las_dos_marcadas(client, e, pe430):
@@ -369,13 +418,13 @@ def test_la_columna_suma_las_dos_marcadas(client, e, pe430):
 def test_con_el_mismo_sku_lo_que_tiene_el_pedido_no_lo_sabe_de_ninguna(client, e, sku_de_la_2):
     _de_dos_lineas(e, skus=("MALLA-66", sku_de_la_2))
 
-    assert _lo_que_tiene(client, e.tomas, e) == [DOS_CANTIDADES, DOS_CANTIDADES]
+    assert lo_que_queda_por_linea(client, e.tomas, e, "PE-430") == [DOS_CANTIDADES, DOS_CANTIDADES]
 
 
 def test_sin_sku_lo_que_tiene_el_pedido_solo_no_lo_sabe_de_la_1(client, e):
     _de_dos_lineas(e, skus=("", ""), ligada=m2("100", numero=""))
 
-    assert _lo_que_tiene(client, e.tomas, e) == [DOS_CANTIDADES, "queda 5 rollo"]
+    assert lo_que_queda_por_linea(client, e.tomas, e, "PE-430") == [DOS_CANTIDADES, "queda 5 rollo"]
 
 
 def test_la_que_no_toca_la_factura_ya_no_dice_cuanto_queda(client, e):
@@ -391,7 +440,7 @@ def test_control_con_otro_sku_la_que_no_toca_la_factura_dice_cuanto_queda(client
     e.factura("BV-3009", en_diciembre(9), FLETE)
 
     assert _que_no_viene(client, e.tomas, e, 2) == "no viene en esta factura queda 5 rollo"
-    assert _lo_que_tiene(client, e.tomas, e) == [DOS_CANTIDADES, "queda 5 rollo"]
+    assert lo_que_queda_por_linea(client, e.tomas, e, "PE-430") == [DOS_CANTIDADES, "queda 5 rollo"]
 
 
 def test_a_ines_la_linea_con_sus_piezas_exactas_le_dice_facturada_completa(client, e):

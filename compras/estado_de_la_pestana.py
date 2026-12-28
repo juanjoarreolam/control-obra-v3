@@ -1,6 +1,9 @@
 """El estado de «Pedidos por facturar» (ticket #197, spec #187): todo lo que la persona tiene en la
 pestaña, en un solo lugar que lo lee de la petición, lo vuelve a escribir en la dirección y arma lo
-que se pinta. Los permisos, los 404 y los mensajes son de las vistas (`views_facturas`).
+que se pinta. Los 404, los mensajes y los permisos sobre el pedido elegido (si se abre, si se ven
+sus costos, si se liga) son de las vistas (`views_facturas`). Aquí se pregunta uno solo, sobre otros
+pedidos: de las otras ligadas del proveedor se enlazan las de las obras donde quien mira abre
+`acceso.LIGAR_AL_PEDIDO`, y de las demás solo se dice cuántas son (`_otras_ligadas`).
 
     leer(enviado, del_selector) -> Estado       # de la dirección o de un envío
     proveedor_del_filtro(enviado, del_selector) # solo el filtro: lo usan también las otras pestañas
@@ -106,10 +109,11 @@ def leer(enviado, del_selector: Iterable[Proveedor]) -> Estado:
 
 def proveedor_del_filtro(enviado, del_selector: Iterable[Proveedor]) -> Proveedor | None:
     """El proveedor de `proveedor` si es uno del selector de la empresa (`del_selector`, de
-    `bandeja.proveedores_de`); si no lo pide, si no es un número, si no hay ninguno con ese pk o
-    si quien mira no ve nada suyo en esa empresa, None: «Todos», sin error."""
-    pk = enviados.entero(enviado.get("proveedor"))
-    return next((p for p in del_selector if p.pk == pk), None)
+    `bandeja.proveedores_de`); si no lo pide, si no es un pk tal como lo escribe el selector («007»
+    no lo es), si no hay ninguno con ese pk o si quien mira no ve nada suyo en esa empresa, None:
+    «Todos», sin error."""
+    pk = enviado.get("proveedor")
+    return next((p for p in del_selector if str(p.pk) == pk), None)
 
 
 def _tomar_pulsado(enviado) -> tomar_el_sku.Pulsado | None:
@@ -299,10 +303,10 @@ class _EnPantalla:
         estado = replace(pintado, desplegadas=pintado.desplegadas ^ {factura.pk})
         return direccion(self.pedido, estado, self.candidatas, ancla=f"candidata-{factura.pk}")
 
-    def al_tomar(self, concepto: int, linea: str) -> str:
+    def al_tomar(self, al_pulsarlo: tomar_el_sku.Pulsado) -> str:
         """La dirección de «Tomar … como SKU» de ese concepto en esa línea: el mismo estado, con él
         por confirmar, y el ancla en la confirmación."""
-        estado = replace(self.estado, tomar=tomar_el_sku.Pulsado(concepto, linea))
+        estado = replace(self.estado, tomar=al_pulsarlo)
         return direccion(self.pedido, estado, self.candidatas, ancla="tomar-sku")
 
 
@@ -504,22 +508,22 @@ def _pares_con_tomar(
     llegó por otra regla; en cada concepto que no está en el pedido, con la lista de las líneas sin
     SKU. El que se pulsó lleva su confirmación."""
     tomar = tomar_el_sku.que_se_toma(comparacion, en_pantalla.estado.tomar)
-    pulsado = tomar.por_confirmar
+    por_confirmar = tomar.por_confirmar
     sin_sku = tuple(
         (x.linea.clave, f"{x.numero}. {x.descripcion}") for x in comparacion.lineas if not x.sku
     )
 
     def en_la_linea(par: tabla_de_la_comparacion.Par, clave: str) -> _TomarEnElPar | None:
-        llave = (par.concepto, clave)
-        if numero := tomar.ofrecidos.get(llave):
+        este = tomar_el_sku.Pulsado(par.concepto, clave)
+        if numero := tomar.ofrecidos.get(este):
             return _TomarEnElPar(
                 numero=numero,
-                url=en_pantalla.al_tomar(par.concepto, clave),
-                por_confirmar=pulsado
-                if pulsado and (pulsado.concepto, pulsado.clave) == llave
+                url=en_pantalla.al_tomar(este),
+                por_confirmar=por_confirmar
+                if por_confirmar and por_confirmar.pulsado == este
                 else None,
             )
-        return _TomarEnElPar(motivo=tomar_el_sku.PASA_DEL_TOPE) if llave in tomar.del_tope else None
+        return _TomarEnElPar(motivo=tomar_el_sku.PASA_DEL_TOPE) if este in tomar.del_tope else None
 
     def del_pie(
         par: tabla_de_la_comparacion.Par, no_esta: tomar_el_sku.NoEstaConTomar
@@ -528,7 +532,9 @@ def _pares_con_tomar(
             return _TomarEnElPar(
                 numero=no_esta.numero,
                 sin_sku=sin_sku,
-                por_confirmar=pulsado if pulsado and pulsado.concepto == par.concepto else None,
+                por_confirmar=por_confirmar
+                if por_confirmar and por_confirmar.pulsado.concepto == par.concepto
+                else None,
             )
         return _TomarEnElPar(motivo=no_esta.motivo) if no_esta.motivo else None
 
