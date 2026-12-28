@@ -7,6 +7,7 @@ Datos (`e`): tres edificios, un lote cada uno, con Cimentación, Muros y Aplanad
 medida. El Edificio 1 está en 50 %, 25 % y 0 %; el 2, en 0 %; el 3 no se ha guardado. Ana y Beto son
 de control de obra. `mide` le da a Muros del Edificio 2 su medida del avance."""
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal as D
 
@@ -32,7 +33,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests import hilos
-from tests.elementos import elemento, mensajes, texto
+from tests.elementos import elemento, etiqueta, mensajes, texto
 from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
@@ -162,6 +163,15 @@ class Pantalla:
             for nombre in NOMBRES
             if "data-cambio" in (renglon := self._renglon(nombre))
         }
+
+    def descripciones(self, nombre: str) -> list[str | None]:
+        """El `id` de lo que describe a cada control de la partida (los campos de texto y el grupo
+        de los atajos), en su orden; None en el que no lleva."""
+        controles = re.findall(
+            r'<input type="text"[^>]*>|<div[^>]*role="radiogroup"[^>]*>', self._renglon(nombre)
+        )
+        leidos = (re.search(r'aria-describedby="([^"]+)"', control) for control in controles)
+        return [leido and leido[1] for leido in leidos]
 
     def se_lee(self, nombre: str) -> str:
         return texto(elemento(self._renglon(nombre), "[data-paso]"))
@@ -323,6 +333,24 @@ def test_con_medida_se_rechaza_la_cantidad_y_se_lee_la_que_puso_otro(con_medida)
     # Reenviada, gana lo suyo.
     vuelve.manda()
     assert e.dice()["Muros"] == "20 de 40 M2 · 50 %"
+
+
+def test_el_aviso_se_oye_en_cada_campo_de_la_partida_que_cambio(con_medida):
+    """Quien va de campo en campo con un lector de pantalla no pasa por el aviso: cada control de la
+    partida lo lleva como descripción (la cantidad, los atajos y «Otra»)."""
+    e = con_medida
+    ana, beto = e.abre("ana"), e.abre("beto")
+    ana.manda({"Muros": "30", "Aplanado": 25})
+
+    vuelve = beto.manda({"Muros": "20", "Aplanado": 75, "Cimentación": 50})
+
+    assert vuelve.avisos().keys() == {"Muros", "Aplanado"}
+    muros, aplanado = (f"cambio-{e.partidas[nombre, 2].pk}" for nombre in ("Muros", "Aplanado"))
+    assert vuelve.descripciones("Muros") == [muros] * 3
+    assert vuelve.descripciones("Aplanado") == [aplanado] * 2  # sin medida, no pide cantidad
+    assert vuelve.descripciones("Cimentación") == [None] * 2
+    assert "data-cambio" in etiqueta(vuelve.html, f"#{muros}")
+    assert "data-cambio" in etiqueta(vuelve.html, f"#{aplanado}")
 
 
 def test_una_cantidad_que_da_el_mismo_porcentaje_tambien_es_un_cambio(con_medida):
