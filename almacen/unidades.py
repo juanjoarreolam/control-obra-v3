@@ -125,6 +125,8 @@ se las pide al almacén, `almacen.views_unidades`):
     convertir_lo_escrito(cantidad, de, a, *, decimales, tope_de=None, tope_a=None) -> Decimal
                                  # al cambiar de unidad: a los decimales del campo, sin pasar
                                  # del máx en `a` si no pasaba del de `de`
+    sale_de(escrita, origenes, *, pasando_por) -> bool   # ¿la dejó cambiar de unidad, una o más
+                                 # veces, alguna de esas cantidades?
     convertir_el_precio(precio, de, a, *, decimales) -> Decimal
                                  # el que vale lo mismo en `a`, a los decimales del campo
 
@@ -506,6 +508,30 @@ def convertir_lo_escrito(
     if _hay_max(tope_de) and _hay_max(tope_a) and Decimal(cantidad) <= Decimal(tope_de):
         return min(convertida, Decimal(tope_a))
     return convertida
+
+
+def sale_de(
+    escrita: Cantidad, origenes: Iterable[Cantidad], *, pasando_por: Iterable[Unidad]
+) -> bool:
+    """¿`escrita` es alguno de los `origenes` cambiado de unidad en una captura, una o más veces,
+    por la de Opus y las de `pasando_por`? Cada cambio convierte la cifra que dejó el anterior
+    (`Cantidad.convertida_a`, a los diez decimales del campo), así que el redondeo se acumula: 500
+    KG pasados a TARIMA de 1,500 KG son 0.3333333333, y de ahí a BULTO de 50 KG, 9.999999999 y no
+    10. Se siguen los mismos pasos en lugar de tolerar un margen: 9.999999998 BULTO no sale de
+    ninguno. Hasta tantos cambios como unidades: con más se vuelve a una por la que ya se pasó."""
+    medidas = {OPUS, *pasando_por}
+    vistas: set[Cantidad] = set()
+    ultimas = set(origenes)
+    for _ in medidas:
+        ultimas = {
+            Cantidad(origen.convertida_a(unidad), unidad)
+            for origen in ultimas
+            for unidad in medidas
+        } - vistas
+        if escrita in ultimas:
+            return True
+        vistas |= ultimas
+    return False
 
 
 def convertir_el_precio(precio: Decimal, de: Unidad, a: Unidad, *, decimales: int) -> Decimal:

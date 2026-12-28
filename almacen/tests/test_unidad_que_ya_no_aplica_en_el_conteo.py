@@ -225,6 +225,15 @@ def test_la_unidad_de_opus_nueva_se_guarda_en_ella_sin_convertir(client, e):
     assert _contado(e.del_cemento) == (None, "KG", D("1"), D("3.5"), D("3.5"), D("6"))
 
 
+def test_dejar_la_que_ya_no_aplica_es_volver_a_contar_aunque_la_cifra_sea_la_de_convertir(
+    client, e
+):
+    """10 PZA eran 0.0672 TON; la de Opus ya es KG, y 0.0672 KG no son lo mismo."""
+    _manda_la_tabla(client, e, {f"c-{e.del_cemento.pk}": "0.0672", f"u-{e.del_cemento.pk}": ""})
+
+    assert _contado(e.del_cemento) == (None, "KG", D("1"), D("0.0672"), D("0.0672"), D("6"))
+
+
 def test_una_que_aun_aplica_tambien_conserva_el_nombre_y_el_factor_guardados(client, e):
     _manda_la_tabla(
         client, e, {f"c-{e.del_cemento.pk}": "0.05", f"u-{e.del_cemento.pk}": e.costal.pk}

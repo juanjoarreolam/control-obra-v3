@@ -33,14 +33,15 @@ corrige las existencias; el **inventario inicial** las fija en una obra en curso
 Hay a lo más un conteo abierto por obra. La diferencia de cada insumo es contra la existencia en
 el momento de capturar lo contado (`RenglonDeConteo.registrado`), y el ajuste lleva solo esa
 diferencia: lo que se mueva mientras se autoriza no se borra. La diferencia va en unidad de Opus
-y al libro va exacta, así que aplicar el ajuste deja la existencia en lo contado; una de menos
-de una milmillonésima es residuo de redondeo (`unidades.es_residuo`) y no da ajuste. No se envía
-ni se cierra con renglones vacíos (0 si no hay), y no se cuenta un insumo con un ajuste por
-autorizar (lo contado ya lo refleja); mientras el conteo está abierto, sus insumos no reciben
-ajustes sueltos. Se agrega solo el insumo que se almacena o ya tiene existencia
-(`ajustes.pasa_por_el_almacen`); el que ya está en el conteo se queda. Contar, agregar, quitar,
-descartar y terminar bloquean el conteo y lo vuelven a leer antes de revisar su estado: lo que
-llega mientras otro lo termina o lo descarta se rechaza.
+y al libro va exacta, así que aplicar el ajuste deja la existencia en lo contado; una de 0.00005 o
+menos (en la de Opus, no en la contada) se lee 0 en pantalla, casi siempre es el resto de
+convertir, y no da ajuste: la existencia queda en lo registrado. Se decide al terminar: lo ya
+enviado se resuelve como está. No se envía ni se cierra con renglones vacíos (0 si no hay), y no se
+cuenta un insumo con un ajuste por autorizar (lo contado ya lo refleja); mientras el conteo está
+abierto, sus insumos no reciben ajustes sueltos. Se agrega solo el insumo que se almacena o ya
+tiene existencia (`ajustes.pasa_por_el_almacen`); el que ya está en el conteo se queda. Contar,
+agregar, quitar, descartar y terminar bloquean el conteo y lo vuelven a leer antes de revisar su
+estado: lo que llega mientras otro lo termina o lo descarta se rechaza.
 
 **Lo que mostraba la pantalla** (`mostrado`, spec #186): dos personas capturan el mismo conteo, cada
 una con su pantalla abierta desde antes. Contar relee el renglón con el conteo ya bloqueado y lo
@@ -50,6 +51,12 @@ también, no se guarda ese renglón y los demás sí. Un renglón sin contar no 
 unidad: la pantalla lo abre en la última usada, no en la que guarda. Quitar relee y juzga igual: el
 que otra persona cambió se queda, sin anotar autor. El renglón que otra ya quitó no se vuelve a
 meter ni se quita dos veces (`YaNoEsta`). Sin `mostrado` se guarda, o se quita, como llega.
+
+**Cambiar solo la unidad** de un renglón contado no es volver a contarlo: si la cifra que llega es
+la que ya decía, convertida (`unidades.sale_de`, también tras varios cambios de unidad seguidos),
+cambian la cifra y la unidad y se conservan lo contado en la de Opus, lo registrado y cuándo se
+contó, sin anotar autor. Se pregunta después de compararlo con lo mostrado. Sin JavaScript la cifra
+no se convierte, y una unidad que dejó de aplicar tampoco: eso sí es volver a contar.
 
 **Terminar** hace lo mismo con las dos clases y devuelve el conteo; su estado dice qué pasó: con
 diferencias, arma un ajuste por cada una sin aplicarlo y queda por autorizar, con aviso a quienes
@@ -65,7 +72,8 @@ Quién captura lo dice su familia en `almacen.acceso` (`del_conteo`); autorizar 
 revisan aquí (`AUTORIZAR_AJUSTES`, `le_toca_autorizar`): nadie que lo haya abierto, contado o
 enviado lo autoriza ni lo rechaza, salvo dirección en su obra (ADR 0002). Contar es agregar,
 quitar, contar o vaciar un renglón: se anota en `intervinieron` con el conteo ya bloqueado y solo
-si algo cambió (guardar sin cambios no cuenta); descartar el conteo se lleva su rastro.
+si algo cambió (guardar sin cambios, o cambiar solo la unidad, no cuenta); descartar el conteo se
+lleva su rastro.
 
 **Inventario inicial** (#49): el conteo con el que una obra en curso fija sus existencias en una
 fecha, una sola vez; las obras nuevas arrancan en cero y no lo necesitan. Se captura y se envía
@@ -125,6 +133,11 @@ from presupuesto.models import Insumo
 # Lo que dice un renglón: lo contado y el pk de su unidad de compra (None: la de Opus); None si está
 # sin contar.
 LoQueDice = tuple[Decimal, int | None] | None
+
+# Una diferencia de esto o menos, en la unidad de Opus, no es diferencia: la pantalla, con cuatro
+# decimales, no la alcanza a decir. Solo la del conteo: la existencia se juzga con
+# `unidades.es_residuo`.
+_SE_LEE_CERO = unidades.TOPE_DEL_RESTO
 
 FuenteDePrecios = Callable[[object], dict[int, Decimal]]
 
@@ -291,7 +304,8 @@ def contar(
 
     Con el conteo bloqueado, relee el renglón y lo juzga contra `mostrado`, lo que decía la
     pantalla de `quien` (`lo_que_dice`; sin ella, `NO_SE_SABE`): solo si el juicio que devuelve es
-    `SE_GUARDA` escribe y deja a `quien` entre los autores del conteo."""
+    `SE_GUARDA` escribe. Si solo cambia la unidad (`_es_solo_la_unidad`), conserva lo contado en la
+    de Opus y lo registrado; si no, deja a `quien` entre los autores del conteo."""
     _bloquear_capturando(renglon.conteo)
     if cantidad is not None and cantidad < 0:
         raise ConteoRechazado("Lo contado no puede ser negativo (0 si no hay).")
@@ -303,7 +317,6 @@ def contar(
     )
     if juicio != Juicio.SE_GUARDA:
         return juicio
-    renglon.conteo.intervinieron.add(quien)
     try:
         en_su_unidad = unidades.al_reabrir(
             unidad, renglon.insumo, renglon if renglon.contado is not None else None
@@ -312,10 +325,16 @@ def contar(
         raise ConteoRechazado(
             f"«{unidad.nombre}» no es una unidad de {renglon.insumo.descripcion}."
         ) from error
+    solo_la_unidad = _es_solo_la_unidad(renglon, cantidad, en_su_unidad)
     renglon.unidad_de_compra = unidad
     renglon.unidad = en_su_unidad.nombre_en(renglon.insumo)
     renglon.factor = en_su_unidad.factor
     renglon.contado = cantidad
+    if solo_la_unidad:
+        renglon.save()
+        unidades.anotar(renglon.insumo, TipoDeDocumento.CONTEO, unidad)
+        return juicio
+    renglon.conteo.intervinieron.add(quien)
     if cantidad is None:
         renglon.contado_en_opus = renglon.registrado = renglon.contado_en = None
         renglon.save()
@@ -329,6 +348,28 @@ def contar(
         renglon.save()
         unidades.anotar(renglon.insumo, TipoDeDocumento.CONTEO, unidad)
     return juicio
+
+
+def _es_solo_la_unidad(
+    renglon: RenglonDeConteo, cantidad: Decimal | None, unidad: unidades.Unidad
+) -> bool:
+    """¿`cantidad` en `unidad` es lo que ya dice el renglón, solo convertido (`unidades.sale_de`)?
+    Lo que ya dice es lo contado en su unidad y también en la de Opus: contado en tarimas, 500 KG
+    son 0.3333333333, que de regreso ya no los dan. Una unidad que dejó de aplicar no se convierte:
+    dejarla es volver a contar (ADR 0019)."""
+    if renglon.contado is None or cantidad is None:
+        return False
+    suya = renglon.unidad_de_compra
+    if suya is not None and not unidades.aplica(suya, renglon.insumo):
+        return False
+    return unidades.sale_de(
+        unidades.Cantidad(cantidad, unidad),
+        [
+            unidades.Cantidad(renglon.contado, renglon.su_unidad),
+            unidades.Cantidad(renglon.contado_en_opus),
+        ],
+        pasando_por=[unidades.Unidad.de(u) for u in unidades.de(renglon.insumo)],
+    )
 
 
 def _releer(renglon: RenglonDeConteo) -> None:
@@ -532,8 +573,7 @@ def _con_diferencia(conteo: Conteo) -> list[RenglonDeConteo]:
     vacios = [r.insumo.descripcion for r in renglones if r.contado is None]
     if vacios:
         raise ConteoRechazado(f"Falta contar: {', '.join(vacios)} (0 si no hay).")
-    # Un residuo de redondeo (en unidad de Opus, como la existencia) no es diferencia.
-    return [r for r in renglones if not unidades.es_residuo(r.diferencia)]
+    return [r for r in renglones if abs(r.diferencia) > _SE_LEE_CERO]
 
 
 def _armar_ajustes(
@@ -557,8 +597,8 @@ def _armar_ajustes(
 
 def _en_su_unidad(renglon: RenglonDeConteo) -> dict:
     """La diferencia del renglón, sin signo, de regreso en la unidad en que se contó (al libro
-    va la diferencia exacta, en unidad de Opus). Si ahí redondea a 0 (una caja de 100 ton y
-    2E-9 ton de diferencia), va en la de Opus: no hay ajustes de cantidad cero."""
+    va la diferencia exacta, en unidad de Opus). Si ahí redondea a 0 (un vagón de 10 000 000 kg y
+    0.0001 kg de diferencia), va en la de Opus: no hay ajustes de cantidad cero."""
     diferencia = abs(renglon.diferencia)
     de_compra, unidad = renglon.unidad_de_compra, renglon.su_unidad
     if not unidad.desde_opus(diferencia):

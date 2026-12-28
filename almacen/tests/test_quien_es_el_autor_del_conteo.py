@@ -1,7 +1,8 @@
 """Quién es el autor de un conteo físico o de un inventario inicial: quien lo abrió, quien lo
 contó (agregó, quitó, contó o vació un renglón) y quien lo envió. Ninguno lo autoriza ni lo
 rechaza, salvo dirección en su obra: así lo autoriza siempre alguien que no lo hizo. Guardar sin
-cambiar nada no es contar."""
+cambiar nada no es contar, ni cambiar solo la unidad
+(`test_cambiar_solo_la_unidad_del_conteo.py`)."""
 
 from decimal import Decimal as D
 
