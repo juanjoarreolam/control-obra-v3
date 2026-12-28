@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from avance.tests.utiles import el_maistro
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas, vigente
 from presupuesto.tests.utiles import (
@@ -17,16 +18,23 @@ from presupuesto.tests.utiles import (
     publicar_sintetico,
     renglon_de_opus,
 )
+from subcontratos import contratos, estimaciones
 from subcontratos.tests.utiles import (
     FIERRO,
+    FONDO,
     HERRERIA,
+    a_mediodia,
+    autorizado,
     con_alcance,
     con_rol,
     contrato,
     del_c2,
     del_caso_base,
+    en_lotes,
+    estimacion_autorizada,
     publicar_muro_n1,
 )
+from tests.fotos_de_avance import capturar_con_foto
 
 
 @pytest.fixture
@@ -120,6 +128,41 @@ def el_c2(obra, control, direccion, muros, el_c1):
     """El C-2 del caso base (`utiles.del_c2`), que ya iba, con el mismo anticipo: el mismo día y
     a la misma hora que el C-1."""
     return del_c2(obra, control, direccion, muros)
+
+
+@pytest.fixture
+def con_la_tercera(obra, control, residente, direccion, muros, archivos_en_memoria, time_machine):
+    """El C-1 con el borrador de su Estimación 3, el 9 oct al mediodía (ticket #194): importe
+    $100,000.00 (medio «Muro PB» del Edificio 1), amortización $20,000.00, IVA de 16 % $12,800.00,
+    «Fondo de garantía» de 5 % $5,000.00 y la deducción «Material» de $7,800.00, líquido
+    $80,000.00. Las dos primeras, autorizadas, le retuvieron $20,000.00 de fondo, por devolver."""
+
+    def capturar(posicion, edificio, paso):
+        capturar_con_foto(
+            archivos_en_memoria,
+            residente,
+            obra,
+            en_lotes(muros[posicion], edificio),
+            paso,
+            maistro=el_maistro(obra),
+        )
+
+    a_mediodia(time_machine, 6)
+    elegido = contrato(obra, control, retenciones=[contratos.RetencionDelAlta(FONDO, Decimal("5"))])
+    for posicion in ("Muro PB", "Muro N1"):
+        con_alcance(elegido, muros[posicion], Decimal("200000"), 1, 2)
+    # De un monto de $800,000.00: amortiza 20 %.
+    anticipo = contratos.Anticipo(Decimal("160000"), datetime.date(2026, 10, 6))
+    contratos.editar(control, elegido, anticipo)
+    autorizado(elegido, control, direccion)
+    for edificio, dia in ((1, 7), (2, 8)):
+        a_mediodia(time_machine, dia)
+        capturar("Muro N1", edificio, 100)
+        estimacion_autorizada(elegido, control, direccion)
+    a_mediodia(time_machine, 9)
+    capturar("Muro PB", 1, 50)
+    estimaciones.agregar_deduccion(control, elegido, texto="Material", monto=Decimal("7800"))
+    return elegido
 
 
 @pytest.fixture

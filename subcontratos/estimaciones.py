@@ -25,7 +25,8 @@ enviado la autoriza, salvo dirección (`autores`).
     quitar_devolucion(quien, devolucion)
 
     enviar(quien, contrato) -> EstimacionDeSubcontrato     # borrador -> por autorizar
-    autorizar(quien, estimacion) / rechazar(quien, estimacion, motivo)
+    autorizar(quien, estimacion, *, huella_vista=None) / rechazar(quien, estimacion, motivo)
+    huella(contenido) -> str                         # de lo que muestra su página, con clave
     autorizable(usuario, estimacion) -> bool
     no_autoriza_por_autor(usuario, estimacion) -> bool   # por autorizar, con el permiso, y no le
                                                      # toca por ser su autor: la pantalla se lo dice
@@ -60,6 +61,12 @@ propuesto otra vez; deducciones, devoluciones y sobrescrituras se quedan. Quien 
 un aviso con el motivo y la liga al borrador. **Autorizar** la deja así para siempre y va al
 historial de cambios.
 
+**Autorizar vale para lo que se vio** (spec #186). El formulario lleva la `huella` de lo que muestra
+la página: el periodo, los renglones y la carátula. Con el contrato ya bloqueado, y después de las
+demás reglas, si la estimación ya es otra no se autoriza y se pide revisarla. Reenviada idéntica sí:
+quién la envió y cuándo no cuentan, ni lo que la página no muestra. Rechazar no la lleva, porque no
+aplica nada.
+
 **Quién es su autor** (ADR 0002). Quien la llenó o la envió en cualquier momento: cada captura
 del borrador que le cambia algo (periodo, amortización, retención, deducciones y devoluciones,
 también quitarlas) y el envío lo anotan en `intervinieron`, que ni un rechazo ni un reenvío
@@ -83,6 +90,7 @@ from django.utils import timezone
 from avance import capturas
 from cobro.contratos import centavos
 from cuentas import fechas, historial
+from cuentas import huella as huellas
 from cuentas.acciones import Accion
 from cuentas.permisos import puede, tiene
 from cuentas.pesos import pesos
@@ -104,6 +112,8 @@ from subcontratos.models import (
 )
 
 CERO = Decimal("0.00")
+
+_SAL_DE_LA_HUELLA = "subcontratos.estimaciones"
 
 FuenteDeSemana = Callable[[object, datetime.date], tuple[datetime.date, datetime.date]]
 
@@ -451,11 +461,19 @@ def enviar(quien, contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
 
 
 @transaction.atomic
-def autorizar(quien, estimacion: EstimacionDeSubcontrato) -> None:
+def autorizar(
+    quien, estimacion: EstimacionDeSubcontrato, *, huella_vista: str | None = None
+) -> None:
     """Dirección la autoriza: ya no cambia, y congela los días de crédito que su contrato tiene
-    ahora (spec #35). Queda en el historial de cambios."""
+    ahora (spec #35). Queda en el historial de cambios. `huella_vista` es la `huella` que traía la
+    pantalla (vacía si no la traía): si no es la de ahora, no se autoriza. None es una llamada sin
+    pantalla y no compara."""
     contrato = contratos.bloquear(estimacion.contrato)
     estimacion = _por_autorizar(quien, contrato, estimacion)
+    if huella_vista is not None and huella_vista != huella(_contenido(estimacion)):
+        raise EstimacionRechazada(
+            f"La {estimacion} cambió desde que abriste la pantalla: revísala y vuelve a autorizar."
+        )
     estimacion.estado = EstadoDeEstimacion.AUTORIZADA
     estimacion.autorizada_por, estimacion.autorizada_en = quien, timezone.now()
     estimacion.dias_de_credito = contrato.dias_de_credito
@@ -498,6 +516,49 @@ def rechazar(quien, estimacion: EstimacionDeSubcontrato, motivo: str) -> None:
         de=quien,
         enlace=reverse("subcontratos:borrador", args=[contrato.pk]),
         abre=pantallas.abre_el_borrador,
+    )
+
+
+def huella(contenido: Contenido) -> str:
+    """La huella con clave de lo que la página de una enviada muestra de ella: el periodo, los
+    renglones y la carátula, con los saldos del contrato y las autorizadas hasta ella. Los renglones
+    y las deducciones van por sus datos y no por su pk, que cambia al quitarlas y volverlas a
+    agregar. No entra lo que la página no pinta (`Caratula.anticipos`, los días de crédito) ni quién
+    la envió."""
+    suya = contenido.caratula
+    renglones = [
+        (r.partida.pk, r.lote.pk if r.lote else 0, r.anterior, r.paso, r.precio, r.importe)
+        for r in contenido.renglones
+    ]
+    saldos = [(s.retencion.nombre, s.retenido, s.devuelto) for s in suya.por_retencion]
+    return huellas.de(
+        _SAL_DE_LA_HUELLA,
+        (
+            contenido.estimacion.pk,
+            sorted(renglones),
+            [_lo_que_se_ve(fila) for fila in suya.filas],
+            suya.monto,
+            (suya.alta.ya_estimado, suya.alta.por_amortizar, suya.alta.retenido),
+            sorted(saldos),
+        ),
+    )
+
+
+def _lo_que_se_ve(fila: caratula.Fila) -> tuple:
+    """Una fila de la carátula, como datos simples, para la `huella`."""
+    una = fila.estimacion
+    amortiza = fila.amortizacion
+    retenciones = [
+        (r.retencion.nombre, r.calculada, r.sobrescrita, r.motivo) for r in fila.retenciones
+    ]
+    return (
+        (una.numero, una.inicio, una.fin),
+        (fila.importe, fila.por_descontar),
+        (amortiza.calculada, amortiza.sobrescrita, amortiza.motivo),
+        (fila.tasa_de_iva, fila.iva),
+        sorted(retenciones, key=lambda r: r[0]),
+        sorted((d.retencion.nombre, d.monto) for d in fila.devoluciones),
+        sorted((d.texto, d.monto) for d in fila.lista_de_deducciones),
     )
 
 
