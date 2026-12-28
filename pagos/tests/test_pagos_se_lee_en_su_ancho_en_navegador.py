@@ -50,7 +50,13 @@ def test_en_el_celular_cada_dato_de_lo_por_pagar_va_con_su_rotulo(navegador, c):
 
 def test_en_el_celular_el_reporte_rotula_tambien_su_pie(navegador, c):
     reporte = abrir(navegador, c.contabilidad, reverse("pagos:reporte"), CELULAR)
-    del_reporte = ["Pagado", "Programado", "Vencido", "Por vencer", "Retenido por devolver"]
+    del_reporte = [
+        "Pagado",
+        "Programado",
+        "Vencido al 8 Nov",
+        "Por vencer al 8 Nov",
+        "Retenido por devolver",
+    ]
     tabla = reporte.locator(".tabla").first
     assert tabla.locator("tbody tr").first.evaluate(ROTULOS) == ["Obra", "Empresa", *del_reporte]
     assert tabla.locator("tfoot tr").first.evaluate(ROTULOS) == ["", *del_reporte]

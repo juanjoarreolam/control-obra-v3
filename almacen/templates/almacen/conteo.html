@@ -14,30 +14,7 @@
         <li><span aria-current="page">{% if conteo.inicial %}Inventario inicial{% else %}Conteo físico{% endif %}</span></li>
       </ol>
     </nav>
-    {% if autoriza %}
-      <div class="cabecera__acciones">
-        <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo">Rechazar</button>
-        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}" data-autorizar-conteo>
-          {% csrf_token %}
-          <button type="submit" class="boton">{% if conteo.inicial %}Autorizar el inventario inicial{% else %}Autorizar el conteo completo{% endif %}</button>
-        </form>
-      </div>
-    {% endif %}
   </header>
-  {% if autoriza %}
-    <div id="rechazar-conteo" class="emergente" popover role="dialog" aria-labelledby="rechazar-conteo-titulo">
-      <form method="post" action="{% url 'almacen:rechazar_conteo' conteo.pk %}" class="formulario">
-        {% csrf_token %}
-        <h2 id="rechazar-conteo-titulo">{% if conteo.inicial %}Rechazar el inventario inicial{% else %}Rechazar el conteo{% endif %}</h2>
-        <label for="rechazar">Motivo (lo verá quien lo envió)</label>
-        <input type="text" name="motivo" id="rechazar" required>
-        <div class="acciones">
-          <button type="submit" class="boton boton--peligro">{% if conteo.inicial %}Rechazar el inventario inicial{% else %}Rechazar el conteo{% endif %}</button>
-          <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo" popovertargetaction="hide">Volver</button>
-        </div>
-      </form>
-    </div>
-  {% endif %}
 
   <div class="titulo">
     <div class="titulo__fila">
@@ -47,7 +24,24 @@
     <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
   </div>
 
-  {% if es_su_autor %}
+  {% if autoriza %}
+    <section class="espera" aria-labelledby="autorizacion" data-autorizacion>
+      <div class="espera__texto">
+        {% include "_icono.html" with nombre="pendientes" %}
+        <div>
+          <strong id="autorizacion">Autorización</strong>
+          <span>{% if conteo.inicial %}Al autorizarlo, las existencias quedan como se contaron.{% else %}Al autorizarlo, sus diferencias se aplican a las existencias, todas juntas.{% endif %}</span>
+        </div>
+      </div>
+      <div class="acciones">
+        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}" data-autorizar-conteo>
+          {% csrf_token %}
+          <button type="submit" class="boton">{% if conteo.inicial %}Autorizar el inventario inicial{% else %}Autorizar el conteo completo{% endif %}</button>
+        </form>
+        {% url 'almacen:rechazar_conteo' conteo.pk as rechazar %}{% if conteo.inicial %}{% include "_rechazar.html" with id="rechazar-conteo" accion=rechazar que="Rechazar el inventario inicial" pista="Motivo (lo verá quien lo envió)" %}{% else %}{% include "_rechazar.html" with id="rechazar-conteo" accion=rechazar que="Rechazar el conteo" pista="Motivo (lo verá quien lo envió)" %}{% endif %}
+      </div>
+    </section>
+  {% elif es_su_autor %}
     <p class="espera" data-es-su-autor><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>No puedes autorizarlo: lo creaste, lo llenaste o lo enviaste tú. Lo autoriza dirección u otra persona con ese permiso.</span></span></p>
   {% endif %}
 
@@ -115,11 +109,27 @@
           <script src="{% static 'js/capturas.js' %}" defer></script>
         </section>
 
-        <section class="seccion zona" aria-label="Descartar">
-          <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="boton boton--peligro">Descartar el conteo</button>
-          </form>
+        <section class="seccion zona" aria-label="Descartar" data-descartar>
+          {% comment %}Con insumos, pregunta antes: también se pierde lo escrito sin guardar. Sin ninguno no hay nada que perder.{% endcomment %}
+          {% if renglones %}
+            <button type="button" class="boton boton--peligro" popovertarget="descartar-conteo">Descartar el conteo</button>
+            <div id="descartar-conteo" class="emergente" popover role="dialog" aria-labelledby="descartar-conteo-titulo">
+              <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}" class="formulario">
+                {% csrf_token %}
+                <h2 id="descartar-conteo-titulo">¿Descartar el conteo?</h2>
+                <p>Se borra lo contado y no se puede recuperar.</p>
+                <div class="acciones">
+                  <button type="submit" class="boton boton--peligro">Descartar</button>
+                  <button type="button" class="boton boton--secundario" popovertarget="descartar-conteo" popovertargetaction="hide" autofocus>Volver</button>
+                </div>
+              </form>
+            </div>
+          {% else %}
+            <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="boton boton--peligro">Descartar el conteo</button>
+            </form>
+          {% endif %}
         </section>
       {% else %}
         <section class="seccion" aria-labelledby="diferencias">
@@ -209,6 +219,7 @@
             <div class="vida__paso vida__paso--espera">
               <dt class="vida__que">Autoriza</dt>
               <dd class="vida__quien">Pendiente</dd>
+              {% if conteo.enviado_por == user and not autoriza and not es_su_autor %}<dd class="vida__cuando">dirección u otra persona con ese permiso</dd>{% endif %}
             </div>
           {% endif %}
         </dl>

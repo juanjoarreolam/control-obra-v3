@@ -113,6 +113,7 @@ def test_con_medida_el_campo_de_la_cantidad_lleva_su_medida_y_los_atajos_siguen(
 
     assert re.search(r'<input[^>]*name="cantidad"', formulario)
     assert texto(elemento(formulario, "[data-medida]")) == "de 40 M2"
+    assert texto(elemento(formulario, "[data-cantidad]")).startswith("Cantidad hecha hasta hoy")
     atajos = elemento(formulario, "[data-atajos]")
     assert re.findall(r"<span>(\d+ %)</span>", atajos) == ["0 %", "25 %", "50 %", "75 %", "100 %"]
 

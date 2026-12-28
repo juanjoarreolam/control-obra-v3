@@ -18,7 +18,19 @@ from playwright.sync_api import expect
 from almacen import unidades
 from compras import requisiciones
 from compras.tests.utiles import arboleda, renglon_repetido
-from tests.navegador import CELULAR, LAPTOP, abrir
+from presupuesto.models import Renglon
+from tests.navegador import (
+    ALTO_DEL_PISO,
+    CELULAR,
+    LAPTOP,
+    abrir,
+    ancho_de_la_pagina,
+    dentro_de,
+    en_la_ventana,
+    en_un_renglon,
+    se_desborda,
+    se_lee_entero,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -334,6 +346,71 @@ def test_en_el_celular_se_edita_y_se_cancela_sin_salir_del_detalle(navegador, g,
     expect(pagina.locator("[data-editar-insumo]")).to_be_visible()
     expect(pagina.locator("[data-insumos]")).to_be_hidden()
     assert _no_se_recargo(pagina)
+
+
+@pytest.mark.parametrize("ancho", [360, CELULAR])
+def test_en_el_celular_con_un_lote_de_nombre_largo_la_cifra_se_ve_entera(
+    navegador, g, borrador, ancho
+):
+    """«Partida · {lote}» se parte en dos líneas: el campo y su unidad caben en la tabla."""
+    muros_1 = g.muros(1)
+    renglon = _renglon(g, borrador, muros_1)
+    nombre = "Lote 01 · Manzana 1 · Etapa 1"
+    Renglon.objects.filter(lote=muros_1.lote_id).update(descripcion=nombre)
+    pagina = _abrir_el_cemento(navegador, g, borrador, ancho=ancho, lote=muros_1.lote_id, editar=1)
+    tabla = pagina.locator("[data-partidas]")
+    expect(tabla.locator("thead th").first).to_contain_text(nombre)  # control
+
+    assert not se_desborda(tabla)
+    assert dentro_de(_campo(pagina, renglon), tabla)
+    assert dentro_de(pagina.locator(f"#renglon-{renglon.pk} [data-unidad-del-campo]"), tabla)
+    assert se_lee_entero(_campo(pagina, renglon))
+
+
+def test_en_el_celular_guardar_este_insumo_va_fijo_al_pie_con_su_resumen(navegador, g, con_ocho):
+    """Con ocho campos, el último queda más abajo que la pantalla: al llegar a él siguen a la vista
+    el resumen, «Guardar este insumo» y «Cancelar», y la barra no lo tapa."""
+    ruta = _ruta(con_ocho, insumo=g.insumo("MAT-CEM").pk, editar=1)
+    pagina = abrir(navegador, g.residente, ruta, CELULAR, ALTO_DEL_PISO)
+    campos = pagina.locator("[data-edicion] input[data-original]")
+    ultimo = campos.last
+    resumen = pagina.locator("[data-edicion] [data-resumen]")
+    guardar = pagina.locator("[data-guardar-insumo]")
+    cancelar = pagina.locator("[data-cancelar-edicion]")
+    # Control: arriba, el último campo no se ve.
+    assert en_la_ventana(ultimo).arriba > ALTO_DEL_PISO
+
+    ultimo.focus()
+    ultimo.fill("4")
+
+    expect(resumen).to_have_text("1 cantidad cambiada")
+    for de_la_barra in (resumen, guardar, cancelar):
+        assert en_la_ventana(de_la_barra).entero
+    assert en_un_renglon(guardar.or_(cancelar))
+    navinf = pagina.get_by_role("navigation", name="Accesos", exact=True)
+    assert en_la_ventana(guardar).abajo <= en_la_ventana(navinf).arriba
+    assert en_la_ventana(ultimo).entero
+    assert en_la_ventana(ultimo).abajo <= en_la_ventana(resumen).arriba
+    # Al final de la página, tampoco tapa lo último del panel.
+    pagina.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    lado = pagina.locator("[data-seguimiento]")
+    pagina.wait_for_function(
+        "e => e.getBoundingClientRect().bottom < innerHeight", arg=lado.element_handle()
+    )
+    assert en_la_ventana(lado).abajo <= en_la_ventana(resumen).arriba
+    assert ancho_de_la_pagina(pagina) <= CELULAR
+
+    guardar.click()
+
+    expect(pagina.locator("[data-mensajes]")).to_have_text("Cemento gris: 1 cantidad cambiada.")
+
+
+def test_en_el_escritorio_guardar_este_insumo_sigue_en_el_encabezado(navegador, g, borrador):
+    pagina = _abrir_el_cemento(navegador, g, borrador, editar=1)
+
+    guardar = en_la_ventana(pagina.locator("[data-guardar-insumo]"))
+    assert guardar.abajo <= en_la_ventana(pagina.locator("[data-lotes]")).arriba
+    assert guardar.arriba >= en_la_ventana(pagina.locator("[data-detalle]")).arriba
 
 
 def _detener_los_lotes(pagina) -> dict[str, object]:

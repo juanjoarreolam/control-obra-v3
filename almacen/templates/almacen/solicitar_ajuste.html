@@ -20,6 +20,8 @@
     <p class="tenue">La existencia no cambia hasta que lo autoricen.</p>
   </div>
 
+  {% if en_un_conteo %}<p class="espera" data-en-un-conteo><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>{{ en_un_conteo }}</span></span></p>{% endif %}
+
   {% comment %}Mejora progresiva (static/js/capturas.js): con JavaScript, lo escrito se convierte al cambiar de unidad; «Otra unidad…», para quien da de alta unidades, da de alta una en la ventana sin perder lo escrito (static/js/otra-unidad.js). Sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
   <form method="post" class="formulario formulario--angosto" data-captura>
     {% csrf_token %}

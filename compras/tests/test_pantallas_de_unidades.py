@@ -105,6 +105,21 @@ def test_el_almacenista_da_de_alta_en_la_pagina_de_unidades_y_quien_solo_ve_reci
     )
 
 
+def test_la_ruta_de_unidades_lleva_a_la_obra_solo_a_quien_la_ve(client, g):
+    """El administrador abre la página sin rol en la obra: su ruta va a la lista de obras."""
+    url = reverse("compras:unidades", args=[g.insumo("MAT-CEM").pk])
+
+    def ruta(usuario):
+        client.force_login(usuario)
+        return elemento(client.get(url).text, "[data-migas]")
+
+    a_la_obra = f'href="{reverse("obras:obra", args=[g.obra.pk])}">Arboleda</a>'
+    a_la_lista = f'href="{reverse("obras:lista")}">Arboleda</a>'
+    del_administrador, de_compras = ruta(crear_administrador()), ruta(g.compras)
+    assert a_la_lista in del_administrador and a_la_obra not in del_administrador
+    assert a_la_obra in de_compras and a_la_lista not in de_compras
+
+
 def test_dar_de_alta_en_la_pagina_un_nombre_que_la_clave_ya_tiene_dice_que_ya_existe(
     client, g, fresnos
 ):

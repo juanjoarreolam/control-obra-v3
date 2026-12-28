@@ -5,7 +5,10 @@ la misma plantilla. La hoja del menú es navegación: un `nav` con `aria-label`.
 
 La guarda lee las plantillas (no las de `.claude`, que guarda los worktrees de los agentes, ni las
 de `docs`) y compara el `aria-labelledby` con el `id` como están escritos: en un ciclo, los dos
-llevan la misma expresión (`cambiar-{{ renglon.pk }}-titulo`), y así cada renglón nombra la suya."""
+llevan la misma expresión (`cambiar-{{ renglon.pk }}-titulo`), y así cada renglón nombra la suya.
+
+Al abrirse, el foco cae donde se sigue: en su primer campo o, si no pide nada, en «Volver»
+(`autofocus`, sin JavaScript). Sin él, el teclado se queda en el botón que la abrió."""
 
 import re
 from pathlib import Path
@@ -62,6 +65,39 @@ def _lo_que_falta(etiqueta: str, atributos: dict[str, str], suyo: str) -> str | 
     return None
 
 
+_SE_LLENA = re.compile(r"<(?:input|select|textarea)\b(?![^>]*type=\"hidden\")[^>]*>")
+_BOTON = re.compile(r"<button\b[^>]*>")
+
+
+def sin_foco(plantilla: str) -> list[str]:
+    """Los diálogos emergentes de la plantilla que al abrirse no llevan el foco a su primer campo
+    o, sin campos, a «Volver» (el botón que los cierra), con lo que les pasa."""
+    abren = _emergentes(plantilla)
+    faltan = []
+    for abre, siguiente in zip(abren, [*abren[1:], None], strict=False):
+        if abre["etiqueta"] == "nav":
+            continue
+        suyo = abre.string[abre.end() : siguiente.start() if siguiente else None]
+        suyo = suyo[: _su_cierre(suyo)]
+        campos = _SE_LLENA.findall(suyo)
+        cierran = [b for b in _BOTON.findall(suyo) if 'popovertargetaction="hide"' in b]
+        espera = (campos or cierran or [""])[0]
+        con_foco = re.findall(r"<[a-z]+\b[^>]*\sautofocus\b[^>]*>", suyo)
+        if con_foco != [espera]:
+            faltan.append(f"{abre[0]}: el foco va en {espera or 'nada'} y lo lleva {con_foco}")
+    return faltan
+
+
+def _su_cierre(suyo: str) -> int:
+    """Dónde cierra la emergente, que es un `<div>`, en lo que sigue a su etiqueta de apertura."""
+    abiertos = 1
+    for div in re.finditer(r"<(/?)div\b", suyo):
+        abiertos += -1 if div[1] else 1
+        if not abiertos:
+            return div.start()
+    return len(suyo)
+
+
 def _plantillas() -> dict[str, str]:
     return {
         ruta.relative_to(RAIZ).as_posix(): ruta.read_text(encoding="utf-8")
@@ -83,6 +119,37 @@ def test_toda_emergente_dice_que_es_y_como_se_llama():
     con_emergente = {nombre for nombre, texto in plantillas.items() if _emergentes(texto)}
     assert {"templates/base.html", "compras/templates/compras/requisicion.html"} <= con_emergente
     assert not faltan, "Emergentes que no se anuncian:\n" + "\n".join(faltan)
+
+
+def test_toda_emergente_abre_con_el_foco_en_su_campo_o_en_volver():
+    plantillas = _plantillas()
+    faltan = [
+        f"{nombre}: {falta}"
+        for nombre, texto in sorted(plantillas.items())
+        for falta in sin_foco(texto)
+    ]
+
+    assert not faltan, "Emergentes que abren sin el foco en su lugar:\n" + "\n".join(faltan)
+
+
+def test_la_guarda_reconoce_la_emergente_que_abre_sin_el_foco_en_su_lugar():
+    abre = '<div id="cerrar" popover role="dialog">'
+    volver = (
+        '<button type="button" popovertarget="cerrar" popovertargetaction="hide">Volver</button>'
+    )
+    enfocado = volver.replace(">Volver", " autofocus>Volver")
+    motivo = '<input type="text" name="motivo">'
+    motivo_enfocado = '<input type="text" name="motivo" autofocus>'
+
+    assert sin_foco(f"{abre}{motivo}{volver}</div>")
+    assert sin_foco(f"{abre}{motivo}{enfocado}</div>")  # con campo, el foco va en el campo
+    assert sin_foco(f"{abre}{volver}</div>")
+    assert sin_foco(f"{abre}{volver}</div>{enfocado}")  # el de afuera no cuenta
+    assert sin_foco(f'{abre}<button type="submit" autofocus>Quitar</button>{volver}</div>')
+
+    assert not sin_foco(f"{abre}{motivo_enfocado}{volver}</div>{motivo}")
+    assert not sin_foco(f"{abre}<div>{enfocado}</div></div>")
+    assert not sin_foco('<nav id="menu" popover aria-label="Menú"></nav>')
 
 
 def test_la_guarda_reconoce_la_emergente_que_no_se_anuncia():

@@ -13,7 +13,9 @@
       </ol>
     </nav>
     <div class="cabecera__acciones">
-      <a class="boton boton--secundario" href="{{ liga_al_excel }}" data-descargar-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</a>
+      {% comment %}«Descargar Excel» envía los filtros, así baja lo que dicen los campos aunque no se haya pulsado «Ver». Va antes que el formulario en la página: el botón escondido es el primero suyo, para que Enter en el día siga siendo «Ver».{% endcomment %}
+      <button type="submit" form="filtros-de-pagos" hidden></button>
+      <button type="submit" form="filtros-de-pagos" formaction="{% url 'pagos:reporte_excel' %}" formmethod="get" class="boton boton--secundario" data-descargar-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</button>
     </div>
   </header>
 
@@ -41,8 +43,8 @@
               <th scope="col">Empresa</th>
               <th scope="col" class="numero">Pagado</th>
               <th scope="col" class="numero">Programado</th>
-              <th scope="col" class="numero">Vencido</th>
-              <th scope="col" class="numero">Por vencer</th>
+              <th scope="col" class="numero">Vencido {{ reporte.al_cierre }}</th>
+              <th scope="col" class="numero">Por vencer {{ reporte.al_cierre }}</th>
               <th scope="col" class="numero">Retenido por devolver</th>
             </tr>
           </thead>
@@ -53,8 +55,8 @@
                 <td data-etiqueta="Empresa">{% if grupo.empresa %}{{ grupo.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
                 <td class="numero" data-pagado data-etiqueta="Pagado">{{ grupo.pagado|pesos }}</td>
                 <td class="numero" data-programado data-etiqueta="Programado">{{ grupo.programado|pesos }}</td>
-                <td class="numero" data-vencido data-etiqueta="Vencido">{{ grupo.vencido|pesos }}</td>
-                <td class="numero" data-por-vencer data-etiqueta="Por vencer">{{ grupo.por_vencer|pesos }}</td>
+                <td class="numero" data-vencido data-etiqueta="Vencido {{ reporte.al_cierre }}">{{ grupo.vencido|pesos }}</td>
+                <td class="numero" data-por-vencer data-etiqueta="Por vencer {{ reporte.al_cierre }}">{{ grupo.por_vencer|pesos }}</td>
                 <td class="numero" data-retenido data-etiqueta="Retenido por devolver">{{ grupo.retenido|pesos }}</td>
               </tr>
             {% endfor %}
@@ -64,8 +66,8 @@
               <th scope="row" colspan="2">Total</th>
               <td class="numero" data-etiqueta="Pagado"><strong>{{ reporte.pagado|pesos }}</strong></td>
               <td class="numero" data-etiqueta="Programado"><strong>{{ reporte.programado|pesos }}</strong></td>
-              <td class="numero" data-etiqueta="Vencido"><strong>{{ reporte.vencido|pesos }}</strong></td>
-              <td class="numero" data-etiqueta="Por vencer"><strong>{{ reporte.por_vencer|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Vencido {{ reporte.al_cierre }}"><strong>{{ reporte.vencido|pesos }}</strong></td>
+              <td class="numero" data-etiqueta="Por vencer {{ reporte.al_cierre }}"><strong>{{ reporte.por_vencer|pesos }}</strong></td>
               <td class="numero" data-etiqueta="Retenido por devolver"><strong>{{ reporte.retenido|pesos }}</strong></td>
             </tr>
           </tfoot>

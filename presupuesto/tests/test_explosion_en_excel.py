@@ -137,11 +137,11 @@ def _numero(celda):
 
 
 def _excel_de_la_pantalla(client, url) -> str:
-    """La liga «Exportar a Excel» de la pantalla en `url`."""
+    """La liga «Descargar Excel» de la pantalla en `url`."""
     respuesta = client.get(url)
     assert respuesta.status_code == 200
     liga = elemento(respuesta.text, "[data-exportar-a-excel]")
-    assert "Exportar a Excel" in texto(liga)
+    assert "Descargar Excel" in texto(liga)
     return unescape(liga.split('href="', 1)[1].split('"', 1)[0])
 
 

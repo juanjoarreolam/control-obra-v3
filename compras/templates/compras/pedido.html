@@ -29,7 +29,7 @@
         <h2 id="cerrar-pedido-titulo">Cerrar con faltante</h2>
         <p class="tenue" data-pie-de-cerrar-con-faltante>Lo que no ha llegado deja de contar en el importe del pedido y vuelve a quedar por pedir, salvo lo que sea excedente del pedido: ese no vuelve.</p>
         <label for="cerrar">Motivo (opcional)</label>
-        <input type="text" name="motivo" id="cerrar">
+        <input type="text" name="motivo" id="cerrar" autofocus>
         <div class="acciones">
           <button type="submit" class="boton boton--peligro">Cerrar pedido</button>
           <button type="button" class="boton boton--secundario" popovertarget="cerrar-pedido" popovertargetaction="hide">Volver</button>
@@ -68,22 +68,14 @@
           {% csrf_token %}
           <button type="submit" class="boton">Autorizar y emitir</button>
         </form>
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'compras:rechazar_pedido' pedido.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (lo verá quien lo armó)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar pedido</button>
-          </form>
-        </details>
+        {% url 'compras:rechazar_pedido' pedido.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar pedido" pista="Motivo (lo verá quien lo armó)" %}
       </div>
       {% endif %}
     </section>
   {% endif %}
 
   {% if facturado_de_mas %}
-    {% comment %}Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el folio y la fecha de cada factura que espera; los montos, solo a quien ve costos (a los demás ni siquiera les llegan). El botón, a quien puede autorizarlo, con la huella de lo que vio; a los demás, a quién espera.{% endcomment %}
+    {% comment %}Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el folio y la fecha de cada factura que espera y, debajo, en qué difiere de lo pedido (`diferencias`); los montos y los precios, solo a quien ve costos (a los demás ni siquiera les llegan). El botón, a quien puede autorizarlo, con la huella de lo que vio; a los demás, a quién espera.{% endcomment %}
     {% with d=facturado_de_mas %}
     <section class="espera" aria-labelledby="facturado-de-mas" data-facturado-de-mas>
       <div class="espera__texto">
@@ -92,9 +84,10 @@
           <strong id="facturado-de-mas">Facturado de más por autorizar</strong>
           <span data-a-quien-espera>Lo facturado rebasa lo pedido y el umbral de la obra: lo que pasa de lo pedido {% if d.autoriza %}espera tu autorización.{% else %}espera a quien autoriza pedidos en la obra, sin ser quien hizo el pedido ni quien ligó sus facturas (dirección sí puede).{% endif %}</span>
           <ul class="historial" data-facturas-que-esperan>
-            {% for f in d.esperan %}<li>Factura {{ f.folio }} del {{ f.fecha|date:"j M Y" }}{% if f.espera is not None %}: ${{ f.espera|floatformat:"2g" }}{% endif %}</li>{% endfor %}
+            {% for f in d.esperan %}<li>Factura {{ f.folio }} del {{ f.fecha|date:"j M Y" }}{% if f.espera is not None %}: ${{ f.espera|floatformat:"2g" }}{% endif %}{% if f.diferencias %}<ul class="historial" data-diferencias>{% for dice in f.diferencias %}<li>{{ dice }}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}
           </ul>
           {% if d.en_espera is not None %}<span data-en-espera>Espera autorización ${{ d.en_espera|floatformat:"2g" }}</span>{% endif %}
+          {% if d.autoriza %}<p data-si-no-procede><span>Si no procede, no la autorices y pídele a compras que la desligue; lo demás sí se puede pagar.</span></p>{% endif %}
         </div>
       </div>
       {% if d.autoriza %}

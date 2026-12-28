@@ -16,7 +16,7 @@ from openpyxl import load_workbook
 
 from pagos.excel import IMPORTES
 from pagos.tests.casos_del_reporte import Reporte
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import columnas, elemento, elementos, etiqueta, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -193,15 +193,30 @@ def test_enviarle_algo_responde_403(client, c):
     assert client.get(URL).status_code == 200  # control
 
 
-def test_pagos_liga_al_reporte_y_el_reporte_a_su_excel_con_lo_elegido(client, c):
+def test_pagos_liga_al_reporte_y_su_excel_envia_los_filtros(client, c):
     pagos = _abrir(client, c.contabilidad, reverse("pagos:lo_por_pagar")).text
     assert f'href="{URL}"' in elemento(pagos, "[data-pantallas-de-pagos]")
 
     html = _abrir(client, c.contabilidad, empresa=c.cima.pk, **SEMANA_DEL_2).text
-    liga = elemento(html, "[data-descargar-excel]")
-    assert f"{EXCEL}?" in liga
-    assert all(f"{k}={v}" in liga for k, v in SEMANA_DEL_2.items())
-    assert f"empresa={c.cima.pk}" in liga
+    filtros = elemento(html, "#filtros-de-pagos")
+    boton = etiqueta(html, "[data-descargar-excel]")
+    assert 'type="submit"' in boton and 'form="filtros-de-pagos"' in boton
+    assert f'formaction="{EXCEL}"' in boton
+    # Lo que envía es lo que dicen los campos, con lo elegido.
+    assert 'method="get"' in filtros and 'value="2026-11-02"' in filtros
+    for elegida in ("semana", c.cima.pk):
+        assert f'data-opcion="{elegida}" selected' in filtros, elegida
+
+
+def test_vencido_y_por_vencer_dicen_contra_que_dia_en_la_pantalla_y_en_el_excel(client, c):
+    """La semana del 2 al 8 de noviembre y la quincena del 1 al 15: el cierre, no el día de hoy."""
+    for pedido, al_cierre in ((SEMANA_DEL_2, "al 8 Nov"), (QUINCENA_DEL_1, "al 15 Nov")):
+        html = _abrir(client, c.contabilidad, **pedido).text
+        encabezados = columnas(elemento(html, "[data-por-grupo]"))
+        en_el_excel = _filas(_libro(_abrir(client, c.contabilidad, EXCEL, **pedido)))[0]
+
+        assert encabezados[4:6] == [f"Vencido {al_cierre}", f"Por vencer {al_cierre}"]
+        assert list(en_el_excel[:7]) == encabezados
 
 
 # El Excel lleva lo mismo que la pantalla, renglón por renglón.
@@ -220,8 +235,8 @@ def test_el_excel_de_la_quincena_lleva_los_grupos_y_el_detalle_de_lo_programado(
         "Empresa",
         "Pagado",
         "Programado",
-        "Vencido",
-        "Por vencer",
+        "Vencido al 15 Nov",
+        "Por vencer al 15 Nov",
         "Retenido por devolver",
     )
     grupos = _bloque(filas, "Obra", "Empresa", "Pagado")

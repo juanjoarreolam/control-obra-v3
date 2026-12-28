@@ -101,7 +101,7 @@
                   <p data-quedan-en-0>{{ faltan|pluralize:"Queda,Quedan" }} en 0 y ya no se {{ faltan|pluralize:"podrá,podrán" }} guardar aquí: {{ lo_que_queda_en_0 }}. El saldo inicial se cierra una sola vez.</p>
                   <div class="acciones">
                     <button type="submit" class="boton">Cerrar con {{ faltan }} {% if de_lotes %}lote{% else %}ubicaci{{ faltan|pluralize:"ón,ones" }}{% endif %}{% if de_lotes %}{{ faltan|pluralize }}{% endif %} en 0</button>
-                    <button type="button" class="boton boton--secundario" popovertarget="cerrar-saldo" popovertargetaction="hide">Volver</button>
+                    <button type="button" class="boton boton--secundario" popovertarget="cerrar-saldo" popovertargetaction="hide" autofocus>Volver</button>
                   </div>
                 </div>
               </div>

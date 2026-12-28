@@ -43,7 +43,7 @@
             <p>Pendiente para control de obra: no entra en el saldo inicial.</p>
           {% elif captura %}
             {% with pk=fila.partida.pk|stringformat:"d" %}
-              {% include "avance/_valor_de_avance.html" with medida=fila.medida id="cantidad-"|add:pk cantidad_nombre="cantidad-"|add:pk nombre="paso-"|add:pk campo="otro-"|add:pk elegido=renglon.elegido escrito=renglon.escrito cantidad=renglon.cantidad etiqueta=fila.partida.nombre %}
+              {% include "avance/_valor_de_avance.html" with medida=fila.medida id="cantidad-"|add:pk cantidad_nombre="cantidad-"|add:pk nombre="paso-"|add:pk campo="otro-"|add:pk elegido=renglon.elegido escrito=renglon.escrito cantidad=renglon.cantidad etiqueta=fila.partida.nombre al=obra.fecha_de_corte %}
             {% endwith %}
             <button type="submit" name="hasta" value="{{ fila.partida.pk }}" class="boton boton--secundario saldo__hasta">Todo al 100 hasta esta partida</button>
           {% endif %}
