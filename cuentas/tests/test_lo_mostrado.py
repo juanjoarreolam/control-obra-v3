@@ -20,6 +20,7 @@ from cuentas.lo_mostrado import (
     aviso_de_cambios,
     juzgar,
     lo_que_queda,
+    los_que_otro_cambio,
 )
 from cuentas.models import Cambio, Rol
 from tests.elementos import elemento, texto
@@ -137,11 +138,24 @@ def test_sin_saber_lo_mostrado_el_renglon_se_guarda_salvo_que_ya_lo_diga():
 
 def test_lo_que_pidio_un_atajo_no_cuenta_como_sin_tocar():
     """«Copiar del lote anterior» pone lo mismo que se mostraba, y otro lo había cambiado."""
-    assert juzgar(0, 0, 75, pedido=True) == Juicio.OTRO_LO_CAMBIO
-    assert juzgar(0, 0, 0, pedido=True) == Juicio.YA_LO_DICE
-    assert juzgar(0, 75, 75, pedido=True) == Juicio.YA_LO_DICE
-    assert juzgar(0, 50, 0, pedido=True) == Juicio.SE_GUARDA
+    assert juzgar(0, 0, 75, por_un_atajo=True) == Juicio.OTRO_LO_CAMBIO
+    assert juzgar(0, 0, 0, por_un_atajo=True) == Juicio.YA_LO_DICE
+    assert juzgar(0, 75, 75, por_un_atajo=True) == Juicio.YA_LO_DICE
+    assert juzgar(0, 50, 0, por_un_atajo=True) == Juicio.SE_GUARDA
     assert juzgar(0, 0, 75) == Juicio.SIN_TOCAR  # Control: sin atajo, no lo tocó.
+
+
+def test_de_una_captura_los_que_otro_cambio_van_en_su_orden():
+    juicios = {
+        7: Juicio.OTRO_LO_CAMBIO,
+        1: Juicio.SIN_TOCAR,
+        3: Juicio.OTRO_LO_CAMBIO,
+        4: Juicio.YA_LO_DICE,
+        5: Juicio.SE_GUARDA,
+    }
+
+    assert los_que_otro_cambio(juicios) == [7, 3]
+    assert los_que_otro_cambio({1: Juicio.SE_GUARDA}) == []
 
 
 @pytest.mark.parametrize(

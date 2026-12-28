@@ -35,6 +35,12 @@ def test_una_cifra_vale_lo_mismo_con_los_decimales_que_traiga(igual):
     assert huella.de(SAL, [igual]) != huella.de(SAL, ["80000"])
 
 
+def test_una_fecha_no_es_el_texto_que_la_escribe():
+    assert huella.de(SAL, [DIA]) != huella.de(SAL, ["2026-10-09"])
+    # Control: la misma fecha, leída otra vez, sí es la misma.
+    assert huella.de(SAL, [DIA]) == huella.de(SAL, [datetime.date.fromisoformat("2026-10-09")])
+
+
 def test_el_cero_no_tiene_signo():
     assert huella.de(SAL, [D("-0.00")]) == huella.de(SAL, [0])
 

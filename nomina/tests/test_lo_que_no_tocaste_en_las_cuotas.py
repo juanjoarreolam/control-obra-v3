@@ -8,14 +8,13 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from nomina import cuotas
 from nomina.models import CuotaDeManoDeObra
-from obras.tests.utiles import asignar, crear_obra, crear_usuario
+from nomina.tests.personas import Persona
+from obras.tests.utiles import crear_obra
 from tests.elementos import elemento, mensajes
-from tests.envio import como_datos, envio_al_abrir, lo_que_manda
+from tests.envio import como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -32,28 +31,15 @@ def obra():
     return crear_obra("Torre Arce", fecha_de_corte=datetime.date(2026, 10, 1))
 
 
-class _Persona:
-    """Alguien de recursos humanos con su navegador."""
+class _Persona(Persona):
+    DIRECCION = "nomina:cuotas"
+    FORMULARIO = FORMULARIO
 
-    def __init__(self, nombre, obra):
-        self.usuario = crear_usuario(nombre)
-        asignar(self.usuario, "recursos-humanos", obra)
-        self.obra = obra
-        self.url = reverse("nomina:cuotas", args=[obra.pk])
-        self.cliente = Client()
-        self.cliente.force_login(self.usuario)
-
-    def abre(self) -> dict:
-        return envio_al_abrir(self.cliente, self.url, FORMULARIO)
-
-    def manda(self, envio, **montos) -> str:
-        """Escribe `montos` (imss, infonavit, isn) en lo que tenía abierto y guarda; la página
-        que ve después."""
-        escrito = {f"monto-{tipo}": monto for tipo, monto in montos.items()}
-        return self.cliente.post(self.url, {**envio, **escrito}, follow=True).text
+    @staticmethod
+    def campo(tipo) -> str:
+        return f"monto-{tipo.value}"
 
     def captura(self, montos) -> None:
-        """Guarda por la operación, sin pantalla: {tipo: monto o None}."""
         cuotas.guardar(self.usuario, self.obra, OCTUBRE, montos)
 
 
@@ -80,7 +66,7 @@ def test_la_cuota_que_rosa_no_toco_se_queda_como_la_dejo_lupe(obra, rosa, lupe):
     abierta = rosa.abre()
     lupe.captura({IMSS: D("12345.67")})
 
-    html = rosa.manda(abierta, infonavit="4321.09")
+    html = rosa.manda(abierta, {INFONAVIT: "4321.09"})
 
     assert mensajes(html) == [f"{CUOTAS} guardadas: 1 monto."]
     assert _guardado(obra) == {
@@ -102,7 +88,7 @@ def test_si_las_dos_cambian_la_misma_cuota_queda_lo_ultimo(obra, rosa, lupe, esc
     abierta = rosa.abre()
     lupe.captura({IMSS: D("13000.00")})
 
-    html = rosa.manda(abierta, imss=escribe)
+    html = rosa.manda(abierta, {IMSS: escribe})
 
     assert mensajes(html) == [f"{CUOTAS} guardadas: {dice}."]
     assert _guardado(obra) == {ISN: (D("1500.00"), "rosa"), **queda}
@@ -136,9 +122,9 @@ def test_tras_un_error_lo_no_tocado_sigue_como_no_tocado(obra, rosa, lupe):
     abierta = rosa.abre()
     lupe.captura({IMSS: D("12345.67")})
 
-    con_error = rosa.manda(abierta, infonavit="-50.00")
+    con_error = rosa.manda(abierta, {INFONAVIT: "-50.00"})
     antes = _guardado(obra)
-    rosa.manda(como_datos(lo_que_manda(con_error, FORMULARIO)), infonavit="4321.09")
+    rosa.manda(como_datos(lo_que_manda(con_error, FORMULARIO)), {INFONAVIT: "4321.09"})
 
     assert "Revisa los montos marcados: no se guardó nada." in elemento(con_error, "[data-rechazo]")
     assert antes == {IMSS: (D("12345.67"), "lupe")}
