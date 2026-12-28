@@ -1131,14 +1131,17 @@ dirección (`almacen.ajustes`).
 - **Conteo físico** (`almacen.conteos`): de todo el almacén o de algunos insumos (se agregan
   buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste
   por cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga
-  mientras se autoriza no se pierde) y el conteo se autoriza o rechaza **completo**: si un ajuste
-  ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
+  mientras se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en
+  pantalla se lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza
+  **completo**: si un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
   renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta un
   insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
   conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó
-  o vació un renglón; guardar sin cambios no cuenta) y quien lo envió no lo autorizan ni lo
-  rechazan, salvo dirección; la pantalla les dice por qué. En la captura, «Quitar» y «Agregar insumo» guardan
-  antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
+  o vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no
+  lo autorizan ni lo rechazan, salvo dirección; la pantalla les dice por qué. Cambiar solo la unidad de un renglón
+  ya contado (500 KG a 10 BULTO) conserva lo contado en la unidad de Opus y lo registrado; sin
+  JavaScript la cifra no se convierte, y eso sí es volver a contar. En la captura, «Quitar» y
+  «Agregar insumo» guardan antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
   avisa y la acción sigue, salvo que otra persona haya cambiado lo mismo: «Quitar» deja el
   renglón que otra contó después de abrir la pantalla y dice cuánto dice ahora; «Agregar
   insumo» y «Enviar a autorizar» guardan lo demás y se quedan en la pantalla. El renglón que
