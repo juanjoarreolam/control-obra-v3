@@ -2,11 +2,12 @@
 (`almacen.libro.unidad_de_trabajo`, ADR 0010): de entrada, todas y por pk. Un `select_for_update`
 de existencias o de insumos en otro lado, o un movimiento con el atajo de un insumo (que abre su
 propia unidad si no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien
-llama. Al almacén lo bloquea solo `almacen.almacenes` (enmienda del 2026-12-28 al ADR 0010).
+llama. Al almacén y a la liga de cada obra con el suyo los bloquea solo `almacen.almacenes`
+(enmiendas del 2026-12-28 al ADR 0010); la unidad de trabajo los comparte dentro de su consulta.
 
-Los insumos y las ligas que se comparten van `FOR SHARE`, que Django no trae: en SQL directo, que
-las guardas de `select_for_update` no ven. Por eso solo el libro y `almacen.almacenes` escriben un
-candado en SQL (`EN_SQL`).
+Los insumos, las ligas y los almacenes que se comparten van `FOR SHARE`, que Django no trae: en SQL
+directo, que las guardas de `select_for_update` no ven. Por eso solo el libro y `almacen.almacenes`
+escriben un candado en SQL (`EN_SQL`).
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
@@ -53,6 +54,7 @@ EL_PROVEEDOR = "compras/proveedores.py"
 SU_MODULE = {
     "Existencia": (EL_LIBRO, "la existencia"),
     "Almacen": (LOS_ALMACENES, "el almacén"),
+    "ObraDelAlmacen": (LOS_ALMACENES, "la liga de la obra con su almacén"),
     "CompraPrevia": ("compras/previas.py", "la compra previa"),
     "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
     "Maistro": ("obras/maistros.py", "el maistro"),

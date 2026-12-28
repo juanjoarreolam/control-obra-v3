@@ -111,7 +111,7 @@ from django.db.models.functions import TruncDate
 from django.urls import reverse
 from django.utils import timezone
 
-from almacen import acceso, ajustes, libro, unidades
+from almacen import acceso, ajustes, almacenes, libro, unidades
 from almacen.ajustes import AjusteRechazado
 from almacen.models import (
     INVENTARIO_INICIAL_HECHO,
@@ -225,6 +225,8 @@ def inventario_inicial(obra) -> Conteo | None:
 def _crear(quien, obra, *, todos: bool, inicial: bool) -> Conteo:
     try:
         with transaction.atomic():
+            # Ninguna obra entra ni sale del almacén mientras se abre; ya abierto, tampoco.
+            almacenes.fijar([obra.pk])
             conteo = Conteo.objects.create(obra=obra, creado_por=quien, inicial=inicial)
     except IntegrityError as error:
         ya = abierto(obra)

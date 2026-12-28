@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block titulo %}{{ almacen.nombre }} · Almacenes · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'almacen:almacenes' %}">Almacenes</a></li>
+        <li><span aria-current="page">{{ almacen.nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ almacen.nombre }}</h1>
+    <p class="tenue">Las obras que surte comparten sus existencias. Una obra cambia de almacén solo mientras no tenga movimientos. Cada cambio queda en el historial de cambios.</p>
+  </div>
+
+  {% if por_confirmar %}
+    <section class="seccion" id="por-confirmar" aria-labelledby="por-confirmar-titulo" data-por-confirmar>
+      <div class="seccion__cab">
+        <h2 id="por-confirmar-titulo">Confirma que son el mismo material <span class="seccion__cuenta">{{ diferencias|length }}</span></h2>
+      </div>
+      <p>{% if diferencias|length == 1 %}Esta clave trae{% else %}Estas claves traen{% endif %} otra descripción en {{ por_confirmar.nombre }}. Conectada, cada clave es una sola existencia: si es otro material, corrige antes la clave en Opus.</p>
+      <div class="tabla tabla--apilada">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Clave</th>
+              <th scope="col">En «{{ almacen.nombre }}»</th>
+              <th scope="col">En {{ por_confirmar.nombre }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for diferencia in diferencias %}
+              <tr data-diferencia="{{ diferencia.clave }}">
+                <td>{{ diferencia.clave }}</td>
+                <td data-etiqueta="En «{{ almacen.nombre }}»">{{ diferencia.alla.descripcion }} <span class="tenue">({{ diferencia.alla.obra.nombre }})</span></td>
+                <td data-etiqueta="En {{ por_confirmar.nombre }}">{{ diferencia.aqui.descripcion }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post" action="{% url 'almacen:conectar_obra' almacen.pk %}" class="formulario" data-confirmar>
+        {% csrf_token %}
+        <input type="hidden" name="obra" value="{{ por_confirmar.pk }}">
+        <input type="hidden" name="confirmado" value="{{ huella }}">
+        <div class="acciones">
+          <button type="submit" class="boton">Son el mismo: conectar {{ por_confirmar.nombre }}</button>
+          <a class="boton boton--secundario" href="{% url 'almacen:almacen' almacen.pk %}">No conectar</a>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if detenido %}<p class="espera" data-detenido><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>{{ detenido }}</span></span></p>{% endif %}
+
+  <section class="seccion" aria-labelledby="surte">
+    <div class="seccion__cab">
+      <h2 id="surte">Obras que surte <span class="seccion__cuenta">{{ surte|length }}</span></h2>
+    </div>
+    <div class="tabla tabla--apilada" data-obras-que-surte>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Obra</th>
+            <th scope="col">Separarla</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for surtida, movible in surte %}
+            <tr data-surtida="{{ surtida.nombre }}">
+              <td>{{ surtida.nombre }}</td>
+              <td data-etiqueta="Separarla">
+                {% if movible is None %}
+                  <span class="tenue">Es la única que surte</span>
+                {% elif movible.impedimentos %}
+                  <span class="tenue" data-impedimento>{{ movible.impedimentos|join:" " }}</span>
+                {% else %}
+                  <form method="post" action="{% url 'almacen:separar_obra' almacen.pk %}" data-separar>
+                    {% csrf_token %}
+                    <input type="hidden" name="obra" value="{{ surtida.pk }}">
+                    <button type="submit" class="boton boton--secundario">Separar<span class="solo-lector"> {{ surtida.nombre }}</span></button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if not detenido %}
+    <section class="seccion" aria-labelledby="conectar" data-conectar>
+      <div class="seccion__cab"><h2 id="conectar">Conectar una obra</h2></div>
+      {% if se_conectan %}
+        <form method="post" action="{% url 'almacen:conectar_obra' almacen.pk %}" class="formulario formulario--angosto" data-elegir>
+          {% csrf_token %}
+          <label for="obra-que-se-conecta">Obra</label>
+          <select name="obra" id="obra-que-se-conecta" required>
+            <option value="">Elige la obra</option>
+            {% for conectable in se_conectan %}<option value="{{ conectable.pk }}"{% if conectable == por_confirmar %} selected{% endif %}>{{ conectable.nombre }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="boton{% if por_confirmar %} boton--secundario{% endif %}">Conectar</button>
+        </form>
+      {% else %}
+        <p class="vacio">No hay otra obra que se pueda conectar.</p>
+      {% endif %}
+    </section>
+
+    {% if no_se_conectan %}
+      <section class="seccion" aria-labelledby="no-se-conectan">
+        <div class="seccion__cab"><h2 id="no-se-conectan">No se pueden conectar <span class="seccion__cuenta">{{ no_se_conectan|length }}</span></h2></div>
+        <div class="tabla tabla--apilada" data-no-se-conectan>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Obra</th>
+                <th scope="col">Por qué</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for movible in no_se_conectan %}
+                <tr>
+                  <td>{{ movible.obra.nombre }}</td>
+                  <td data-etiqueta="Por qué">{% for impedimento in movible.impedimentos %}<span class="tenue" data-impedimento>{{ impedimento }}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endif %}
+  {% endif %}
+
+  <section class="seccion formulario--angosto" aria-labelledby="nombre" data-nombre-del-almacen>
+    <div class="seccion__cab"><h2 id="nombre">Cambiar el nombre</h2></div>
+    {% include "_formulario.html" with boton="Guardar" secundario=True %}
+  </section>
+{% endblock %}
