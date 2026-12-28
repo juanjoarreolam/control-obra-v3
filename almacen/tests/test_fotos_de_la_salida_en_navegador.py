@@ -25,6 +25,7 @@ from tests.bucket_en_el_navegador import (
     con_el_reloj_en_la_mano,
     fotos,
 )
+from tests.navegador import CELULAR, ancho_de_la_pagina, en_un_renglon
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -139,6 +140,21 @@ def test_la_foto_que_regresa_con_un_error_tambien_se_quita(captura, g, archivos_
     (salida,) = salidas.de_la_obra(g.obra)
     _, segunda = archivos_en_memoria.objetos
     assert [foto.clave for foto in salida.fotos.all()] == [segunda]
+
+
+def test_en_el_celular_las_fotos_van_en_rejilla_y_no_una_por_renglon(captura):
+    pagina = captura
+    pagina.set_viewport_size({"width": CELULAR, "height": 844})
+    _agregar(pagina, 3)
+    miniaturas = pagina.locator("[data-vistas] img")
+
+    expect(miniaturas).to_have_count(3)
+    assert en_un_renglon(miniaturas)
+    # Del ancho de su columna (5.5rem o poco más), cada una con su «Quitar», y sin ensanchar nada.
+    anchos = {round(foto.bounding_box()["width"]) for foto in miniaturas.all()}
+    assert len(anchos) == 1 and 88 <= anchos.pop() < 120
+    expect(pagina.locator("[data-vistas] [data-quitar-foto]")).to_have_count(3)
+    assert ancho_de_la_pagina(pagina) <= CELULAR
 
 
 NO_SE_CONSERVARON = "Las fotos que agregaste no se conservaron: agrégalas otra vez."

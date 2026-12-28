@@ -26,8 +26,10 @@ from tests.navegador import (
     LAPTOP,
     abrir,
     ancho_de_la_pagina,
+    dentro_de,
     en_la_ventana,
     en_un_renglon,
+    se_desborda,
 )
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -88,6 +90,46 @@ def test_o_elige_el_porciento_va_en_el_renglon_de_sus_botones_y_justo_antes(nave
     cantidad = renglon.locator("[data-cantidad]")
     assert en_la_ventana(cantidad).abajo <= en_la_ventana(primero).arriba
     assert en_un_renglon(cantidad.or_(renglon.locator("[data-paso]")))
+    assert ancho_de_la_pagina(pagina) <= ancho
+
+
+# ¿Cada palabra del elemento cae en una sola línea? La que se parte da más de una caja.
+_PALABRAS_PARTIDAS = """e => {
+  const partidas = [];
+  const textos = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+  while (textos.nextNode()) {
+    for (const palabra of textos.currentNode.data.matchAll(/\\S+/g)) {
+      const rango = document.createRange();
+      rango.setStart(textos.currentNode, palabra.index);
+      rango.setEnd(textos.currentNode, palabra.index + palabra[0].length);
+      if (rango.getClientRects().length > 1) partidas.push(palabra[0]);
+    }
+  }
+  return partidas;
+}"""
+
+
+@pytest.mark.parametrize("ancho", [ESCRITORIO_CHICO, LAPTOP, ESCRITORIO])
+def test_sin_medida_el_nombre_de_la_partida_se_lee_por_palabras(navegador, ancho):
+    obra = crear_obra()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    largo = "IMPERMEABILIZACION Y ACABADOS EN AZOTEA DEL EDIFICIO"
+    *_, azotea = edificio_1_con_diez(obra, control, otras=(largo,))
+    saldo_inicial.abrir(control, obra)
+    url = reverse("avance:saldo_del_lote", args=[azotea.presupuesto.pk, azotea.lote_id])
+    pagina = abrir(navegador, control, url, ancho)
+    renglon = pagina.locator(f"#partida-{azotea.pk}")
+    nombre = renglon.locator(".avance__nombre")
+    atajos = renglon.locator("[data-atajos]")
+    hasta = renglon.get_by_role("button", name="Todo al 100 hasta esta partida")
+
+    assert nombre.inner_text().startswith(largo)
+    assert nombre.evaluate(_PALABRAS_PARTIDAS) == []
+    # Los atajos y su botón siguen enteros en el renglón, uno junto al otro, y nada se sale.
+    assert dentro_de(atajos, renglon) and dentro_de(hasta, renglon)
+    assert en_un_renglon(atajos.or_(hasta))
+    assert not se_desborda(pagina.locator(".avance__lista"))
     assert ancho_de_la_pagina(pagina) <= ancho
 
 

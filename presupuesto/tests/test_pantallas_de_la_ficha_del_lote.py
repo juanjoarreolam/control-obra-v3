@@ -373,6 +373,30 @@ def test_un_alta_rechazada_no_guarda_nada_y_vuelve_con_lo_escrito(client, arbole
     )
 
 
+def test_si_la_etapa_nueva_se_repite_la_manzana_nueva_tampoco_se_da_de_alta(
+    client, arboleda, edificios
+):
+    """El alta de la manzana va antes que la de la etapa en el mismo envío: todo o nada."""
+    _, dos, _ = edificios
+    ficha_del_lote.nueva_etapa(arboleda, "Etapa 1")
+    como(client, "control-de-obra", arboleda)
+
+    def dar_de_alta(etapa):
+        escrito = {"nueva_manzana": "Manzana 3", "nueva_etapa": etapa}
+        datos = _llenada(client, dos, "[data-dar-de-alta=etapa]", **escrito)
+        html = client.post(_ficha(dos), datos, follow=True).text
+        return mensajes(html), [m.nombre for m in ficha_del_lote.manzanas(arboleda)]
+
+    con_la_repetida = dar_de_alta("etapa 1")
+    ficha = _de_la_ficha(dos)
+    con_otra = dar_de_alta("Etapa 2")  # control: la misma manzana, con una etapa que no se repite
+
+    assert con_la_repetida == ([f"La etapa «etapa 1» ya existe en {arboleda}."], [])
+    assert ficha == (None, None, "")
+    assert con_otra[1] == ["Manzana 3"]
+    assert _de_la_ficha(dos) == ("Manzana 3", "Etapa 2", "")
+
+
 def test_lo_que_no_viene_en_el_envio_se_queda_como_estaba(client, arboleda, edificios):
     uno, dos, _ = edificios
     manzana = ficha_del_lote.nueva_manzana(arboleda, "Manzana 3")
