@@ -97,9 +97,12 @@ def diferencias(
 ) -> dict[int, list[str]]:
     """De cada factura que espera (por su pk), en qué difieren sus conceptos de lo pedido, una
     línea por diferencia, como las juzga la comparación por línea (`compras.comparacion_por_linea`):
-    el precio, la cantidad que rebasa, el IVA a otra tasa y lo que no está en el pedido. Solo
-    hechos: no dicen cuál causó lo que espera. Sin `ve_costos` no llevan precios ni importes, ni lo
-    que no está en el pedido (con la regla recortada, afirmarlo podría ser falso)."""
+    el precio, la cantidad que rebasa, el IVA a otra tasa y lo que no está en el pedido. De la
+    línea a la que le llegó algo en dos unidades la comparación ya no dice si rebasa: aquí se lee
+    por qué (`comparacion_por_linea.DOS_CANTIDADES`), para que quien autoriza sepa que falta ese
+    dato. Solo hechos: no dicen cuál causó lo que espera. Sin `ve_costos` no llevan precios ni
+    importes, ni lo que no está en el pedido (con la regla recortada, afirmarlo podría ser
+    falso)."""
     comparacion = comparacion_por_linea.de(pedido, ve_costos=ve_costos)
     comparadas = {f.factura.pk: f for f in comparacion.ligadas}
     return {
@@ -126,8 +129,9 @@ def _diferencias_de(factura: comparacion_por_linea.FacturaComparada, ve_costos: 
                 f"{linea.descripcion}: se facturó a {precio.del_concepto} / {linea.unidad} y se "
                 f"pidió a {precio.de_la_linea}"
             )
-        if concepto.casillas.cantidad.estado == distinto:
-            dichas.append(f"{linea.descripcion}: {concepto.casillas.cantidad.texto}")
+        cantidad = concepto.casillas.cantidad
+        if cantidad.estado == distinto or cantidad.texto == comparacion_por_linea.DOS_CANTIDADES:
+            dichas.append(f"{linea.descripcion}: {cantidad.texto}")
         if concepto.iva_a_otra_tasa:
             dichas.append(f"{linea.descripcion}: IVA a otra tasa")
     # Los conceptos de una misma línea se juzgan juntos en la cantidad y dicen lo mismo.
