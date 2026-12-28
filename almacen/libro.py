@@ -13,6 +13,7 @@
         fila = trabajo.en_fila(insumo)             # salidas seguidas con el saldo leído una vez
         fila.existencia / fila.lo_que_sale(cantidad) / fila.salida(cantidad, *, origen, …)
         trabajo.exigir(insumos)                    # para una regla que necesita la fila
+    preparar_existencias(insumos)                  # antes de abrir una unidad por insumo
     registrar_entrada / registrar_salida / registrar_entrega_directa(insumo, …)
                                                    # atajos de un insumo, en su unidad (pruebas)
     MovimientoRechazado(insumo, causa)             # el único rechazo: `.insumo`, `.causa`
@@ -102,18 +103,18 @@ tocar (`unidad_de_trabajo`), que bloquea sus existencias (FOR NO KEY UPDATE, sol
 fin de la transacción, de una vez y siempre por pk: dos operaciones con el mismo material en
 distinto orden, desde la misma obra o desde dos que comparten almacén, se forman en fila en vez de
 quedar en deadlock (ADR 0010: el documento antes, los orígenes del pedido después). La existencia
-que falte se crea antes de bloquear, por almacén y clave. Después toma los insumos FOR SHARE: así
-mover el almacén espera a la publicación que les está cambiando la unidad de Opus, y al revés, sin
-formar en fila a dos obras entre sí. Es el único que bloquea existencias e insumos. `obras` son las
-que la operación toca además de las de sus insumos (el destino de un traspaso). Cubre a un insumo
-si entró su obra y la existencia de su clave: con el cemento de una obra y otra obra de su mismo
-almacén, cubre también el cemento de esa otra. Dentro, los movimientos y las lecturas de saldo ya
-no bloquean; las reglas del llamador que necesitan la fila (fuera de explosión, lo devuelto de una
-salida, un solo ajuste pendiente, lo contado) corren dentro. Es reentrante: dentro de otra que ya
-cubre los insumos, se une a ella sin SQL (así un atajo de un insumo sirve dentro de una operación
-más grande); pedir uno que no cubre es un error de programación. Los candados son por hilo, como la
-conexión. Las operaciones del almacén y de compras abren la suya; los atajos de un insumo son para
-preparar pruebas.
+que falte se crea antes de bloquear, por almacén y clave. Después toma FOR SHARE los insumos que
+cubre: así mover el almacén espera a la publicación que les está cambiando la unidad de Opus, y al
+revés, sin formar en fila a dos obras entre sí. Todo va en una consulta (`_CANDADOS`). Es el único
+que bloquea existencias e insumos. `obras` son las que la operación toca además de las de sus
+insumos (el destino de un traspaso). Cubre a un insumo si entró su obra y la existencia de su clave:
+con el cemento de una obra y otra obra de su mismo almacén, cubre también el cemento de esa otra.
+Dentro, los movimientos y las lecturas de saldo ya no bloquean; las reglas del llamador que
+necesitan la fila (fuera de explosión, lo devuelto de una salida, un solo ajuste pendiente, lo
+contado) corren dentro. Es reentrante: dentro de otra que ya cubre los insumos, se une a ella sin
+SQL (así un atajo de un insumo sirve dentro de una operación más grande); pedir uno que no cubre es
+un error de programación. Los candados son por hilo, como la conexión. Las operaciones del almacén y
+de compras abren la suya; los atajos de un insumo son para preparar pruebas.
 
 **Cuadre** (el reporte de costo, ADR 0016): las cifras del almacén de la obra, con los movimientos
 de todas las que surte, con lo registrado hasta el día `al` inclusive, valuado con la cantidad y el
@@ -163,6 +164,7 @@ from almacen.models import (
     DevolucionAlAlmacen,
     Existencia,
     Movimiento,
+    ObraDelAlmacen,
     Salida,
     Sentido,
     Traspaso,
@@ -678,16 +680,22 @@ def _del_ultimo(insumo, campo: str) -> Decimal | None:
     return _ultimo_de(insumo.obra_id, insumo.clave).values_list(campo, flat=True).first()
 
 
-def _los_ultimos(obra, campo: str) -> dict[int, Decimal]:
+def _los_ultimos(obra, campo: str) -> dict[int, Decimal | None]:
     """Cómo dejó `campo` el último movimiento de cada existencia del almacén de la obra, con el
-    insumo que representa a su clave ante ella. Una consulta."""
-    ultimos = (
-        _del_almacen(obra)
-        .order_by("existencia_id", "-pk")
-        .distinct("existencia_id")
-        .annotate(ante_la_obra=almacenes.representante(obra, "existencia__clave", "insumo"))
+    insumo que representa a su clave ante ella. Una consulta, que parte de las existencias y busca
+    el último de cada una por su índice: no recorre la historia."""
+    ultimo = Movimiento.objects.filter(existencia=OuterRef("pk")).order_by("-pk")
+    existencias = (
+        Existencia.objects.filter(almacen__ligas__obra=obra)
+        .annotate(del_ultimo=Subquery(ultimo.values("insumo")[:1]))
+        .annotate(
+            como_quedo=Subquery(ultimo.values(campo)[:1]),
+            ante_la_obra=almacenes.representante(obra, "clave", "del_ultimo"),
+        )
+        .order_by()
     )
-    return dict(ultimos.values_list("ante_la_obra", campo))
+    filas = existencias.values_list("ante_la_obra", "del_ultimo", "como_quedo")
+    return {pk: valor for pk, del_ultimo, valor in filas if del_ultimo is not None}
 
 
 @dataclass
@@ -730,61 +738,97 @@ def _creible(promedio, anterior, costo_unitario, *, entrada) -> bool:
     return min(anterior, costo_unitario) <= promedio <= max(anterior, costo_unitario)
 
 
+# Los candados de la unidad, en una sola consulta y en el orden del ADR 0010. Cada `WITH` se
+# completa antes de que el siguiente bloquee: primero los almacenes de las obras; luego las
+# existencias pedidas, por pk; al final, por pk, los insumos que la unidad va a cubrir (esas claves
+# en todas las obras que entraron). Si falta alguna existencia, o el almacén de una obra, no bloquea
+# nada ni devuelve ninguna. Lo que devuelve salió de `tomadas`: está bloqueado.
+_CANDADOS = f"""
+WITH ligas AS MATERIALIZED (
+    SELECT obra_id, almacen_id FROM "{ObraDelAlmacen._meta.db_table}"
+    WHERE obra_id = ANY(%(obras)s) ORDER BY obra_id
+), pedidas AS MATERIALIZED (
+    SELECT e.id
+    FROM unnest(%(de)s::bigint[], %(claves)s::text[]) AS p (obra_id, clave)
+    LEFT JOIN ligas l ON l.obra_id = p.obra_id
+    LEFT JOIN "{Existencia._meta.db_table}" e
+        ON e.almacen_id = l.almacen_id AND e.clave = p.clave
+), tomadas AS MATERIALIZED (
+    SELECT id, almacen_id, clave FROM "{Existencia._meta.db_table}"
+    WHERE id IN (SELECT id FROM pedidas)
+        AND NOT EXISTS (SELECT 1 FROM pedidas WHERE id IS NULL)
+    ORDER BY id FOR NO KEY UPDATE
+)
+SELECT l.obra_id, t.almacen_id, t.clave, t.id
+FROM tomadas t
+JOIN ligas l ON l.almacen_id = t.almacen_id
+JOIN "{Insumo._meta.db_table}" i ON i.obra_id = l.obra_id AND i.clave = t.clave
+ORDER BY i.id FOR SHARE OF i
+"""
+
+
+def preparar_existencias(insumos) -> None:
+    """Crea las existencias que falten de `insumos`, todas en una consulta. La unidad de trabajo lo
+    hace sola; quien va a abrir una por insumo (la captura del conteo) lo pide antes, para que
+    ninguna tenga que crear la suya."""
+    if insumos:
+        _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
+
+
 def _tomar(insumos, obras) -> UnidadDeTrabajo:
-    """La unidad con los candados de `insumos` y `obras` ya tomados, en el orden del ADR 0010:
-    los almacenes de las obras, las existencias (por pk) y los insumos (por pk)."""
-    pks_de_obras = {obra.pk for obra in obras} | {insumo.obra_id for insumo in insumos}
-    if not pks_de_obras:
-        return UnidadDeTrabajo({}, {})
-    almacenes_de = almacenes.ligas(pks_de_obras)
-    if sin := pks_de_obras - almacenes_de.keys():
-        raise RuntimeError(f"Obras sin almacén (pk): {sorted(sin)}; nace con ellas (`almacenes`).")
-    pares = {(almacenes_de[insumo.obra_id], insumo.clave) for insumo in insumos}
-    existencias = _tomar_existencias(pares) if pares else {}
-    _compartir_insumos({insumo.pk for insumo in insumos})
-    return UnidadDeTrabajo(almacenes_de, existencias)
-
-
-def _tomar_existencias(pares: set[tuple[int, str]]) -> dict[tuple[int, str], int]:
-    """Bloquea las existencias de `pares` (almacén, clave) en orden de pk, el único en que se
-    bloquean. FOR NO KEY UPDATE: forma en fila a quien mueve o ajusta la existencia sin detener a
-    quien solo inserta algo que la referencia. Las que falten se crean antes, por almacén y clave:
-    quien crea la misma espera aquí, cuando todavía no tiene bloqueada ninguna."""
-    cuales = _las_que_hay(pares)
-    if faltan := pares - cuales.keys():
-        Existencia.objects.bulk_create(
-            [Existencia(almacen_id=almacen, clave=clave) for almacen, clave in sorted(faltan)],
-            ignore_conflicts=True,
+    """La unidad con los candados de `insumos` y `obras` ya tomados (`_CANDADOS`). Si falta alguna
+    existencia, la crea sin tener bloqueada ninguna y los vuelve a pedir."""
+    pares = {(insumo.obra_id, insumo.clave) for insumo in insumos}
+    otras = {obra.pk for obra in obras} - {obra for obra, _ in pares}
+    unidad = _bloquear(pares, otras)
+    if unidad is None:
+        _crear_las_que_falten(pares, otras)
+        unidad = _bloquear(pares, otras)
+    if unidad is None:
+        raise RuntimeError(
+            f"No se pudo abrir la unidad de trabajo del almacén: {sorted(pares)}, {sorted(otras)}."
         )
-        cuales = _las_que_hay(pares)
-    en_orden = (
-        Existencia.objects.select_for_update(no_key=True, of=("self",))
-        .filter(pk__in=cuales.values())
-        .order_by("pk")
-    )
-    list(en_orden.values_list("pk", flat=True))
-    return cuales
+    return unidad
 
 
-def _las_que_hay(pares: set[tuple[int, str]]) -> dict[tuple[int, str], int]:
-    """La existencia (pk) de cada (almacén, clave) de `pares` que ya la tiene."""
-    filas = Existencia.objects.filter(
-        almacen__in={almacen for almacen, _ in pares}, clave__in={clave for _, clave in pares}
-    )
-    hay = {(e.almacen_id, e.clave): e.pk for e in filas.order_by()}
-    return {par: hay[par] for par in pares & hay.keys()}
+def _bloquear(pares: set[tuple[int, str]], otras: set[int]) -> UnidadDeTrabajo | None:
+    """Toma las existencias de `pares` (obra, clave) y comparte sus insumos, también los de esas
+    claves en las `otras` obras. None, sin bloquear nada, si alguna no existe todavía.
 
-
-def _compartir_insumos(pks: set[int]) -> None:
-    """Toma los insumos FOR SHARE, por pk: nadie les cambia la unidad de Opus mientras se mueven, y
-    quien ya se la está cambiando (publicar) termina primero. SQL directo: Django no lo trae."""
-    if pks:
+    FOR NO KEY UPDATE en la existencia: forma en fila a quien la mueve o la ajusta sin detener a
+    quien solo inserta algo que la referencia. FOR SHARE en el insumo: nadie le cambia la unidad de
+    Opus mientras se mueve, y quien ya se la está cambiando (publicar) termina primero. En SQL
+    directo: Django no trae FOR SHARE, y así abrir la unidad cuesta una consulta."""
+    obras = {obra for obra, _ in pares} | otras
+    almacenes_de, existencias = {}, {}
+    if pares:
+        de, claves = zip(*sorted(pares), strict=True)
         with connection.cursor() as cursor:
             cursor.execute(
-                f'SELECT "id" FROM "{Insumo._meta.db_table}" WHERE "id" = ANY(%s) ORDER BY "id" '
-                "FOR SHARE",
-                [sorted(pks)],
+                _CANDADOS, {"obras": sorted(obras), "de": list(de), "claves": list(claves)}
             )
+            for obra, almacen, clave, pk in cursor.fetchall():
+                almacenes_de[obra] = almacen
+                existencias[almacen, clave] = pk
+        if any((almacenes_de.get(obra), clave) not in existencias for obra, clave in pares):
+            return None
+    if sin_insumo := obras - almacenes_de.keys():  # solo una de `otras`: ninguna de esas claves
+        almacenes_de |= almacenes.ligas(sin_insumo)
+    return UnidadDeTrabajo(almacenes_de, existencias) if obras <= almacenes_de.keys() else None
+
+
+def _crear_las_que_falten(pares: set[tuple[int, str]], otras: set[int]) -> None:
+    """Las existencias de `pares` (obra, clave) que no hay, por almacén y clave: quien crea la misma
+    a la vez espera aquí, cuando todavía no tiene bloqueada ninguna, y el orden fijo evita que dos
+    se crucen. A la obra que se quedó sin almacén le da el suyo (`almacenes.asegurar`)."""
+    almacenes_de = almacenes.asegurar({obra for obra, _ in pares} | otras)
+    Existencia.objects.bulk_create(
+        [
+            Existencia(almacen_id=almacen, clave=clave)
+            for almacen, clave in sorted({(almacenes_de[obra], clave) for obra, clave in pares})
+        ],
+        ignore_conflicts=True,
+    )
 
 
 def _pila() -> list[UnidadDeTrabajo]:

@@ -6,6 +6,7 @@ cuál es el de cada obra.
     solo_de(obra) -> QuerySet[Almacen]        # el suyo si no surte a otra obra; si no, vacío
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
     nace_con(obra) -> Almacen                 # el suyo, al darla de alta (lo llama `almacen.apps`)
+    asegurar(obras) -> {obra_pk: almacen_pk}  # `ligas`, y le da el suyo a la que no tenga
     renombrar_con_la_obra(obra_pk, antes)     # tras renombrar la obra (también `almacen.apps`)
 
 Un almacén puede surtir a varias obras; la **liga** (`ObraDelAlmacen`) dice cuál es el de cada una.
@@ -18,7 +19,9 @@ almacén de una sola obra, siempre el insumo de esa obra.
 
 **Nacer.** Dar de alta una obra crea su almacén, con su nombre, y la liga, en la transacción de
 quien la da de alta (receptor de `Obra`; `bulk_create` no manda señales, y quien lo usa llama a
-`nace_con`). Si el nombre ya lo lleva otro almacén, el siguiente libre: «Torre Norte (2)».
+`nace_con`). Si el nombre ya lo lleva otro almacén, el siguiente libre: «Torre Norte (2)». La que
+se haya dado de alta sin él (la versión anterior de la app, mientras se despliega la que trajo los
+almacenes) lo recibe la primera vez que mueve material (`asegurar`).
 
 **Renombrar.** Quien no comparte almacén no nota que existe: al renombrar la obra, el almacén que
 surte solo a ella y todavía se llama como ella se renombra también. Con otro nombre, o compartido,
@@ -29,8 +32,8 @@ almacén como único candado: nadie toma un almacén con una obra ya tomada (ADR
 import re
 from itertools import count
 
-from django.db import transaction
-from django.db.models import Exists, F, OuterRef, QuerySet, Subquery
+from django.db import IntegrityError, transaction
+from django.db.models import BigIntegerField, Exists, F, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from almacen.models import Almacen, ObraDelAlmacen
@@ -51,6 +54,22 @@ def ligas(obras) -> dict[int, int]:
     )
 
 
+def asegurar(obras) -> dict[int, int]:
+    """`ligas(obras)`, dándole antes su almacén a la que no lo tenga. Si otro se lo da a la vez, se
+    queda con el del otro."""
+    suyas = ligas(obras)
+    if sin := set(obras) - suyas.keys():
+        for obra in Obra.objects.filter(pk__in=sin).order_by("pk"):
+            try:
+                with transaction.atomic():
+                    nace_con(obra)
+            except IntegrityError:
+                if not ligas([obra.pk]):
+                    raise
+        suyas = ligas(obras)
+    return suyas
+
+
 def solo_de(obra) -> QuerySet[Almacen]:
     """El almacén de la obra si surte solo a ella; ninguno si lo comparte."""
     otras = ObraDelAlmacen.objects.filter(almacen=OuterRef("pk")).exclude(obra=obra)
@@ -62,7 +81,7 @@ def representante(obra, clave: str, ultimo: str) -> Coalesce:
     `clave` y `ultimo` son los campos de esa consulta con la clave y con el insumo de su último
     movimiento."""
     suyo = Insumo.objects.filter(obra=obra, clave=OuterRef(clave)).order_by().values("pk")
-    return Coalesce(Subquery(suyo[:1]), F(ultimo))
+    return Coalesce(Subquery(suyo[:1]), F(ultimo), output_field=BigIntegerField())
 
 
 @transaction.atomic

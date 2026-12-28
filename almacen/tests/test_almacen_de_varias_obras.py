@@ -6,6 +6,8 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from almacen import ajustes, conteos, libro, salidas, traspasos
 from almacen.models import Existencia, MotivoDeAjuste
@@ -274,6 +276,42 @@ def test_las_consultas_no_crecen_con_las_claves(etapas, almacenista, django_asse
             assert len(libro.costos_promedio_de(insumos)) == cuantas
         with django_assert_num_queries(1):
             libro.existencia(insumos[0])
-        # El savepoint (abrir y cerrar), los almacenes, las existencias, su candado y los insumos.
-        with django_assert_num_queries(6), libro.unidad_de_trabajo(insumos):
+        # El savepoint (abrir y cerrar) y todos los candados, en una.
+        with django_assert_num_queries(3), libro.unidad_de_trabajo(insumos):
             pass
+
+
+@pytest.mark.parametrize("ya_movidos", [True, False], ids=["ya-movidos", "nunca-movidos"])
+def test_capturar_el_conteo_no_hace_mas_consultas_por_renglon_que_antes(almacenista, ya_movidos):
+    """13 por renglón, las de cuando se bloqueaba el insumo (a095172): cada uno abre su unidad de
+    trabajo, así que lo que cueste abrirla se paga por renglón."""
+    obra = crear_obra()
+    conteo = conteos.crear(almacenista, obra)
+
+    def consultas(cuantos: int) -> int:
+        renglones = []
+        for n in range(cuantos):
+            insumo = _insumo(obra, f"MAT-{cuantos}-{n}")
+            if ya_movidos:
+                _entra(insumo, almacenista, "5", "10")
+            renglones.append(conteos.agregar(almacenista, conteo, insumo))
+        with CaptureQueriesContext(connection) as hechas:
+            captura = conteos.capturar(
+                almacenista, conteo, {renglon: (D("3"), None) for renglon in renglones}
+            )
+        assert captura.errores == []
+        return len(hechas)
+
+    consultas(1)  # deja en memoria lo que solo se lee la primera vez
+    assert consultas(6) - consultas(2) == 13 * 4
+
+
+def test_una_clave_que_nunca_se_ha_movido_no_sale_en_existencias_ni_en_costos(etapas, almacenista):
+    una, otra = etapas
+    una.entra(CEMENTO, "10", costo="200")
+    with libro.unidad_de_trabajo([una.insumo(ARENA)]):  # le crea su existencia, sin moverla
+        pass
+
+    assert Existencia.objects.filter(clave=ARENA).exists()
+    assert libro.existencias(otra.obra) == {otra.insumo(CEMENTO).pk: D("10")}
+    assert libro.costos_promedio(otra.obra) == {otra.insumo(CEMENTO).pk: D("200")}
