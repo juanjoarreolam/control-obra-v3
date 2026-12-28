@@ -74,7 +74,9 @@ def lista_de_proveedores(request):
             form.add_error(error.campo, str(error))
         else:
             messages.success(request, f"{proveedor} dado de alta.")
-            return redirect(siguiente or reverse("compras:proveedores"))
+            if siguiente:
+                return redirect(enlaces.con(siguiente, proveedor=proveedor.pk))
+            return redirect("compras:proveedores")
     contexto = {
         "proveedores": proveedores.todos(),
         "form": form if edita else None,
@@ -252,7 +254,7 @@ def lista_de_cotizaciones(request, obra_pk):
     """Lo por pedir de la obra con lo que ya se cotizó de cada cosa, y las últimas cotizaciones,
     con cuántas hay en total."""
     obra = get_object_or_404(Obra, pk=obra_pk)
-    pide_cotizacion = PEDIDOS.exigir(request.user, obra)
+    edita = PEDIDOS.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     de_la_obra = Cotizacion.objects.filter(obra=obra)
     capturadas = (
@@ -263,7 +265,8 @@ def lista_de_cotizaciones(request, obra_pk):
     )
     contexto = {
         "obra": obra,
-        "pide_cotizacion": pide_cotizacion,
+        # Pide cotización y arma el pedido de lo que ya tiene proveedor.
+        "edita": edita,
         "captura": COTIZACIONES.edita(request.user, obra),
         "pendientes": [_vista(r, ve_costos) for r in comparativo.por_cotizar(obra)],
         "capturadas": capturadas[:_ULTIMAS],
@@ -313,6 +316,8 @@ def cotizacion(request, pk):
     edita = COTIZACIONES.exigir(request.user, obra, envia=request.method == "POST")
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     renglones = list(elegida.renglones.select_related("insumo", "articulo", "unidad_de_compra"))
+    # El proveedor que se acaba de dar de alta desde «Dar de alta otro proveedor».
+    recien = request.GET.get("proveedor")
     form = None
     if edita:
         capturados = list(comparativo.de_varios(obra, [r.item for r in renglones]).values())
@@ -321,6 +326,8 @@ def cotizacion(request, pk):
             c for c in comparativo.por_cotizar(obra) if (type(c.item), c.item.pk) not in ya
         ]
         inicial = FormularioDeCotizacion.iniciales(elegida)
+        if recien:
+            inicial["proveedor"] = recien
         for r in renglones:
             clave = clave_del_item(r.item)
             # Como se escribe en el campo: «100», no «1E+2».
@@ -367,6 +374,7 @@ def cotizacion(request, pk):
         "form": form,
         "renglones": por_corregir,
         "con_la_ventana": any(r.otra_unidad for r in por_corregir),
+        "corrige": form is not None and bool(form.errors or recien),
         "aqui": request.get_full_path(),
     }
     return render(request, "compras/cotizacion.html", contexto)

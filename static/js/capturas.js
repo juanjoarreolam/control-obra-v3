@@ -43,6 +43,12 @@
 // arma su data-en-unidad. Si no se puede convertir, regresa a la unidad de antes, sin aviso.
 // Tampoco aquí se multiplica ni se divide.
 //
+// El precio que cambió lo dice: bajo su campo sale la frase del almacén («Convertimos $14,100.00
+// por m3 a $14,100,000.00 por millar.», [data-precio-convertido], que pone este script) y un botón
+// que regresa el que se escribió, ya en la unidad elegida: el papel del proveedor se copia en el
+// orden de la pantalla, primero el precio y luego la unidad. Se quita al escribir otro precio o al
+// volver a cambiar de unidad.
+//
 // La espera, como en las capturas de muchos campos (static/js/convertir-cantidades.js): desde el
 // cambio hasta que llega o falla la conversión del último cambio de una captura, junto a su
 // selector se lee «Convirtiendo las cantidades…» (un role="status" que pone este script, con
@@ -296,6 +302,41 @@
     };
   }
 
+  // El aviso de que se convirtió el precio, bajo su campo: `decir(convertido, escrito)`, con lo que
+  // contestó el almacén y el que se escribió, y `quitar()`.
+  function avisoDelPrecio(precio) {
+    var aviso = document.createElement("p");
+    aviso.className = "precio-convertido";
+    aviso.setAttribute("role", "status");
+    aviso.dataset.precioConvertido = "";
+    aviso.hidden = true;
+    (precio.closest(".en-linea") || precio).insertAdjacentElement("afterend", aviso);
+    function quitar() {
+      aviso.hidden = true;
+      aviso.textContent = "";
+    }
+    precio.addEventListener("input", quitar);
+    return {
+      quitar: quitar,
+      decir: function (convertido, escrito) {
+        if (!convertido.se_convirtio) {
+          return;
+        }
+        var dejar = document.createElement("button");
+        dejar.type = "button";
+        dejar.textContent = "Dejar " + convertido.el_precio_era;
+        dejar.addEventListener("click", function () {
+          precio.value = escrito;
+          precio.dispatchEvent(new Event("input", { bubbles: true })); // Quita el aviso.
+          precio.focus();
+        });
+        aviso.textContent = convertido.se_convirtio + " ";
+        aviso.appendChild(dejar);
+        aviso.hidden = false;
+      },
+    };
+  }
+
   function vaciar(campo) {
     if (campo && campo.value !== "") {
       campo.value = "";
@@ -309,6 +350,7 @@
       componente && componente.dataset.decimalesDelPrecio !== undefined
         ? captura.querySelector("input[name^=precio]")
         : null;
+    var delPrecio = precio ? avisoDelPrecio(precio) : null;
     var yaNoAplica = selector.dataset.yaNoAplica; // la opción que no se convierte, si la hay
     var enLaUnidad = selector.value; // la unidad en que va lo escrito
     var pedida = 0; // la última conversión: una respuesta vieja no pisa a la nueva
@@ -322,6 +364,9 @@
     selector.addEventListener("change", function () {
       var de = enLaUnidad;
       var a = selector.value;
+      if (delPrecio) {
+        delPrecio.quitar();
+      }
       if (de !== a && (de === yaNoAplica || a === yaNoAplica)) {
         vaciar(campo);
         vaciar(precio);
@@ -394,6 +439,7 @@
           }
           if (reemplazaElPrecio) {
             precio.dispatchEvent(new Event("input", { bubbles: true }));
+            delPrecio.decir(convertido, precioEscrito);
           }
         })
         .catch(function () {

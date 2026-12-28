@@ -18,6 +18,7 @@ from almacen.tests.salida_una_vez import (
     con_requisiciones,
     en_la_lista,
     errores,
+    fuera_de_explosion,
     manda,
     mensajes,
     registradas,
@@ -156,11 +157,7 @@ def test_el_formulario_abierto_de_nuevo_registra_otras_tres_salidas(almacenista,
     # 3 y 3 rebasan los 4 de la explosión de Muros del Edificio 1: esa queda fuera.
     assert en_la_lista(otro, g.obra) and mensajes(otro) == [
         TRES_REGISTRADAS,
-        (
-            "Quedó fuera de explosión la de «Muros · Entrega de Edificio 1»: con ella, lo cargado "
-            "a la partida rebasa su explosión (o el insumo no está en ella).",
-            "warning",
-        ),
+        fuera_de_explosion("6"),
     ]
     assert registradas(g) == [(g.muros(1), 3), (g.muros(2), 2), (g.muros(3), 1)] * 2
     assert libro.existencia(cemento) == 0

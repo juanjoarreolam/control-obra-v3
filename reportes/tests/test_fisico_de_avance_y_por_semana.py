@@ -225,7 +225,10 @@ def test_sin_partidas_ninguna_de_las_dos_inventa_un_porcentaje(client):
 
     html = client.get(reverse("avance:obra", args=[g.obra.pk])).text
 
-    assert "sin importe" in elemento(html, "[data-avance-fisico]")
+    # Lo que falta son partidas, no importes: la del presupuesto, en su renglón, lo dice igual.
+    assert "sin partidas de control" in elemento(html, "[data-avance-fisico]")
+    assert "sin partidas de control" in elemento(html, "[data-presupuestos]")
+    assert "sin importe" not in html
     assert _fisico_de_por_semana(client, g) == "—"
     for vista in ("obra", "partidas", "semanas"):
         del_reporte = client.get(reverse(f"reportes:{vista}", args=[g.obra.pk])).text

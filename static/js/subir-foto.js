@@ -28,10 +28,12 @@
   var MENSAJES_DE_LA_FOTO = {
     sinConexion: "La foto no subió. Revisa tu conexión y vuelve a elegirla.",
     perdida: "La foto no subió: pasó un minuto sin avanzar. Vuelve a elegirla.",
+    sinSesion: "Tu sesión terminó. Entra otra vez para subir la foto.",
   };
   var MENSAJES_DEL_ARCHIVO = {
     sinConexion: "El archivo no subió. Revisa tu conexión y vuelve a elegirlo.",
     perdida: "El archivo no subió: pasó un minuto sin avanzar. Vuelve a elegirlo.",
+    sinSesion: "Tu sesión terminó. Entra otra vez para subir el archivo.",
   };
 
   function reducir(archivo) {
@@ -105,6 +107,10 @@
         throw new Error(mensajes.sinConexion);
       })
       .then(function (respuesta) {
+        // Sin sesión, la app manda a «Entrar» (LOGIN_URL), y fetch la siguió.
+        if (respuesta.redirected && new URL(respuesta.url).pathname === "/entrar/") {
+          throw new Error(mensajes.sinSesion);
+        }
         return respuesta
           .json()
           .catch(function () {

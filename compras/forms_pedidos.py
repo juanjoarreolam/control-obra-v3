@@ -29,11 +29,13 @@ from compras.models import (
     RenglonDeRequisicion,
     TasaDeIva,
     UsoDelCfdi,
+    credito_en_palabras,
     importe_al_centavo,
     iva_al_centavo,
 )
 from compras.por_insumo import lugar_en_el_arbol
 from cuentas import doble_envio, enviados
+from cuentas.listas import en_lista
 from cuentas.lo_mostrado import ConLoMostrado
 from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
@@ -294,6 +296,11 @@ class InsumoEnElFormulario:
     def quitado(self) -> bool:
         return bool(self.quitar.value())
 
+    @property
+    def dias_de_credito(self) -> int:
+        """Los de la cotización de la que sale, una para todos sus renglones; cero, de contado."""
+        return min(renglon.dias_de_credito for renglon in self.insumo.renglones)
+
     def _importes(self) -> list[Decimal]:
         return [
             importe_al_centavo(cantidad, renglon.precio)
@@ -318,6 +325,15 @@ class InsumoEnElFormulario:
         """Su importe con IVA de 16 % por renglón, sea cual sea su IVA: lo que cuenta para el
         umbral (`compras.umbral.a_16`)."""
         return umbral.a_16(self._importes())
+
+
+@dataclasses.dataclass(frozen=True)
+class CreditoDelPedido:
+    """El crédito con que quedaría el pedido, como se lee. `lo_pierde`: queda de contado por un
+    insumo, aunque la cotización de otro sí da crédito."""
+
+    texto: str
+    lo_pierde: bool = False
 
 
 class FormularioDePedido(doble_envio.ConToken):
@@ -520,6 +536,27 @@ class FormularioDePedido(doble_envio.ConToken):
         total con IVA (`total_con_iva`). static/js/total-del-pedido.js lo sigue en vivo."""
         a_16 = sum((i.con_iva_de_16 for i in self.insumos() if not i.quitado), CERO)
         return max(a_16, self.total_con_iva())
+
+    def credito(self) -> CreditoDelPedido:
+        """El crédito con que quedaría el pedido con lo escrito, el que fija `pedidos.crear`: los
+        menores días de los insumos que se piden (sin ninguno, de todos). Lo sigue en vivo, con
+        las mismas palabras, static/js/pedido-por-insumo.js."""
+        insumos = self.insumos()
+        van = [i for i in insumos if not i.quitado and i.cantidad > 0] or insumos
+        plazos = {i.dias_de_credito for i in van}
+        dias = min(plazos, default=0)
+        if len(plazos) < 2:
+            return CreditoDelPedido(credito_en_palabras(dias))
+        if dias:
+            return CreditoDelPedido(
+                f"{credito_en_palabras(dias)}, el menor plazo de sus cotizaciones"
+            )
+        sin_dias = [i.insumo.descripcion for i in van if not i.dias_de_credito]
+        return CreditoDelPedido(
+            f"Queda de contado: {en_lista(sin_dias)} no trae{'n' * (len(sin_dias) > 1)} días de "
+            "crédito",
+            lo_pierde=True,
+        )
 
     def _ajuste_de_iva_escrito(self) -> Decimal:
         if "ajuste_de_iva" not in self.fields:

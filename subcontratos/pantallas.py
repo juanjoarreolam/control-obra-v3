@@ -204,9 +204,10 @@ def modificaciones(
     desde qué paso contaría hoy cada lote con avance y, `con_montos`, con el precio que tomaría
     («(se propuso a …)» si no es el propuesto) y cuánto suman al monto, de ese paso a 100 %; lo
     que saca dice, `con_montos`, lo devengado que seguiría en el monto: por eso no baja al sacar
-    algo ya ejecutado (ADR 0021). Si hoy la autorización lo rechazaría, y en un cambio ya
-    autorizado o rechazado, dice lo que se propuso, de sus filas; la razón del rechazo la dice la
-    pantalla aparte. `plan`: el del cambio por autorizar, si ya se leyó.
+    algo ya ejecutado (ADR 0021). El de precio dice, `con_montos`, de cuánto a cuánto pasan el
+    precio y el monto del contrato (`_el_precio_pasa`). Si hoy la autorización lo rechazaría, y en
+    un cambio ya autorizado o rechazado, dice lo que se propuso, de sus filas; la razón del rechazo
+    la dice la pantalla aparte. `plan`: el del cambio por autorizar, si ya se leyó.
 
     Si autorizarlo hoy le cambiaría el IVA al contrato, su línea del IVA dice además qué le pasa
     al anticipo (spec #846, `_el_iva_pasa`): lo ya pagado conserva su IVA y, `con_montos`, de
@@ -233,7 +234,7 @@ def modificaciones(
                 salen[clave].append((fila.lote.nombre if fila.lote else "", devengado))
         elif fila.que == QueCambia.PRECIO:
             texto = f"Cambia el precio de «{fila.posicion.nombre}»"
-            textos.append(f"{texto} a {pesos(fila.precio)}" if con_montos else texto)
+            textos.append(f"{texto} {_el_precio_pasa(fila, plan)}" if con_montos else texto)
         elif fila.que == QueCambia.IVA:
             textos.append(
                 _el_iva_pasa(
@@ -267,6 +268,28 @@ def _lo_que_haria(
     if plan is None:
         plan = contratos.plan_del_cambio(cambio)
     return None if plan.rechazo else plan
+
+
+def _el_precio_pasa(fila, plan: contratos.PlanDelCambio | None) -> str:
+    """«de $21,000.00 a $22,500.00 por lote, en 6 lotes: el monto pasa de $126,000.00 a $135,000.00
+    (+$9,000.00)», con lo que la autorización haría hoy (`plan`, `contratos.QueCambiaDePrecio`).
+    Si no cambiaría ese precio hoy, solo a cuál: el que se propuso."""
+    de_la_posicion = (
+        p for p in (plan.precios if plan else ()) if p.renglon.posicion_id == fila.posicion_id
+    )
+    hoy = next(de_la_posicion, None)
+    if hoy is None:
+        return f"a {pesos(fila.precio)}"
+    texto = f"de {pesos(hoy.anterior)} a {pesos(hoy.precio)} por lote"
+    if hoy.lotes:
+        texto = f"{texto}, en {hoy.lotes} lote{'' if hoy.lotes == 1 else 's'}"
+    diferencia = hoy.monto_despues - hoy.monto_antes
+    if not diferencia:
+        return f"{texto}: el monto no cambia"
+    return (
+        f"{texto}: el monto pasa de {pesos(hoy.monto_antes)} a {pesos(hoy.monto_despues)} "
+        f"({'+' if diferencia > 0 else ''}{pesos(diferencia)})"
+    )
 
 
 def _lo_que_hace_con_la_retencion(fila, plan: contratos.PlanDelCambio | None) -> str:

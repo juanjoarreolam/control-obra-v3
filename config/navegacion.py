@@ -674,7 +674,8 @@ def contexto(request, obra_de_la_vista=None) -> dict:
         grupos[1].encabeza_la_obra = True
 
     otros = Grupo("General", icono="general")
-    if filtrar(usuario, Accion.VER_OBRA, Obra.objects.all(), "pk").count() > 1:
+    varias_obras = filtrar(usuario, Accion.VER_OBRA, Obra.objects.all(), "pk").count() > 1
+    if varias_obras:
         otros.ligas.append(Ir("Todas mis obras", reverse("obras:lista"), exacta=True))
     for liga in MENU_GENERAL:
         if liga.abre_en_alguna(usuario):
@@ -739,6 +740,8 @@ def contexto(request, obra_de_la_vista=None) -> dict:
     lista = vigente.lista_de_presupuestos(obra) if en_obra else None
     return {
         "nav_obra": obra,
+        # Quien ve más de una cambia de obra desde su nombre en la barra del celular.
+        "nav_varias_obras": varias_obras,
         "nav_modulos": de_la_obra,
         "nav_atajos": _atajos(usuario, obra, de_la_obra) if obra else [],
         # La casa de la obra muestra sus pendientes y sus presupuestos; `obras` no conoce los

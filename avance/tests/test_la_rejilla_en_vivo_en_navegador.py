@@ -60,6 +60,16 @@ def bucket(settings, archivos_en_memoria):
     return archivos_en_memoria
 
 
+def test_sin_nada_escrito_el_pie_pide_lo_que_va_hecho_en_total(navegador, h):
+    pagina = abrir(navegador, h.residente, h)
+
+    pide = "Sin cambios: escribe en «Hoy» lo que va hecho en total, no solo lo de hoy."
+    assert resumen(pagina) == pide
+    # Control: con algo escrito, el pie cuenta.
+    escribir(pagina, h.a, "20")
+    assert resumen(pagina) == "1 cambia"
+
+
 # El «Nuevo %», igual al del servidor
 
 

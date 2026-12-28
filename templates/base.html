@@ -11,13 +11,14 @@
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'js/tablas.js' %}" defer></script>
   <script src="{% static 'js/recargar-al-elegir.js' %}" defer></script>
+  <script src="{% static 'js/rueda-y-flechas.js' %}" defer></script>
 </head>
 <body class="app{% if not user.is_authenticated %} app--sin-sesion{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   {% navegacion %}
   <a class="saltar" href="#contenido">Saltar al contenido</a>
   <header class="barra">
     <a class="marca" href="{% url 'inicio' %}"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
-    {% if user.is_authenticated and nav_obra %}<span class="barra__obra" data-obra-de-la-barra>{{ nav_obra.nombre }}</span>{% endif %}
+    {% if user.is_authenticated and nav_obra %}{% if nav_varias_obras %}<a class="barra__obra" href="{% url 'obras:lista' %}" aria-label="{{ nav_obra.nombre }}: todas mis obras" data-obra-de-la-barra>{{ nav_obra.nombre }}</a>{% else %}<span class="barra__obra" data-obra-de-la-barra>{{ nav_obra.nombre }}</span>{% endif %}{% endif %}
   </header>
   {% if user.is_authenticated %}
     <nav class="riel" aria-label="Principal">

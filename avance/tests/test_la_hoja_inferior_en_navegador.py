@@ -122,6 +122,19 @@ def test_tocar_a_abre_el_panel_con_lo_que_llevaba_los_atajos_y_el_campo_vacio(na
     assert _pulsado(modo(pagina, "cantidad")) and not _pulsado(modo(pagina, "porcentaje"))
 
 
+def test_a_la_vista_dice_que_la_cantidad_es_la_acumulada(navegador, h):
+    pagina = _abrir_en(navegador, h, "a")
+    rotulo = pagina.locator("[data-hoja-rotulo]")
+
+    assert rotulo.inner_text() == "Cantidad acumulada hecha, en M2"
+    # Se lee entero y arriba del campo: el oculto para la vista mide un pixel.
+    caja, del_campo = rotulo.bounding_box(), campo(pagina).bounding_box()
+    assert caja["height"] >= 12 and caja["width"] >= 100
+    assert caja["y"] + caja["height"] <= del_campo["y"]
+    modo(pagina, "porcentaje").click()
+    assert rotulo.inner_text() == "Avance en % entero de 0 a 100"
+
+
 def test_tocar_e_dice_lo_que_llevaba_derivado_del_total_de_hoy_y_marcado(navegador, h):
     pagina = _abrir_en(navegador, h, "e")
 

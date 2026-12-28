@@ -23,11 +23,49 @@
 // vacía. Lo escrito que el navegador no lee como cifra (el campo es numérico: «2e» llega vacío y
 // marcado) no se pide: el selector regresa a la unidad de antes, todo o nada.
 //
+// Y «Agregar otra partida» ([data-otro-concepto]) deja la captura: con alguna cantidad escrita, antes
+// pregunta en la emergente #ir-a-otra-partida, que ofrece volver o seguir sin registrar (una liga a
+// donde iba). Sin nada escrito, o donde no hay emergentes, la liga funciona como siempre.
+//
 // Mejora progresiva: sin JavaScript, los textos van en la de Opus con las equivalencias a la vista,
 // y lo escrito se registra en la unidad elegida tal cual. La validación que manda es la del
 // servidor.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
+(function () {
+  "use strict";
+
+  var formulario = document.querySelector("form[data-salida-por-concepto]");
+  var liga = formulario && formulario.querySelector("a[data-otro-concepto]");
+  var pregunta = document.getElementById("ir-a-otra-partida");
+  if (!liga || !pregunta || typeof pregunta.showPopover !== "function") {
+    return;
+  }
+
+  // Lo que el navegador no lee como cifra llega vacío y marcado: también está escrito.
+  function hayAlgoEscrito() {
+    var campos = formulario.querySelectorAll("[data-concepto] [data-campo] input");
+    return Array.prototype.some.call(campos, function (campo) {
+      return campo.value.trim() !== "" || (campo.validity && campo.validity.badInput);
+    });
+  }
+
+  liga.addEventListener("click", function (evento) {
+    // Con una tecla (otra pestaña), la captura se queda como está: no hay nada que preguntar.
+    var enOtraPestana = evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey;
+    if (evento.button === 0 && !enOtraPestana && hayAlgoEscrito()) {
+      evento.preventDefault();
+      pregunta.showPopover();
+    }
+  });
+
+  // De regreso con «Atrás», la pregunta con que se fue ya está contestada.
+  window.addEventListener("pageshow", function () {
+    if (pregunta.matches(":popover-open")) {
+      pregunta.hidePopover();
+    }
+  });
+})();
 (function () {
   "use strict";
 

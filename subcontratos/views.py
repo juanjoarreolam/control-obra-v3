@@ -127,7 +127,7 @@ def contrato(request, pk):
         pantallas.quitar_saldos(elegido, retenciones)
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
     autoriza = contratos.autorizable(request.user, elegido)
-    cambios = _cambios(request.user, elegido, ve_montos)
+    cambios = _cambios(request.user, elegido, ve_montos, renglones)
     contexto = {
         "obra": obra,
         "contrato": elegido,
@@ -177,15 +177,17 @@ class CambioEnLaPantalla(NamedTuple):
     rechazo_de_hoy: str  # por qué hoy no se autorizaría, si está por autorizar; si no, vacío
 
 
-def _cambios(usuario, contrato, ve_montos: bool) -> list[CambioEnLaPantalla]:
+def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPantalla]:
     """Los cambios del contrato, el más reciente primero. Los que están por autorizar, con lo que
     su autorización haría hoy (`contratos.planes_de_los_cambios`, que lee el saldo inicial una
-    vez para todos): si hoy se rechazaría, por qué, lo vea quien lo vea."""
+    vez para todos): si hoy se rechazaría, por qué, lo vea quien lo vea. `renglones`: su
+    `contratos.alcance`, que la pantalla ya leyó."""
     todos = list(
         contrato.cambios.select_related("propuesto_por", "resuelto_por").order_by("-numero")
     )
     planes = contratos.planes_de_los_cambios(
-        [c for c in todos if c.estado == EstadoDeCambio.POR_AUTORIZAR]
+        [c for c in todos if c.estado == EstadoDeCambio.POR_AUTORIZAR],
+        alcances={contrato.pk: renglones},
     )
     en_la_pantalla = []
     for cambio in todos:
