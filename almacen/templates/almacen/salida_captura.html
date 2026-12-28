@@ -26,7 +26,7 @@
               {% endfor %}
               {% include "almacen/_molde_de_unidad.html" with rebasa="Rebasa la existencia:" %}
             </ul>
-            <span class="salida__almacen">{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span>
+            <span class="salida__almacen" data-almacen>{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span>
           </dd>
           <dt>Ya cargado</dt><dd>{{ cargado|cifra }} {{ insumo.unidad }}</dd>
           {% if explosion is not None %}<dt>Explosión de la partida</dt><dd>{{ explosion|cifra }} {{ insumo.unidad }}</dd>{% endif %}

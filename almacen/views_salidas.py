@@ -7,8 +7,8 @@ La salida nueva ofrece todo lo que hay en el almacén de la obra, un renglón po
 que compró otra obra que él surte. `insumo=` es el insumo de cualquiera de esas obras: si la obra
 tiene la clave, es el suyo (`_insumo_elegido`); si no, sigue el de la otra, sin propuestas ni unidad
 por omisión, que son de la otra, y registrar la salida da de alta la clave en la obra
-(`salidas.registrar`). En un almacén que surte a varias obras, la lista y la captura dicen si la
-clave no está en los presupuestos de esta.
+(`salidas.registrar`). En un almacén que surte a varias obras, los pasos «¿Qué sale?» y la captura
+dicen si la clave no está en los presupuestos de esta.
 
 La captura va por pasos con GET (como la de requisiciones): sin `insumo` → qué sale (de lo que
 hay en existencia, `q=` para buscar); `insumo=` → si llegó con requisiciones (`salidas.propuestas`),
@@ -71,7 +71,12 @@ def lista(request, obra_pk):
     edita = exigir_ver_almacen(request.user, obra)
     de_la_obra = _con_todo(salidas.de_la_obra(obra))
     pagina = Paginator(de_la_obra, SALIDAS_POR_PAGINA).get_page(request.GET.get("pagina"))
-    contexto = {"obra": obra, "edita": edita, "pagina": pagina}
+    contexto = {
+        "obra": obra,
+        "edita": edita,
+        "pagina": pagina,
+        "almacen_comun": almacenes.comun(obra),
+    }
     return render(request, "almacen/salidas.html", contexto)
 
 

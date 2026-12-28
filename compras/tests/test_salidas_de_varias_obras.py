@@ -17,6 +17,7 @@ from almacen import almacenes, libro, salidas
 from almacen.models import ObraDelAlmacen
 from compras import cotizaciones, empresas, pagos, pedidos, proveedores, recepciones
 from compras.cotizaciones import Precio
+from compras.models import Empresa
 from compras.tests.utiles import Arboleda, arboleda, requisitar
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto.models import Insumo
@@ -38,9 +39,29 @@ class _Etapa:
     pedido: object = None
 
 
+def _compra(archivos_en_memoria, de: _Etapa, precios: dict[str, str], *renglones):
+    """Requisita, cotiza, pide y recibe entero al almacén."""
+    g = de.g
+    requisitar(g, *renglones)
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    cotizados = [Precio(g.insumo(clave), D(precio)) for clave, precio in precios.items()]
+    cotizaciones.capturar(g.compras, g.obra, cemex, cotizados)
+    propuesta = pedidos.propuesta(g.obra, cemex)
+    empresa = Empresa.objects.get()
+    de.pedido = pedidos.crear(g.compras, g.obra, cemex, empresa, propuesta)
+    subida = archivos.subida(recepciones.prefijo_de_fotos(de.pedido), "image/jpeg", len(FOTO))
+    archivos_en_memoria.subir(subida.url, FOTO, subida.cabeceras)
+    recepciones.recibir(
+        de.almacenista,
+        de.pedido,
+        {r: r.cantidad for r in de.pedido.renglones.all()},
+        ficha_de_la_foto=subida.ficha,
+    )
+
+
 @pytest.fixture
 def etapas(archivos_en_memoria) -> tuple[_Etapa, _Etapa]:
-    empresa = empresas.dar_de_alta(
+    empresas.dar_de_alta(
         crear_administrador(), "Constructora Robledo SA", clave="CA", rfc="CAA010101AB1"
     )
 
@@ -50,36 +71,19 @@ def etapas(archivos_en_memoria) -> tuple[_Etapa, _Etapa]:
         asignar(almacenista, "almacenista", g.obra)
         return _Etapa(g, almacenista)
 
-    def compra(de: _Etapa, precios: dict[str, str], *renglones):
-        """Requisita, cotiza, pide y recibe entero al almacén."""
-        g = de.g
-        requisitar(g, *renglones)
-        cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-        cotizados = [Precio(g.insumo(clave), D(precio)) for clave, precio in precios.items()]
-        cotizaciones.capturar(g.compras, g.obra, cemex, cotizados)
-        propuesta = pedidos.propuesta(g.obra, cemex)
-        de.pedido = pedidos.crear(g.compras, g.obra, cemex, empresa, propuesta)
-        subida = archivos.subida(recepciones.prefijo_de_fotos(de.pedido), "image/jpeg", len(FOTO))
-        archivos_en_memoria.subir(subida.url, FOTO, subida.cabeceras)
-        recepciones.recibir(
-            de.almacenista,
-            de.pedido,
-            {r: r.cantidad for r in de.pedido.renglones.all()},
-            ficha_de_la_foto=subida.ficha,
-        )
-
     una = etapa("Cumbres Etapa 1", contenido=con_tabique_en_la_explosion())
     otra = etapa("Cumbres Etapa 2")
     almacen = almacenes.de(una.g.obra)
     ObraDelAlmacen.objects.filter(obra=otra.g.obra).update(almacen=almacen)
-    compra(
+    _compra(
+        archivos_en_memoria,
         una,
         {CEMENTO: "200", TABIQUE: "4"},
         (una.g.cimentacion(1), CEMENTO, "100"),
         (una.g.muros(1), TABIQUE, "300"),
         (una.g.muros(3), TABIQUE, "200"),
     )
-    compra(otra, {CEMENTO: "230"}, (otra.g.muros(2), CEMENTO, "20"))
+    _compra(archivos_en_memoria, otra, {CEMENTO: "230"}, (otra.g.muros(2), CEMENTO, "20"))
     return una, otra
 
 
@@ -151,6 +155,35 @@ def test_sacarlo_en_etapa_2_no_cambia_lo_que_le_toca_a_etapa_1(client, etapas):
     assert _le_toca(_abre(client, una, tabique)) == {MUROS[1]: "300 pza", MUROS[3]: "200 pza"}
     # Ya suya, tampoco le propone nada: no la requisitó.
     assert elementos(_abre(client, otra, tabique), "[data-concepto]") == []
+
+
+def test_la_captura_por_concepto_dice_que_la_clave_no_esta_en_los_presupuestos(
+    client, etapas, archivos_en_memoria
+):
+    """Etapa 2 ya sacó tabique, que no presupuesta, y luego lo requisitó y lo recibió."""
+    una, otra = etapas
+    salidas.registrar(
+        otra.almacenista,
+        una.g.insumo(TABIQUE),
+        otra.g.muros(1),
+        D("40"),
+        obra=otra.g.obra,
+        recibe="Don Chuy",
+    )
+    _compra(archivos_en_memoria, otra, {TABIQUE: "5"}, (otra.g.muros(1), TABIQUE, "10"))
+
+    captura = _abre(client, otra, otra.g.insumo(TABIQUE))
+
+    assert list(_le_toca(captura)) == [MUROS[1]]
+    assert texto(elemento(captura, "[data-fuera-de-presupuestos]")) == (
+        "No está en los presupuestos de Cumbres Etapa 2: la salida queda marcada «fuera de "
+        "explosión»."
+    )
+    # Control: el cemento sí está, y Etapa 1 presupuesta el tabique.
+    for de, clave in ((otra, CEMENTO), (una, TABIQUE)):
+        captura = _abre(client, de, de.g.insumo(clave))
+        assert _le_toca(captura)
+        assert elementos(captura, "[data-fuera-de-presupuestos]") == []
 
 
 def test_el_pedido_de_etapa_1_sigue_en_ella_con_el_mismo_importe_y_lo_mismo_por_pagar(etapas):

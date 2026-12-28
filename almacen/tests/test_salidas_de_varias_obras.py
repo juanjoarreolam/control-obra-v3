@@ -228,7 +228,7 @@ def test_salen_40_tabiques_a_muros_de_etapa_2_y_se_da_de_alta_la_clave(client, c
     assert texto(elemento(captura, "[data-fuera-de-presupuestos]")) == (
         f"{NOTA}: la salida queda marcada «fuera de explosión»."
     )
-    assert "Almacén Cumbres" in texto(elemento(captura, "#contenido"))
+    assert texto(elemento(captura, "[data-almacen]")) == "Almacén Cumbres"
     assert _sin_la_clave(c.otra)  # abrir la captura no la da de alta
 
     respuesta = _saca(client, c.otra, tabique, muros, "40")
@@ -253,6 +253,10 @@ def test_salen_40_tabiques_a_muros_de_etapa_2_y_se_da_de_alta_la_clave(client, c
         "Tabique rojo recocido",
         "Hay 460 pza",
         True,
+    )
+    captura = client.get(_a(c.otra, de_etapa_2, muros)).text
+    assert texto(elemento(captura, "[data-fuera-de-presupuestos]")) == (
+        f"{NOTA}: la salida queda marcada «fuera de explosión»."
     )
 
 
@@ -369,6 +373,56 @@ def test_si_otra_obra_del_almacen_la_tiene_en_otra_unidad_se_rechaza(c, tabique)
     en_millar.save()
     saca()
     assert _de(c.otra.obra) == [(TABIQUE, D("40"), True)]
+
+
+@pytest.fixture
+def en_millar(c, tabique):
+    """Etapa 3, del mismo almacén, con el tabique en millar."""
+    tercera = obra_con_almacen("Cumbres Etapa 3")
+    compartir(c.una.obra, tercera.obra)
+    _insumo(tercera.obra, TABIQUE, unidad="millar", descripcion="Tabique rojo recocido")
+    return tercera
+
+
+def test_con_su_propio_insumo_en_otra_unidad_que_la_del_almacen_tampoco_saca(
+    client, c, tabique, en_millar
+):
+    """2 millares no son 2 de las 500 piezas que hay. Con cualquiera de los insumos en la
+    dirección, la pantalla pone el de Etapa 3."""
+    en_pieza = "en pza en Cumbres Etapa 1"
+    for insumo in (tabique, en_millar.insumo(TABIQUE)):
+        rechazada = _saca(client, en_millar, insumo, en_millar.muros(1), "2")
+
+        assert _errores(rechazada) == [
+            f"Tabique rojo recocido: la clave MAT-TAB está {en_pieza} y en millar en Cumbres "
+            "Etapa 3; no se puede sacar."
+        ]
+    assert _de(en_millar.obra) == []
+    assert libro.existencia(tabique) == D("500")
+
+    # Control: en la misma unidad, escrita de otro modo, sale.
+    Insumo.objects.filter(obra=en_millar.obra, clave=TABIQUE).update(unidad="PZA.")
+    _saca(client, en_millar, tabique, en_millar.muros(1), "2")
+    assert _de(en_millar.obra) == [(TABIQUE, D("2"), True)]
+    assert libro.existencia(tabique) == D("498")
+
+
+def test_a_varios_conceptos_con_su_propio_insumo_en_otra_unidad_tampoco(c, tabique, en_millar):
+    def saca():
+        salidas.registrar_envio(
+            en_millar.almacenista,
+            en_millar.insumo(TABIQUE),
+            {en_millar.muros(1): D("2"), en_millar.muros(2): D("3")},
+            recibe="Don Chuy",
+        )
+
+    with pytest.raises(salidas.SalidaRechazada, match="en pza en Cumbres Etapa 1"):
+        saca()
+
+    assert libro.existencia(tabique) == D("500")
+    Insumo.objects.filter(obra=en_millar.obra, clave=TABIQUE).update(unidad="PZA.")
+    saca()
+    assert libro.existencia(tabique) == D("495")
 
 
 # ───── Las unidades y las fotos con el insumo de otra obra ─────
@@ -594,7 +648,17 @@ def test_los_fresnos_ve_la_salida_de_hoy(client, c, tabique):
     ]
     assert "presupuestos de" not in elemento(pagina, "#contenido")
     assert "presupuestos de" not in elemento(captura, "#contenido")
-    assert "Almacén de Los Fresnos" in texto(elemento(captura, "#contenido"))
+    assert texto(elemento(captura, "[data-almacen]")) == "Almacén de Los Fresnos"
+
+
+def test_la_lista_de_salidas_dice_el_almacen_de_donde_salen(client, c):
+    def almacen(de) -> str:
+        client.force_login(de.almacenista)
+        pagina = client.get(reverse("almacen:salidas", args=[de.obra.pk])).text
+        return texto(elemento(pagina, "[data-almacen]"))
+
+    assert almacen(c.una) == almacen(c.otra) == "Almacén Cumbres"
+    assert almacen(c.fresnos) == "Almacén de Los Fresnos"
 
 
 # ───── Las consultas ─────
