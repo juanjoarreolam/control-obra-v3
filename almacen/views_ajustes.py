@@ -15,6 +15,7 @@ almacén: lo autoriza quien autoriza ajustes); el conteo físico (`AJUSTES`), a 
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import NamedTuple
 
 from django import forms
 from django.contrib import messages
@@ -229,6 +230,50 @@ class _Renglon:
     importe: Decimal | None = None
 
 
+@dataclass(frozen=True)
+class _Enviado:
+    """Un renglón como lo manda la pantalla: sus tres campos (`c-<pk>`, `u-<pk>` y `tenia-<pk>`),
+    leídos una sola vez."""
+
+    pk: int  # con el que lo pintó la pantalla
+    escrito: str | None  # lo contado, tal como se escribió; None: su casilla no vino
+    unidad_pk: str  # la opción elegida en su selector: vacía, la de Opus
+    tenia: str | None  # el campo oculto tal como llegó, para volver a pintarlo
+    insumo_pk: int | None  # el insumo que nombra el oculto; None si no se lee
+    mostraba: object  # lo que decía (`conteos.lo_que_dice`), o `NO_SE_SABE`
+
+    @classmethod
+    def de(cls, enviado, pk: int) -> "_Enviado":
+        tenia = enviado.get(f"tenia-{pk}")
+        insumo_pk, mostraba = _leer_lo_que_tenia(tenia)
+        return cls(
+            pk, enviado.get(f"c-{pk}"), enviado.get(f"u-{pk}", ""), tenia, insumo_pk, mostraba
+        )
+
+    @property
+    def texto(self) -> str:
+        return sin_coma_de_miles(self.escrito)
+
+    def cantidad(self) -> Decimal | None:
+        """Lo contado; None si está vacío y `ValidationError` si no se lee."""
+        return _CONTADO.clean(self.texto)
+
+    def mostraba_de(self, insumo: Insumo):
+        """Lo que mostraba, si el oculto es de ese insumo."""
+        return self.mostraba if self.insumo_pk == insumo.pk else NO_SE_SABE
+
+    @property
+    def tocado(self) -> bool:
+        """¿La persona lo cambió? Lo que no se lee también es cambiarlo; sin su casilla, no."""
+        if self.escrito is None:
+            return False
+        try:
+            dice = conteos.lo_que_dice(self.cantidad(), enviados.entero(self.unidad_pk))
+        except ValidationError:
+            return True
+        return dice != self.mostraba
+
+
 @dataclass
 class _Escrito:
     """Lo que una persona mandó en un renglón que no se guardó, para volver a pintarlo."""
@@ -237,6 +282,15 @@ class _Escrito:
     unidad: UnidadDeCompra | None
     tenia: str | None
     cambio: bool = False  # no se guardó porque otra persona lo cambió
+
+
+class _Leido(NamedTuple):
+    """Lo capturado en la pantalla, ya leído (`_leer_lo_capturado`)."""
+
+    capturado: dict[RenglonDeConteo, tuple[Decimal | None, UnidadDeCompra | None]]
+    mostrado: dict[RenglonDeConteo, conteos.LoQueDice]  # sin los que no se saben
+    escritos: dict[int, _Escrito]  # pk del renglón -> lo que mandó, también si no se lee
+    errores: list[str]  # lo que no se lee, con el nombre del insumo al frente
 
 
 def conteo(request, pk):
@@ -405,21 +459,21 @@ def _lo_que_tenia(r: RenglonDeConteo) -> str:
     return f"{r.insumo_id}:{cantidad}:{(r.unidad_de_compra_id or '') if cantidad else ''}"
 
 
-def _leer_lo_que_tenia(tenia: str | None, insumo_pk: int):
-    """Lo que mostraba el renglón de ese insumo (`conteos.lo_que_dice`), de su campo oculto;
-    `NO_SE_SABE` si no llegó (una pantalla abierta antes de que existiera), no se lee o es de otro
-    insumo."""
-    if _insumo_que_nombra(tenia) != insumo_pk:
-        return NO_SE_SABE
-    _, cantidad, unidad = tenia.split(":")
+def _leer_lo_que_tenia(tenia: str | None) -> tuple[int | None, object]:
+    """El insumo que nombra un campo oculto (None si no se lee) y lo que mostraba su renglón
+    (`conteos.lo_que_dice`): `NO_SE_SABE` si no llegó (una pantalla abierta antes de que existiera)
+    o no se lee."""
+    partes = (tenia or "").split(":")
+    if len(partes) != 3:
+        return None, NO_SE_SABE
+    insumo_pk, unidad_pk = enviados.entero(partes[0]), enviados.entero(partes[2])
     try:
-        cantidad = _CONTADO.clean(cantidad)
+        cantidad = _CONTADO.clean(partes[1])
     except ValidationError:
-        return NO_SE_SABE
-    unidad_pk = enviados.entero(unidad)
-    if unidad and unidad_pk is None:
-        return NO_SE_SABE
-    return conteos.lo_que_dice(cantidad, unidad_pk)
+        return insumo_pk, NO_SE_SABE
+    if partes[2] and unidad_pk is None:
+        return insumo_pk, NO_SE_SABE
+    return insumo_pk, conteos.lo_que_dice(cantidad, unidad_pk)
 
 
 def _lo_de_ahora(r: RenglonDeConteo) -> str:
@@ -428,56 +482,67 @@ def _lo_de_ahora(r: RenglonDeConteo) -> str:
     return f"ahora dice {con_sus_decimales(r.contado)} {r.unidad}"
 
 
-def _unidad_que_mostraba(r: RenglonDeConteo, unidad_pk: str, mostraba) -> UnidadDeCompra | None:
-    """La unidad que manda el renglón si es la que mostraba, aunque ya no se pueda elegir: dejó de
-    aplicar y otra persona lo contó en otra. Así se juzga: sin tocar o en conflicto."""
-    if mostraba in (NO_SE_SABE, None) or mostraba[1] != enviados.entero(unidad_pk):
-        return None
-    suyas = UnidadDeCompra.objects.filter(clave=r.insumo.clave).select_related("del_catalogo")
-    return enviados.elegido(suyas, unidad_pk)
-
-
-def _insumo_que_nombra(tenia: str | None) -> int | None:
-    """El pk del insumo que nombra un campo oculto (`_lo_que_tenia`); None si no se lee."""
-    partes = (tenia or "").split(":")
-    return enviados.entero(partes[0]) if len(partes) == 3 else None
-
-
 def _los_ya_quitados(
     enviado, conteo: Conteo, renglones: list[RenglonDeConteo]
-) -> dict[int, Insumo]:
-    """Los renglones que manda la pantalla y otra persona ya quitó: `{pk del renglón: su insumo}`.
-    El renglón ya no existe, así que su insumo lo dice el campo oculto con lo que mostraba. Uno que
-    existe en otro conteo, o cuyo insumo no es de la obra, no es de los quitados."""
+) -> dict[Insumo, _Enviado]:
+    """Los renglones que manda la pantalla y otra persona ya quitó, por su insumo. El renglón ya no
+    existe, así que su insumo lo dice el campo oculto con lo que mostraba. Uno que existe en otro
+    conteo, o cuyo insumo no es de la obra, no es de los quitados."""
     estan = {r.pk for r in renglones}
-    insumo_de = {}
-    for campo, tenia in enviado.items():
+    ya_no_estan = {}
+    for campo in enviado:
         pk = enviados.entero(campo.removeprefix("tenia-"))
-        insumo_pk = _insumo_que_nombra(tenia)
-        if campo == f"tenia-{pk}" and pk not in estan and insumo_pk is not None:
-            insumo_de[pk] = insumo_pk
-    if not insumo_de:
+        if pk is None or pk in estan or campo != f"tenia-{pk}":
+            continue
+        mandado = _Enviado.de(enviado, pk)
+        if mandado.insumo_pk is not None:
+            ya_no_estan[pk] = mandado
+    if not ya_no_estan:
         return {}
-    de_otro = set(RenglonDeConteo.objects.filter(pk__in=insumo_de).values_list("pk", flat=True))
-    insumos = Insumo.objects.filter(obra=conteo.obra_id).in_bulk(set(insumo_de.values()))
+    de_otro = set(RenglonDeConteo.objects.filter(pk__in=ya_no_estan).values_list("pk", flat=True))
+    insumos = Insumo.objects.filter(obra=conteo.obra_id).in_bulk(
+        {mandado.insumo_pk for mandado in ya_no_estan.values()}
+    )
     return {
-        pk: insumos[insumo_pk]
-        for pk, insumo_pk in insumo_de.items()
-        if pk not in de_otro and insumo_pk in insumos
+        insumos[mandado.insumo_pk]: mandado
+        for pk, mandado in ya_no_estan.items()
+        if pk not in de_otro and mandado.insumo_pk in insumos
     }
 
 
-def _lo_lleno(enviado, pk: int, insumo: Insumo) -> bool:
-    """¿La persona cambió el renglón `pk`, que otra ya quitó? Lo que no se lee también es
-    cambiarlo."""
-    if f"c-{pk}" not in enviado:
-        return False
-    try:
-        cantidad = _CONTADO.clean(sin_coma_de_miles(enviado[f"c-{pk}"]))
-    except ValidationError:
-        return True
-    dice = conteos.lo_que_dice(cantidad, enviados.entero(enviado.get(f"u-{pk}")))
-    return dice != _leer_lo_que_tenia(enviado.get(f"tenia-{pk}"), insumo.pk)
+def _leer_lo_capturado(mandados: dict[RenglonDeConteo, _Enviado]) -> _Leido:
+    """Lee la cantidad y la unidad de los renglones que vienen. Una unidad que no se puede elegir en
+    el renglón (dejó de aplicar con la pantalla abierta, o no es de su insumo) no se lee como la de
+    Opus: es un error, y lo escrito vuelve en ella. No lo es si es la que mostraba y otra persona lo
+    contó en otra (así se juzga: sin tocar o en conflicto), ni en un renglón vacío, que no dice
+    nada, tampoco su unidad."""
+    leido = _Leido({}, {}, {}, [])
+    de_cada_insumo = unidades.por_insumo([r.insumo for r in mandados])
+    for r, mandado in mandados.items():
+        if mandado.escrito is None:
+            continue
+        mostraba = mandado.mostraba_de(r.insumo)
+        cantidad, error = None, ""
+        try:
+            cantidad = mandado.cantidad()
+        except ValidationError:
+            error = f"«{mandado.texto}» no es una cantidad."
+        elegibles = elegibles_al_reabrir(de_cada_insumo.get(r.insumo_id, []), lo_contado(r))
+        unidad = elegibles.get(mandado.unidad_pk)
+        if unidad is None and mandado.unidad_pk and (error or cantidad is not None):
+            unidad = enviados.elegido(
+                UnidadDeCompra.objects.select_related("del_catalogo"), mandado.unidad_pk
+            )
+            if unidad is None or mostraba in (NO_SE_SABE, None) or mostraba[1] != unidad.pk:
+                error = "esa unidad no es del insumo."
+        leido.escritos[r.pk] = _Escrito(mandado.escrito, unidad, mandado.tenia)
+        if error:
+            leido.errores.append(f"{r.insumo.descripcion}: {error}")
+            continue
+        leido.capturado[r] = (cantidad, unidad)
+        if mostraba is not NO_SE_SABE:
+            leido.mostrado[r] = mostraba
+    return leido
 
 
 def _capturar(request, conteo: Conteo):
@@ -501,52 +566,27 @@ def _capturar(request, conteo: Conteo):
     destino = conteos.enlace(conteo)
     renglones = list(conteo.renglones.select_related("insumo", "unidad_de_compra"))
     ya_quitados = _los_ya_quitados(request.POST, conteo, renglones)
-    # Con qué pk viene cada renglón en el envío.
-    del_anterior = {insumo.pk: pk for pk, insumo in ya_quitados.items()}
-    viene_con = {r.pk: del_anterior.get(r.insumo_id, r.pk) for r in renglones}
+    # Lo de uno que quitaron y volvieron a agregar llega con el pk del anterior.
+    mandados = {r: ya_quitados.get(r.insumo) or _Enviado.de(request.POST, r.pk) for r in renglones}
     quitar = request.POST.get("quitar")
     quitar_pk = enviados.entero(quitar)
-    por_quitar = next((r for r in renglones if quitar_pk in (r.pk, viene_con[r.pk])), None)
-    if quitar and por_quitar is None and quitar_pk not in ya_quitados:
+    por_quitar = next((r for r in renglones if quitar_pk in (r.pk, mandados[r].pk)), None)
+    if quitar and por_quitar is None and quitar_pk not in {m.pk for m in ya_quitados.values()}:
         raise Http404
-    de_cada_insumo = unidades.por_insumo([r.insumo for r in renglones])
-    errores = []
-    capturado, mostrado, escritos = {}, {}, {}
-    for r in renglones:
-        pk = viene_con[r.pk]
-        campo = f"c-{pk}"
-        if campo not in request.POST or r == por_quitar:
-            continue
-        texto = sin_coma_de_miles(request.POST[campo])
-        unidad_pk = request.POST.get(f"u-{pk}", "")
-        tenia = request.POST.get(f"tenia-{pk}")
-        mostraba = _leer_lo_que_tenia(tenia, r.insumo_id)
-        elegibles = elegibles_al_reabrir(de_cada_insumo.get(r.insumo_id, []), lo_contado(r))
-        unidad = elegibles.get(unidad_pk) or _unidad_que_mostraba(r, unidad_pk, mostraba)
-        if unidad_pk and unidad is None:
-            # Una que no se puede elegir en el renglón no se lee como la de Opus.
-            errores.append(f"{r.insumo.descripcion}: esa unidad no es del insumo.")
-            continue
-        escritos[r.pk] = _Escrito(request.POST[campo], unidad, tenia)
-        try:
-            capturado[r] = (_CONTADO.clean(texto), unidad)
-        except ValidationError:
-            errores.append(f"{r.insumo.descripcion}: «{texto}» no es una cantidad.")
-        if mostraba is not NO_SE_SABE:
-            mostrado[r] = mostraba
-    captura = conteos.capturar(request.user, conteo, capturado, mostrado)
-    for error in errores + captura.errores:
+    leido = _leer_lo_capturado({r: m for r, m in mandados.items() if r != por_quitar})
+    captura = conteos.capturar(request.user, conteo, leido.capturado, leido.mostrado)
+    errores = leido.errores + captura.errores
+    for error in errores:
         messages.error(request, error)
-    estan = {r.insumo_id for r in renglones}
+    estan = {r.insumo for r in renglones}
     ya_no_estan = [
         str(conteos.YaNoEsta(insumo))
-        for pk, insumo in ya_quitados.items()
-        if insumo.pk not in estan and (pk == quitar_pk or _lo_lleno(request.POST, pk, insumo))
+        for insumo, mandado in ya_quitados.items()
+        if insumo not in estan and (mandado.pk == quitar_pk or mandado.tocado)
     ] + captura.ya_no_estan
     cambiaron, sin_quitar = len(captura.cambiaron), None
     if por_quitar is not None:
-        tenia = request.POST.get(f"tenia-{viene_con[por_quitar.pk]}")
-        mostraba = _leer_lo_que_tenia(tenia, por_quitar.insumo_id)
+        mostraba = mandados[por_quitar].mostraba_de(por_quitar.insumo)
         try:
             juicio = conteos.quitar(request.user, por_quitar, mostrado=mostraba)
         except conteos.YaNoEsta as error:
@@ -561,22 +601,21 @@ def _capturar(request, conteo: Conteo):
         messages.warning(request, aviso)
     if cambiaron:
         messages.warning(request, aviso_de_cambios(cambiaron, "renglón"))
-    hubo_errores = bool(errores or captura.errores)
     if cambiaron or ya_no_estan:
-        if captura.guardo and not hubo_errores:
+        if captura.guardo and not errores:
             messages.success(request, _GUARDADO)
         return _pantalla(
             request,
             conteo,
             edita=True,
-            escritos=_los_que_no_se_guardaron(escritos, captura),
+            escritos=_los_que_no_se_guardaron(leido.escritos, captura),
             sin_quitar=sin_quitar,
         )
     if por_quitar is not None:
         return redirect(destino)
     if request.POST.get("accion") == "agregar":
         return redirect("almacen:agregar_al_conteo", conteo.pk)
-    if hubo_errores:
+    if errores:
         return redirect(destino)
     if request.POST.get("accion") != "terminar":
         messages.success(request, _GUARDADO)

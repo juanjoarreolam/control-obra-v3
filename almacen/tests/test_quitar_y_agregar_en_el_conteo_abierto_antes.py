@@ -14,14 +14,9 @@ from django.urls import reverse
 
 from almacen import conteos, unidades
 from almacen.models import EstadoDeConteo, RenglonDeConteo
+from almacen.tests.captura_del_conteo import GUARDADO, UNO_CAMBIO, Escenario, cambio
 from almacen.tests.test_ajustes import _con_existencia
-from almacen.tests.test_el_conteo_abierto_antes import (
-    A_LA_VEZ,
-    GUARDADO,
-    UNO_CAMBIO,
-    Escenario,
-    cambio,
-)
+from almacen.tests.test_el_conteo_abierto_antes import A_LA_VEZ
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests import hilos
 
@@ -268,6 +263,20 @@ def test_si_no_toco_el_que_otro_quito_no_se_dice_nada(e):
     assert vuelve.mensajes() == [GUARDADO]
 
 
+def test_del_que_otro_quito_y_llega_sin_su_casilla_no_se_dice_nada(e):
+    ana, beto = e.abre("ana"), e.abre("beto")
+    ana.manda(quitar="Varilla")
+    envio = beto.envio({"Varilla": "120", "Arena": "12"})
+    sin_su_casilla = {campo: v for campo, v in envio.items() if campo != f"c-{beto.pk('Varilla')}"}
+
+    vuelve = beto.manda_tal_cual(sin_su_casilla)
+
+    assert e.contado("Arena") == "12 m3"
+    assert vuelve.mensajes() == [GUARDADO]
+    # Control: con ella, sí.
+    assert beto.manda_tal_cual(envio).mensajes() == [YA_NO_ESTA]
+
+
 @pytest.mark.parametrize("escrito", ["", "121", "abc"])
 def test_vaciar_o_cambiar_el_que_otro_quito_tambien_se_dice(e, escrito):
     e.cuenta("pedro", "Varilla", "120")
@@ -386,13 +395,19 @@ def test_quitar_el_renglon_de_otro_conteo_de_la_obra_da_404(e):
     conteos.terminar(e.gente["pedro"], anterior)
     viejo = anterior.renglones.get(insumo=e.insumos["Varilla"])
     e.conteo = conteos.crear(e.gente["pedro"], e.obra, todos=True)
+    e.cuenta("pedro", "Varilla", "130")
     beto = e.abre("beto")
-    datos = {"quitar": viejo.pk, f"tenia-{viejo.pk}": f"{viejo.insumo_id}:130:"}
 
-    respuesta = beto.cliente.post(reverse("almacen:conteo", args=[e.conteo.pk]), datos)
+    def quita(renglon: RenglonDeConteo) -> int:
+        datos = {"quitar": renglon.pk, f"tenia-{renglon.pk}": f"{renglon.insumo_id}:130:"}
+        url = reverse("almacen:conteo", args=[e.conteo.pk])
+        return beto.cliente.post(url, datos).status_code
 
-    assert respuesta.status_code == 404
+    assert quita(viejo) == 404
     assert _esta(e, "Varilla") and anterior.renglones.count() == 3
+    # Control: el mismo envío con el renglón de ahora sí la quita.
+    assert quita(e.renglon("Varilla")) == 302
+    assert not _esta(e, "Varilla") and anterior.renglones.count() == 3
 
 
 # «Quitar» y contar a la vez, cada uno en su hilo: el segundo espera a que el primero termine.
