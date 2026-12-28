@@ -1,5 +1,5 @@
-{% comment %}La cabeza del reporte de costo: la ruta a la obra con la descarga de la vista (`excel`, con sus filtros), el título con `que` (lo que muestra la vista) y, si la obra trae vivienda y urbanización, el rótulo «De toda la obra» (la vista por partida filtrada, `reporte.filtrado`, no lo lleva), las tres vistas hermanas como control segmentado, que conservan el día del acumulado, y el formulario de ese día con los `filtros` de la vista (una plantilla, opcional). Recibe `obra`, `reporte` (con `.al`), `hoy`, `vista` (obra, partidas o semanas) y `excel`.{% endcomment %}
-{% load rotulos %}
+{% comment %}La cabeza del reporte de costo: la ruta a la obra con la descarga de la vista (`excel`, con sus filtros), el título con `que` (lo que muestra la vista) y, si la obra trae vivienda y urbanización, el rótulo «De toda la obra» (la vista por partida filtrada, `reporte.filtrado`, no lo lleva), en un renglón el total de la vista (`reporte.total`) y su avance físico (`reporte.fisico`), que en la tabla quedan al final, las tres vistas hermanas como control segmentado, que conservan el día del acumulado, y el formulario de ese día con los `filtros` de la vista (una plantilla, opcional). Recibe `obra`, `reporte` (con `.al`, `.total` y `.fisico`), `hoy`, `vista` (obra, partidas o semanas) y `excel`.{% endcomment %}
+{% load reporte rotulos %}
 {% load primer_dia from de_la_pantalla %}
 <header class="cabecera">
   <nav aria-label="Ruta">
@@ -18,6 +18,9 @@
   <h1>Reporte de costo</h1>
   {% if not reporte.filtrado %}{% de_toda_la_obra obra %}{% endif %}
   <p class="titulo__meta"><span>{{ obra.nombre }}</span><span data-acumulado-al>{{ que }} al {{ reporte.al|date:"d/m/Y" }}, sin IVA, con la versión vigente</span></p>
+  {% with total=reporte.total avance=reporte.fisico %}
+    <p class="titulo__meta" data-en-un-renglon><span data-real-y-ganado>Real <span class="cantidad">{{ total.real|pesos }}</span> contra ganado <span class="cantidad">{{ total.ganado|pesos }}</span>: <span class="cantidad">{{ total.diferencia|pesos }}{% if total.desviacion is not None %} ({{ total.desviacion|desviacion }}){% endif %}</span></span>{% if avance is not None %} <span data-avance>Avance físico <span class="cantidad">{{ avance|por_ciento }}</span></span>{% endif %}</p>
+  {% endwith %}
 </div>
 
 <div class="reporte-de-costo__barra">
