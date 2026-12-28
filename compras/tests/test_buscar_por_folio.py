@@ -15,139 +15,53 @@ Las facturas se guardan directo en la base, sin XML y en grupo, cada una con un 
 """
 
 import datetime
-import itertools
 import re
-from decimal import Decimal as D
 from html import unescape
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
-from cfdi import estatus
-from compras import empresas, proveedores
-from compras.models import Comprobante, ConceptoDelComprobante, TipoDeComprobante
-from compras.tests.ligar_en_facturas import BAJIO, ENCINAL, NORTE, ROBLE, Encinal, Linea
+from compras.models import Comprobante
+from compras.tests.ligar_en_facturas import NORTE, Encinal, Linea
 from compras.tests.test_bandeja_de_facturas import _liga_del_menu
 from compras.tests.test_facturas_en_paginas import (
-    LIGA,
     LIGADAS,
     NO_SON,
-    SITUACION,
+    REGRESAR,
+    REVISAR,
     _abierta,
     _el,
     _empresa,
     _filtro,
+    _guardar,
+    _las_dos_obras,
     _lista,
-    _ocultos,
     _pestana,
     _pie,
     _pulsar,
     _seguir,
     _ver,
 )
-from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
 PESTANAS = ("pedidos_por_facturar", "por_ligar", LIGADAS, NO_SON, "egresos_y_pagos")
-_UUIDS = itertools.count(1)
 
 
 @pytest.fixture
 def e(archivos_en_memoria) -> Encinal:
-    admin = crear_administrador("ines")
-    e = Encinal(
-        admin,
-        empresas.dar_de_alta(admin, "Constructora Encinal", clave="PE", rfc=ENCINAL),
-        empresas.dar_de_alta(admin, "Inmobiliaria Roble", clave="IR", rfc=ROBLE),
-        crear_obra("Torre Arce"),
-        crear_obra("Bosque Sur"),
-        proveedores.dar_de_alta(admin, "Materiales del Bajío", rfc=BAJIO),
-        proveedores.dar_de_alta(admin, "Aceros del Norte", rfc=NORTE),
-    )
-    for proveedor in (e.bajio, e.norte):
-        proveedores.validar(admin, proveedor)
     # Alcanza para las 120 ligadas y le falta por facturar.
     lineas = (Linea("Cemento gris", "100", "bulto", "1000.00"),)
-    e.pedido("PE-1", e.torre_arce, lineas)
-    e.pedido("PE-2", e.bosque_sur, lineas, proveedor=e.norte)
+    e = _las_dos_obras(lineas)
     e.pedido("IR-1", e.torre_arce, lineas, empresa=e.roble)
-    e.ines = admin
-    e.tomas = con_rol(admin, crear_usuario("tomas"), e.torre_arce, *LIGA)
-    con_rol(admin, e.tomas, e.bosque_sur, *LIGA)
-    e.beto = con_rol(admin, crear_usuario("beto"), e.bosque_sur, *LIGA)
-
     primero = _el(2026, 8, 1)
     _guardar(e, {("A", str(1520 + n)): primero + datetime.timedelta(n) for n in range(120)})
     _guardar(e, {("B", "532"): _el(2026, 11, 5)}, emisor=NORTE)
     _guardar(e, {("C-", "77"): _el(2026, 9, 2), ("C-", "78"): _el(2026, 9, 1)}, NO_SON)
     _guardar(e, {("D", "532"): _el(2026, 9, 2), ("D", "700"): _el(2026, 9, 1)}, de="IR-1")
     return e
-
-
-def _guardar(
-    e: Encinal,
-    fechas: dict[tuple[str, str], datetime.datetime],
-    pestana: str | None = LIGADAS,
-    *,
-    emisor: str = BAJIO,
-    de: str = "PE-1",
-    uuid: str = "",
-) -> None:
-    """Una factura de `emisor` por cada (serie, folio) de `fechas`, en la situación de `pestana`
-    (sin ella, egresos), a la empresa del pedido `de`; las ligadas, a ese pedido o, de Aceros del
-    Norte, al suyo. Con `uuid`, ese."""
-    pedido = e["PE-2" if emisor == NORTE else de]
-    decidida = pestana in (LIGADAS, NO_SON)
-    guardadas = Comprobante.objects.bulk_create(
-        Comprobante(
-            uuid=uuid or f"7A3C0000-2D4F-4A6C-8E9B-FFFFFFFF{next(_UUIDS):04d}",
-            tipo=TipoDeComprobante.FACTURA if pestana else TipoDeComprobante.EGRESO,
-            empresa=pedido.empresa,
-            rfc_emisor=emisor,
-            nombre_emisor="DEL CFDI",
-            serie=serie,
-            folio=folio,
-            fecha_emision=fecha,
-            fecha_timbrado=fecha,
-            moneda="MXN",
-            subtotal=D("100.00"),
-            descuento=D(0),
-            trasladados=D("16.00"),
-            retenidos=D(0),
-            total=D("116.00"),
-            sello="ABCD1234",
-            xml="facturas/prueba.xml",
-            subido_por=e.admin,
-            situacion=SITUACION[pestana] if pestana else "",
-            pedido=pedido if pestana == LIGADAS else None,
-            decidida_por=e.admin if decidida else None,
-            decidida_en=timezone.now() if decidida else None,
-            estado=estatus.VIGENTE,
-            codigo_estatus="S - Comprobante obtenido",
-            validacion_efos="200",
-            consultado_en=timezone.now(),
-        )
-        for (serie, folio), fecha in fechas.items()
-    )
-    ConceptoDelComprobante.objects.bulk_create(
-        ConceptoDelComprobante(
-            comprobante=c,
-            clave_prod_serv="30111601",
-            cantidad=D(1),
-            clave_unidad="H87",
-            unidad="pza",
-            descripcion=f"MATERIAL DE {c.folio_mostrado}",
-            valor_unitario=D("100.00"),
-            importe=D("100.00"),
-            descuento=D(0),
-            objeto_imp="02",
-        )
-        for c in guardadas
-    )
-    e.facturas |= {c.folio_mostrado: c for c in guardadas}
 
 
 def _las_a(desde: int, hasta: int) -> list[str]:
@@ -170,8 +84,8 @@ def _seguir_la_liga(client, html: str) -> str:
 
 def _enviar(client, html: str, marca: str, **campos) -> str:
     """Envía el formulario `marca` (la búsqueda o el filtro) con lo que trae y `campos`."""
-    ocultos = {k: unescape(v) for k, v in _ocultos(elemento(html, marca)).items()}
-    respuesta = client.get(reverse("compras:facturas"), ocultos | campos)
+    enviado = dict(lo_que_manda(html, marca)) | campos
+    respuesta = client.get(reverse("compras:facturas"), enviado)
     assert respuesta.status_code == 200
     return respuesta.text
 
@@ -396,7 +310,7 @@ def test_revisar_estatus_regresa_a_la_misma_pagina_de_la_busqueda(client, e):
     segunda = _seguir(client, buscada, "Más antiguos")
     a1525 = _abrir_la_factura(client, segunda, "A1525")
 
-    html = _pulsar(client, a1525, "[data-revisar-estatus]")
+    html = _pulsar(client, a1525, REVISAR)
     assert mensajes(html) == ["Estatus de la factura A1525 en el SAT: Vigente."]
     assert _escrito(html) == "A1"
     assert (_pie(html), _abierta(html)) == ("Más recientes Página 2 de 2", "A1525")
@@ -410,18 +324,8 @@ def test_viaja_entera_aunque_traiga_signos_de_una_direccion(client, e):
     buscada = _buscar(client, _ver(client, e.tomas, e), folio)
     abierta = _abrir_la_factura(client, buscada, folio)
     assert (_halladas(abierta), _escrito(abierta)) == ([folio], folio)
-    revisada = _enviar_revisar(client, abierta)
+    revisada = _pulsar(client, abierta, REVISAR)
     assert (_halladas(revisada), _escrito(revisada)) == ([folio], folio)
-
-
-def _enviar_revisar(client, html: str) -> str:
-    """«Revisar estatus» con lo que manda el navegador: los campos, ya sin escapar."""
-    formulario = elemento(html, "[data-revisar-estatus]")
-    (accion,) = re.findall(r'action="([^"]+)"', formulario)
-    ocultos = {k: unescape(v) for k, v in _ocultos(formulario).items()}
-    respuesta = client.post(accion, ocultos, follow=True)
-    assert respuesta.redirect_chain
-    return respuesta.text
 
 
 # Se suelta al salir de la pestaña o de la empresa, y con lo que saca la factura de la lista.
@@ -454,7 +358,7 @@ def test_regresar_a_por_ligar_la_suelta(client, e):
     buscada = _buscar(client, _ver(client, e.tomas, e, NO_SON), "77")
     assert _abierta(buscada) == "C-77"
 
-    html = _pulsar(client, buscada, "[data-regresar]")
+    html = _pulsar(client, buscada, REGRESAR)
     assert _pestana(html) == "No son de pedido 1"
     assert _halladas(html) == ["C-78"]
     assert _escrito(html) == ""

@@ -38,6 +38,7 @@ from compras.tests.ligar_en_facturas import BAJIO, ENCINAL, NORTE, ROBLE, Encina
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -49,11 +50,19 @@ SITUACION = {
 }
 LIGA = (Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
 UNA_LINEA = (Linea("Cemento gris", "10", "bulto", "1000.00"),)
+REVISAR = ("[data-revisar-estatus]", "[data-revisar-la-factura]")
+REGRESAR = ("[data-regresar]", "[data-regresar-la-factura]")
 _UUIDS = itertools.count(1)
 
 
 @pytest.fixture
 def e(archivos_en_memoria) -> Encinal:
+    return _las_dos_obras(UNA_LINEA)
+
+
+def _las_dos_obras(lineas: tuple[Linea, ...]) -> Encinal:
+    """Las empresas, los proveedores, las obras y los usuarios de los datos comunes, con un pedido
+    de `lineas` a cada proveedor: PE-1, a Materiales del Bajío, y PE-2, a Aceros del Norte."""
     admin = crear_administrador("ines")
     e = Encinal(
         admin,
@@ -66,8 +75,8 @@ def e(archivos_en_memoria) -> Encinal:
     )
     for proveedor in (e.bajio, e.norte):
         proveedores.validar(admin, proveedor)
-    e.pedido("PE-1", e.torre_arce, UNA_LINEA)
-    e.pedido("PE-2", e.bosque_sur, UNA_LINEA, proveedor=e.norte)
+    e.pedido("PE-1", e.torre_arce, lineas)
+    e.pedido("PE-2", e.bosque_sur, lineas, proveedor=e.norte)
     e.ines = admin
     e.tomas = con_rol(admin, crear_usuario("tomas"), e.torre_arce, *LIGA)
     con_rol(admin, e.tomas, e.bosque_sur, *LIGA)
@@ -81,24 +90,27 @@ def _el(anio: int, mes: int, dia: int, hora: int = 10, minuto: int = 0) -> datet
 
 def _guardar(
     e: Encinal,
-    fechas: dict[str, datetime.datetime],
-    pestana: str | None,
+    fechas: dict[tuple[str, str], datetime.datetime],
+    pestana: str | None = LIGADAS,
+    *,
     emisor: str = BAJIO,
+    de: str = "PE-1",
+    uuid: str = "",
 ) -> dict[str, Comprobante]:
-    """Una factura de `emisor` a Encinal por cada folio de `fechas`, en la situación de
-    `pestana` (las ligadas, al pedido de su proveedor), subidas en ese orden; sin `pestana`,
-    egresos."""
-    ligada = pestana == LIGADAS
+    """Una factura de `emisor` por cada (serie, folio) de `fechas`, en la situación de `pestana`
+    (sin ella, egresos), subidas en ese orden, a la empresa del pedido `de`; las ligadas, a ese
+    pedido o, de Aceros del Norte, al suyo. Con `uuid`, ese. Las da por su folio mostrado."""
+    pedido = e["PE-2" if emisor == NORTE else de]
     decidida = pestana in (LIGADAS, NO_SON)
     guardadas = Comprobante.objects.bulk_create(
         Comprobante(
-            uuid=f"7A3C1E5B-2D4F-4A6C-8E9B-{next(_UUIDS):012d}",
+            uuid=uuid or f"7A3C1E5B-2D4F-4A6C-8E9B-{next(_UUIDS):012d}",
             tipo=TipoDeComprobante.FACTURA if pestana else TipoDeComprobante.EGRESO,
-            empresa=e.encinal,
+            empresa=pedido.empresa,
             rfc_emisor=emisor,
             nombre_emisor="DEL CFDI",
-            serie=folio.split("-")[0] + "-",
-            folio=folio.split("-")[1],
+            serie=serie,
+            folio=folio,
             fecha_emision=fecha,
             fecha_timbrado=fecha,
             moneda="MXN",
@@ -108,10 +120,10 @@ def _guardar(
             retenidos=D(0),
             total=D("116.00"),
             sello="ABCD1234",
-            xml=f"facturas/{folio}.xml",
+            xml="facturas/prueba.xml",
             subido_por=e.admin,
             situacion=SITUACION[pestana] if pestana else "",
-            pedido=e["PE-1" if emisor == BAJIO else "PE-2"] if ligada else None,
+            pedido=pedido if pestana == LIGADAS else None,
             decidida_por=e.admin if decidida else None,
             decidida_en=timezone.now() if decidida else None,
             estado=estatus.VIGENTE,
@@ -119,7 +131,7 @@ def _guardar(
             validacion_efos="200",
             consultado_en=timezone.now(),
         )
-        for folio, fecha in fechas.items()
+        for (serie, folio), fecha in fechas.items()
     )
     ConceptoDelComprobante.objects.bulk_create(
         ConceptoDelComprobante(
@@ -143,13 +155,14 @@ def _guardar(
 
 def _las_f(e: Encinal, pestana: str | None, desde: int = 1, hasta: int = 101) -> None:
     """F-desde a F-hasta, de Materiales del Bajío: F-1, del 1 Sep 2026, y una por día."""
-    dias = {f"F-{n}": _el(2026, 9, 1) + datetime.timedelta(n - 1) for n in range(desde, hasta + 1)}
+    primero = _el(2026, 9, 1)
+    dias = {("F-", str(n)): primero + datetime.timedelta(n - 1) for n in range(desde, hasta + 1)}
     _guardar(e, dias, pestana)
 
 
 def _las_n(e: Encinal, pestana: str) -> None:
     """N-1 a N-30, de Aceros del Norte, del 1 al 30 Ago 2026."""
-    _guardar(e, {f"N-{n}": _el(2026, 8, n) for n in range(1, 31)}, pestana, NORTE)
+    _guardar(e, {("N-", str(n)): _el(2026, 8, n) for n in range(1, 31)}, pestana, emisor=NORTE)
 
 
 def _folios(letra: str, desde: int, hasta: int) -> list[str]:
@@ -362,7 +375,7 @@ def test_la_pagina_de_la_factura_se_cuenta_en_la_lista_filtrada(client, e):
 def test_una_factura_que_no_esta_en_la_lista_abre_la_primera(client, e):
     _las_f(e, LIGADAS)
     _las_n(e, LIGADAS)
-    _guardar(e, {"F-500": _el(2026, 9, 1)}, "por_ligar")
+    _guardar(e, {("F-", "500"): _el(2026, 9, 1)}, "por_ligar")
 
     de_otro = _ver(client, e.tomas, e, factura=e["F-1"].pk, proveedor=e.norte.pk)
     assert _lista(de_otro) == _folios("N", 30, 1)
@@ -379,7 +392,7 @@ def test_una_factura_que_no_esta_en_la_lista_abre_la_primera(client, e):
 
 def test_va_por_la_fecha_de_la_factura_y_no_por_cuando_se_ligo(client, e):
     _las_f(e, LIGADAS)
-    _guardar(e, {"F-200": _el(2026, 8, 15)}, LIGADAS)
+    _guardar(e, {("F-", "200"): _el(2026, 8, 15)})
 
     assert _lista(_ver(client, e.tomas, e, pagina=2)) == ["F-1", "F-200"]
 
@@ -389,20 +402,18 @@ def test_cerca_de_medianoche_va_primero_la_del_dia_siguiente(client, e):
     # daría lo mismo.
     _guardar(
         e,
-        {"F-2": _el(2026, 12, 10, 0, 10), "F-1": _el(2026, 12, 9, 23, 50)},
-        LIGADAS,
+        {("F-", "2"): _el(2026, 12, 10, 0, 10), ("F-", "1"): _el(2026, 12, 9, 23, 50)},
     )
 
     assert _lista(_ver(client, e.tomas, e)) == ["F-2", "F-1"]
 
 
 def test_con_la_misma_fecha_y_hora_va_primero_la_ultima_que_se_subio(client, e):
-    folios = [f"F-{n}" for n in range(1, 102)]
     # Se guardan de la última a la primera: su pk va al revés de cuándo se subieron.
-    iguales = _guardar(e, dict.fromkeys(reversed(folios), _el(2026, 10, 5)), LIGADAS)
-    for n, folio in enumerate(folios):
+    iguales = _guardar(e, {("F-", str(n)): _el(2026, 10, 5) for n in range(101, 0, -1)})
+    for n in range(1, 102):
         subida = _el(2026, 10, 6) + datetime.timedelta(minutes=n)
-        Comprobante.objects.filter(pk=iguales[folio].pk).update(subido_en=subida)
+        Comprobante.objects.filter(pk=iguales[f"F-{n}"].pk).update(subido_en=subida)
 
     assert _lista(_ver(client, e.tomas, e)) == _folios("F", 101, 2)
     assert _lista(_ver(client, e.tomas, e, pagina=2)) == ["F-1"]
@@ -484,16 +495,13 @@ def test_quien_liga_en_una_obra_pagina_solo_las_suyas(client, e):
 # A dónde regresa cada acción.
 
 
-def _ocultos(formulario: str) -> dict[str, str]:
-    """Lo que manda `formulario` sin que se le toque nada: sus campos ocultos."""
-    return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', formulario))
-
-
-def _pulsar(client, html: str, marca: str) -> str:
-    """Envía el formulario `marca` del detalle, con lo que trae, y sigue a donde regresa; 200."""
-    formulario = elemento(elemento(html, "[data-detalle]"), marca)
-    (accion,) = re.findall(r'action="([^"]+)"', formulario)
-    respuesta = client.post(accion, _ocultos(formulario), follow=True)
+def _pulsar(client, html: str, accion: tuple[str, str]) -> str:
+    """Pulsa en el detalle el botón de `accion` (las marcas de su formulario y del botón) y sigue a
+    donde regresa; 200."""
+    detalle = elemento(html, "[data-detalle]")
+    metodo, direccion = a_donde_envia(detalle, *accion)
+    assert metodo == "post"
+    respuesta = client.post(direccion, como_datos(lo_que_manda(detalle, *accion)), follow=True)
     assert respuesta.status_code == 200
     assert respuesta.redirect_chain
     return respuesta.text
@@ -506,7 +514,7 @@ def test_revisar_estatus_regresa_a_la_misma_pagina(client, e, pestana):
     filtro = {"proveedor": e.bajio.pk}
 
     f1 = _ver(client, e.tomas, e, pestana, factura=e["F-1"].pk, **filtro)
-    html = _pulsar(client, f1, "[data-revisar-estatus]")
+    html = _pulsar(client, f1, REVISAR)
     assert mensajes(html) == ["Estatus de la factura F-1 en el SAT: Vigente."]
     assert elemento(html, f"[data-pestana={pestana}]").count("aria-current") == 1
     assert _filtro(html) == str(e.bajio.pk)
@@ -514,7 +522,7 @@ def test_revisar_estatus_regresa_a_la_misma_pagina(client, e, pestana):
 
     # Control: con F-101, a la página 1.
     f101 = _ver(client, e.tomas, e, pestana, factura=e["F-101"].pk, **filtro)
-    html = _pulsar(client, f101, "[data-revisar-estatus]")
+    html = _pulsar(client, f101, REVISAR)
     assert (_pie(html), _abierta(html)) == ("Página 1 de 2 Más antiguos", "F-101")
 
 
@@ -524,7 +532,7 @@ def test_cambiar_de_proveedor_regresa_a_la_primera_pagina(client, e):
 
     segunda = _ver(client, e.tomas, e, pagina=2)
     assert _abierta(segunda) == "F-1"
-    enviado = _ocultos(elemento(segunda, "[data-filtro-de-proveedor]"))
+    enviado = dict(lo_que_manda(segunda, "[data-filtro-de-proveedor]"))
     respuesta = client.get(reverse("compras:facturas"), enviado | {"proveedor": e.bajio.pk})
     html = respuesta.text
     assert _pestana(html) == "Ligadas 101"
@@ -538,7 +546,7 @@ def test_regresar_a_por_ligar_regresa_a_la_primera_pagina(client, e):
 
     n1 = _ver(client, e.tomas, e, NO_SON, factura=e["N-1"].pk)
     assert _pie(n1) == "Más recientes Página 2 de 2"
-    html = _pulsar(client, n1, "[data-regresar]")
+    html = _pulsar(client, n1, REGRESAR)
     assert _pestana(html) == "No son de pedido 130"
     assert (_pie(html), _abierta(html)) == ("Página 1 de 2 Más antiguos", "F-101")
 
