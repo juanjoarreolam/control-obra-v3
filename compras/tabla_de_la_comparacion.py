@@ -17,7 +17,8 @@ casillas (el empate y el concepto sin desglose), el texto de su marca. Aparte va
 que no se comparan por línea; los conceptos que no están en el pedido, con su suma sin IVA y con su
 IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta factura (con
 lo que les queda, o por cuánto las rebasaron las ligadas), si no se sabe cuánto les queda o, la que
-las ligadas ya cubrieron, que quedó facturada completa; sin ningún concepto que se compare (solo
+las ligadas ya cubrieron, que quedó facturada completa y, solo con `ve_costos`, al lado las piezas
+que quedan o que sobran, o que no se sabe (ticket #203); sin ningún concepto que se compare (solo
 facturas en otra moneda o solo anticipos), no van (decisión 6 de #163). Las cifras en pesos llegan
 solo con `ve_costos`; los conceptos de la factura, a todos, como en la bandeja de facturas.
 
@@ -120,8 +121,9 @@ class LineaDeLaBarra:
     (`LineaComparada.cuanto_queda`: la cantidad, o por qué no se sabe). `pares`: los conceptos de
     las marcadas que caen en ella; vacío en una que no tocan, que dice si es de un empate de una
     ligada (`en_empate`) o si no viene en esta factura (`no_viene`); si ninguna, es que las
-    ligadas la dejaron facturada completa. `clave`, la del insumo del pedido
-    (`InsumoDelPedido.clave`)."""
+    ligadas la dejaron facturada completa. `al_lado_de_completa`: lo que se dice junto a eso, lo
+    mismo que `cuanto_queda`; None a quien no ve costos y si es casi nada
+    (`CuantoQueda.es_casi_nada`). `clave`, la del insumo del pedido (`InsumoDelPedido.clave`)."""
 
     numero: int
     clave: str
@@ -139,6 +141,7 @@ class LineaDeLaBarra:
     cuanto_queda: CuantoQueda
     en_empate: bool
     no_viene: bool
+    al_lado_de_completa: CuantoQueda | None
     pares: tuple[Par, ...]
 
 
@@ -310,6 +313,9 @@ def _linea_de_la_barra(
         cuanto_queda=linea.cuanto_queda,
         en_empate=linea.no_se_sabe_cuanto_queda,
         no_viene=linea.no_viene_en_esta_factura,
+        al_lado_de_completa=(
+            linea.cuanto_queda if ve_costos and not linea.cuanto_queda.es_casi_nada else None
+        ),
         pares=tuple(_par(c, en=linea, ve_costos=ve_costos) for c in conceptos),
     )
 
