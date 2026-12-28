@@ -44,7 +44,7 @@ from django.urls import reverse
 
 from avance import alcance
 from cuentas import enviados
-from cuentas.lo_mostrado import Juicio, aviso_de_cambios
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.models import Lote, Presupuesto
@@ -277,20 +277,34 @@ def _como_se_mando(request, la_hoja: hoja.Hoja, mostrado: dict, juicios: dict) -
         juicio, visto = juicios.get(par), mostrado.get(par, {})
         if juicio in (Juicio.SE_GUARDA, Juicio.YA_LO_DICE):
             continue
-        for celda in fila.siguientes:
-            llego, semana = celda.campo in request.POST, celda.semana.inicio
-            paso = enviados.entero(request.POST[celda.campo]) if llego else visto.get(semana)
-            if juicio is Juicio.OTRO_LO_CAMBIO:
-                celda.ahora = (
-                    "ahora sin actividad" if celda.paso is None else f"ahora dice {celda.paso} %"
-                )
-                cambia = llego and (semana not in visto or paso != visto[semana])
-            else:
-                cambia = llego or semana in visto
-                if cambia:
-                    celda.tenia = request.POST.get(celda.campo_de_lo_mostrado)
-            if cambia and celda.editable:
+        if juicio is Juicio.OTRO_LO_CAMBIO:
+            _con_lo_de_ahora(request.POST, fila, visto)
+        else:
+            _como_llego(request.POST, fila, visto)
+
+
+def _con_lo_de_ahora(post, fila: hoja.Fila, visto: dict) -> None:
+    """La partida que otra persona cambió: cada semana dice lo de ahora, y la que se edita vuelve
+    con lo que se mandó si no es lo que mostraba (`visto`)."""
+    for celda in fila.siguientes:
+        celda.ahora = "ahora sin actividad" if celda.paso is None else f"ahora dice {celda.paso} %"
+        if celda.editable and celda.campo in post:
+            paso = enviados.entero(post[celda.campo])
+            if paso != visto.get(celda.semana.inicio, NO_SE_SABE):
                 celda.paso = paso
+
+
+def _como_llego(post, fila: hoja.Fila, visto: dict) -> None:
+    """La partida que no se tocó, o que un error propio dejó sin guardar: cada semana que vino en el
+    envío vuelve con el paso que se mandó, o con el que mostraba (`visto`) si no llegó ninguno, y
+    con lo mostrado tal como llegó. La que no vino se queda como está ahora."""
+    for celda in fila.siguientes:
+        llego, semana = celda.campo in post, celda.semana.inicio
+        if not llego and semana not in visto:
+            continue
+        celda.tenia = post.get(celda.campo_de_lo_mostrado)
+        if celda.editable:
+            celda.paso = enviados.entero(post[celda.campo]) if llego else visto[semana]
 
 
 def _avisar(request, guardado: actividades.Guardado) -> None:

@@ -492,7 +492,9 @@ def _capturar(request, conteo: Conteo):
     guarda ni se quita), o que ya lo haya quitado (no se vuelve a meter; se dice que ya no está).
     Con un conflicto, lo demás se guarda, y lo que se pidió quitar se quita si el conflicto es de
     otro renglón, pero ni se termina el conteo ni se va a agregar: la pantalla vuelve sin redirigir
-    (`_pantalla`), para no perder lo escrito, y al oprimir otra vez la acción sigue.
+    (`_pantalla`), para no perder lo escrito, y al oprimir otra vez la acción sigue. Ahí «Se guardó
+    lo contado.» sale solo si algo se guardó y nada dio error: con un error se dice el error, como
+    sin conflicto, aunque lo demás sí se haya guardado.
 
     Un renglón que otra persona quitó y volvió a agregar está con otro pk: lo que llega del anterior
     se juzga contra el de ahora."""

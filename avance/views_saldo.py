@@ -314,6 +314,12 @@ class _Renglon:
         return paso, cantidad
 
     @property
+    def id_del_aviso(self) -> str:
+        """El del aviso de que otra persona la cambió, que describe a cada campo de su control;
+        vacío si no lo lleva."""
+        return f"cambio-{self.fila.partida.pk}" if self.cambio else ""
+
+    @property
     def tocado(self) -> bool:
         """¿Lo escribió o lo eligió la persona? No, si va vacío o trae el % que mostraba."""
         return self.valor is not None and (self.valor, None) != self.mostrado
