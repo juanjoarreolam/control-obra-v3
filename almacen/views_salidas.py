@@ -3,6 +3,13 @@
 Ver: `VER_ALMACEN` o `EDITAR_ALMACEN` en la obra. Dar salida y registrar devoluciones:
 `EDITAR_ALMACEN`. No muestran costos ni importes.
 
+La salida nueva ofrece todo lo que hay en el almacén de la obra, un renglón por clave, también lo
+que compró otra obra que él surte. `insumo=` es el insumo de cualquiera de esas obras: si la obra
+tiene la clave, es el suyo (`_insumo_elegido`); si no, sigue el de la otra, sin propuestas ni unidad
+por omisión, que son de la otra, y registrar la salida da de alta la clave en la obra
+(`salidas.registrar`). En un almacén que surte a varias obras, la lista y la captura dicen si la
+clave no está en los presupuestos de esta.
+
 La captura va por pasos con GET (como la de requisiciones): sin `insumo` → qué sale (de lo que
 hay en existencia, `q=` para buscar); `insumo=` → si llegó con requisiciones (`salidas.propuestas`),
 cuánto va a cada uno de sus conceptos en su lote y quién recibe, en un solo envío; si no, o con
@@ -29,7 +36,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 import archivos.pantallas
-from almacen import libro, otra_unidad, salidas, topes, unidades
+from almacen import almacenes, libro, otra_unidad, salidas, topes, unidades
 from almacen.acceso import ALMACEN, exigir_ver_almacen
 from almacen.cifras import cifra
 from almacen.forms import (
@@ -80,7 +87,7 @@ def nueva(request, obra_pk):
         respuesta = _preguntar(request, obra)
         if isinstance(respuesta, doble_envio.YaSeEnvio):
             return _ya_enviada(request, obra, respuesta)
-    insumo = _elegido(request, "insumo", Insumo.objects.filter(obra=obra))
+    insumo = _insumo_elegido(request, obra)
     if insumo is None:
         return _paso_insumo(request, obra)
     partidas_de_la_obra = vigente.partidas_de_la_obra(obra)
@@ -90,10 +97,10 @@ def nueva(request, obra_pk):
         if posicion is not None:
             return _paso_lote(request, obra, insumo, posicion)
         if "otro" not in request.GET:
-            de_sus_requisiciones = salidas.propuestas(insumo, maximo=None)
+            de_sus_requisiciones = _propuestas(obra, insumo, maximo=None)
             if de_sus_requisiciones:
                 return _paso_por_concepto(request, obra, insumo, de_sus_requisiciones)
-        return _paso_partida(request, obra, insumo, salidas.propuestas(insumo))
+        return _paso_partida(request, obra, insumo, _propuestas(obra, insumo))
     return _paso_captura(request, obra, insumo, partida)
 
 
@@ -209,14 +216,16 @@ def _devolucion_rechazada(request, token, formulario, mensaje: str) -> bool:
 class _Opcion:
     insumo: Insumo
     existencia: Decimal
+    fuera_de_presupuestos: bool  # solo en un almacén que surte a varias obras
 
 
 def _paso_insumo(request, obra):
     cantidades = libro.existencias(obra)
     q = enviados.texto(request.GET.get("q")).strip()
     insumos = Insumo.objects.filter(pk__in=[pk for pk, c in cantidades.items() if c > 0])
-    casan = que_casan(insumos, q).order_by("descripcion", "clave")
-    opciones = [_Opcion(i, cantidades[i.pk]) for i in casan]
+    casan = list(que_casan(insumos, q).order_by("descripcion", "clave"))
+    fuera = _fuera_de_presupuestos(obra, casan) if almacenes.comun(obra) else set()
+    opciones = [_Opcion(i, cantidades[i.pk], i.pk in fuera) for i in casan]
     contexto = {"obra": obra, "opciones": opciones, "q": q}
     return render(request, "almacen/salida_insumo.html", contexto)
 
@@ -254,7 +263,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
         unidades=sus_unidades,
         usuarios=_usuarios_de(obra),
         contratistas=list(Contratista.objects.all()),
-        por_omision=unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk),
+        por_omision=_por_omision(obra, insumo),
     )
     if request.method == "POST":
         respuesta = None
@@ -264,6 +273,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
                     request.user,
                     insumo,
                     form.cantidades(),
+                    obra=obra,
                     unidad=form.cleaned_data["unidad"],
                     recibe=form.quien_recibe(),
                     nota=form.cleaned_data["nota"],
@@ -314,6 +324,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
         "en_opus": topes.equivale_en_opus(existencia, insumo.unidad),
         "decimales": decimales,
         "otro_concepto": _a_otro_concepto(obra, insumo),
+        **_del_almacen_comun(obra, insumo),
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
         **_fotos_del_formulario(obra, fichas),
     }
@@ -395,7 +406,7 @@ def _paso_captura(request, obra, insumo, partida):
         unidades=sus_unidades,
         usuarios=_usuarios_de(obra),
         contratistas=list(Contratista.objects.all()),
-        por_omision=unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk),
+        por_omision=_por_omision(obra, insumo),
     )
     if request.method == "POST":
         respuesta = None
@@ -406,6 +417,7 @@ def _paso_captura(request, obra, insumo, partida):
                     insumo,
                     partida,
                     form.cleaned_data["cantidad"],
+                    obra=obra,
                     unidad=form.cleaned_data["unidad"],
                     recibe=form.quien_recibe(),
                     nota=form.cleaned_data["nota"],
@@ -448,6 +460,7 @@ def _paso_captura(request, obra, insumo, partida):
         "explosion": salidas.explotado(partida, insumo),
         "cargado": libro.cargado([partida], [insumo]).get((partida.pk, insumo.pk), Decimal(0)),
         "otra_partida": _a_otro_concepto(obra, insumo),
+        **_del_almacen_comun(obra, insumo),
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
         **_fotos_del_formulario(obra, fichas),
     }
@@ -545,6 +558,47 @@ def _en_el_orden_del_arbol(obra, partidas) -> list:
 
 def _elegido(request, nombre, consulta):
     return enviados.elegido(consulta, request.GET.get(nombre))
+
+
+def _insumo_elegido(request, obra) -> Insumo | None:
+    """El de `insumo=`, si es de una obra del almacén de `obra`: el de ella con esa clave, si lo
+    tiene; si no, el de la otra."""
+    en_el_almacen = Insumo.objects.filter(obra__in=almacenes.obras_del_de(obra))
+    insumo = _elegido(request, "insumo", en_el_almacen)
+    if insumo is None or insumo.obra_id == obra.pk:
+        return insumo
+    return Insumo.objects.filter(obra=obra, clave=insumo.clave).first() or insumo
+
+
+def _propuestas(obra, insumo, **maximo) -> list:
+    """Las de `salidas.propuestas`, si el insumo es de la obra: las de uno de otra obra son
+    partidas de la otra."""
+    return salidas.propuestas(insumo, **maximo) if insumo.obra_id == obra.pk else []
+
+
+def _por_omision(obra, insumo):
+    """La unidad en que arranca la captura: la de la última salida de la obra. La clave que la obra
+    no tiene arranca en la de Opus, aunque la otra obra la saque en otra."""
+    if insumo.obra_id != obra.pk:
+        return None
+    return unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk)
+
+
+def _fuera_de_presupuestos(obra, insumos) -> set[int]:
+    """De `insumos`, los (pk) que no están en los presupuestos vigentes de la obra, sean de ella o
+    de otra. Una consulta."""
+    pks = {insumo.pk for insumo in insumos}
+    return pks - set(vigente.insumos(obra).filter(pk__in=pks).values_list("pk", flat=True))
+
+
+def _del_almacen_comun(obra, insumo) -> dict:
+    """Lo que la captura dice solo si el almacén surte también a otra obra: su nombre y si la clave
+    no está en los presupuestos de esta."""
+    comun = almacenes.comun(obra)
+    return {
+        "almacen_comun": comun,
+        "fuera_de_presupuestos": bool(comun and _fuera_de_presupuestos(obra, [insumo])),
+    }
 
 
 def _usuarios_de(obra) -> list:
