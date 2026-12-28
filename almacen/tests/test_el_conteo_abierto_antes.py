@@ -308,6 +308,24 @@ def test_lo_que_no_toco_sigue_sin_tocar_al_volver_y_lo_que_no_se_lee_se_conserva
     assert al_final.mensajes() == [GUARDADO]
 
 
+def test_el_que_llega_en_una_unidad_que_no_es_del_insumo_tambien_conserva_lo_escrito(e):
+    viaje = unidades.definir(e.gente["pedro"], e.insumos["Grava"], "VIAJE", D("7"))
+    ana, beto = e.abre("ana"), e.abre("beto")
+    beto.manda({"Arena": "7"})
+    envio = ana.envio({"Arena": "12", "Cemento": "38"})
+
+    vuelve = ana.manda_tal_cual({**envio, f"u-{ana.pk('Cemento')}": str(viaje.pk)})
+
+    assert vuelve.mensajes() == ["Cemento: esa unidad no es del insumo.", UNO_CAMBIO]
+    # En su unidad: 38 VIAJE no vuelve como 38 KG.
+    assert vuelve.casilla("Cemento") == ("38", str(viaje.pk))
+    assert vuelve.casilla("Arena") == ("12", "")
+    assert (e.contado("Cemento"), e.contado("Arena")) == (None, "7 m3")
+    # Control: corregida la unidad, se guarda.
+    assert vuelve.manda({"Cemento": "38 BULTO"}).mensajes() == [GUARDADO]
+    assert (e.contado("Cemento"), e.contado("Arena")) == ("38 BULTO", "12 m3")
+
+
 def test_lo_que_no_toco_sigue_sin_tocar_aunque_lo_cambien_despues_de_volver(e):
     e.cuenta("pedro", "Grava", "5")
     ana, beto = e.abre("ana"), e.abre("beto")

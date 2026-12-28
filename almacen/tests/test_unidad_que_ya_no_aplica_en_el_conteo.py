@@ -380,6 +380,35 @@ def test_volver_a_contar_en_la_que_ya_no_aplica_no_cambia_con_que_arranca_lo_sig
     assert elegida(_renglon_de(_captura(client, e), e.cemento)) == str(e.costal.pk)
 
 
+def _abre_vacio_en_costal(client, e: Escenario) -> dict:
+    """Lo que manda la pantalla que abre el cemento, sin contar, en COSTAL, la última unidad usada;
+    después, el presupuesto regresa el cemento a TON y COSTAL deja de aplicarle."""
+    renglon = _se_abre_otro_conteo(e)
+    conteos.agregar(e.almacenista, e.conteo, e.arena)
+    unidades.anotar(e.cemento, TipoDeDocumento.CONTEO, e.costal)
+    envio = como_datos(lo_que_manda(_captura(client, e), "[data-captura-del-conteo]"))
+    assert (envio[f"c-{renglon.pk}"], envio[f"u-{renglon.pk}"]) == ([""], [str(e.costal.pk)])
+    archivo = subir(e.administrador, e.obra, "v3.json.gz", con_unidades_de_opus({"MAT-CEM": "TON"}))
+    publicar(e.administrador, archivo, resoluciones={"MAT-CEM": TOMAR_LA_DEL_ARCHIVO})
+    e.del_cemento, e.de_la_arena = renglon, e.conteo.renglones.get(insumo=e.arena)
+    return envio | {"accion": "guardar"}
+
+
+def test_uno_sin_contar_que_nadie_toco_no_da_error_si_su_unidad_dejo_de_aplicar(client, e):
+    envio = _abre_vacio_en_costal(client, e)
+
+    respuesta = client.post(e.url(), {**envio, f"c-{e.de_la_arena.pk}": "8"}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Se guardó lo contado."]
+    assert _contado(e.de_la_arena)[3] == D("8")
+    assert _contado(e.del_cemento)[3] is None
+    # Control: escrito en ella, sí es un error.
+    con_cifra = {**envio, f"c-{e.del_cemento.pk}": "2"}
+    respuesta = client.post(e.url(), con_cifra, follow=True)
+    assert mensajes(respuesta.text) == ["Cemento gris: esa unidad no es del insumo."]
+    assert _contado(e.del_cemento)[3] is None
+
+
 def _abre_y_otro_lo_pasa_a_costal(client, e: Escenario) -> dict:
     """Lo que manda la pantalla abierta con 10 PZA de cemento; después, otro lo deja en 0.05
     COSTAL, y PZA, que ya no aplica, deja de poder elegirse."""
