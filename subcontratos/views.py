@@ -188,7 +188,8 @@ class CambioEnLaPantalla(NamedTuple):
     autoriza_el_cambio: bool  # le toca autorizarlo a quien mira
     lo_detiene_el_saldo: bool  # lo rechaza hoy el saldo inicial abierto: no se ofrece autorizarlo
     rechazo_de_hoy: str  # por qué hoy no se autorizaría, si está por autorizar; si no, vacío
-    huella: str  # la de su plan, con los datos completos, si le toca autorizarlo; si no, vacía
+    # La de su plan, con los datos completos, si le toca autorizarlo; si no, vacía.
+    huella_del_cambio: str
 
 
 def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPantalla]:
@@ -457,8 +458,7 @@ def enviar(request, pk):
 def autorizar(request, pk):
     elegido = pantallas.contrato(pk)
     _exigir_que_autorice_el_contrato(request.user, elegido)
-    # Sin huella (una página abierta antes de que la llevara) va vacía: se rechaza.
-    vista = request.POST.get("huella", "")
+    vista = pantallas.huella_vista(request)
     _resolver(
         request,
         lambda: contratos.autorizar(request.user, elegido, huella_vista=vista),
@@ -484,8 +484,7 @@ def rechazar(request, pk):
 def autorizar_cambio(request, pk):
     cambio = _cambio(pk)
     _exigir_que_autorice_el_cambio(request.user, cambio)
-    # Sin huella (una página abierta antes de que la llevara) va vacía: se rechaza.
-    vista = request.POST.get("huella", "")
+    vista = pantallas.huella_vista(request)
     _resolver(
         request,
         lambda: contratos.autorizar_cambio(request.user, cambio, huella_vista=vista),

@@ -7,8 +7,9 @@ mientras tanto: **lo que la persona no tocó nunca se reescribe** (spec #186).
         lo_mostrado() -> dict          # ya válido: lo que mostraba cada campo
         rechazar(cambiaron, porque="") # dice lo que dice ahora y vuelve a pintarse con eso
 
-    juzgar(mostrado, enviado, ahora, *, pedido=False) -> Juicio  # la regla, por renglón entero
+    juzgar(mostrado, enviado, ahora, *, por_un_atajo=False) -> Juicio  # la regla, renglón entero
     NO_SE_SABE                         # lo mostrado de un renglón que no llegó o no se lee
+    los_que_otro_cambio(juicios) -> list  # los renglones que por eso no se guardaron
     aviso_de_cambios(n, que) -> str    # cuántos renglones o partidas no se guardaron
 
 El formulario manda, junto a cada campo, lo que mostraba al abrir (el `show_hidden_initial` de
@@ -110,17 +111,24 @@ class Juicio(Enum):
     SE_GUARDA = auto()
 
 
-def juzgar(mostrado, enviado, ahora, *, pedido: bool = False) -> Juicio:
+def juzgar(mostrado, enviado, ahora, *, por_un_atajo: bool = False) -> Juicio:
     """El juicio de un renglón entero, comparado con `==`: lo que mostraba la pantalla (o
-    `NO_SE_SABE`: se guarda como llega), lo que llega y lo que dice ahora, ya tomado. `pedido`: lo
-    puso un atajo de la pantalla, así que no hay «sin tocar» aunque coincida con lo mostrado."""
-    if not pedido and enviado == mostrado:
+    `NO_SE_SABE`: se guarda como llega), lo que llega y lo que dice ahora, ya tomado.
+    `por_un_atajo`: lo puso un atajo de la pantalla, así que no hay «sin tocar» aunque coincida con
+    lo mostrado."""
+    if not por_un_atajo and enviado == mostrado:
         return Juicio.SIN_TOCAR
     if enviado == ahora:
         return Juicio.YA_LO_DICE
     if mostrado is not NO_SE_SABE and ahora != mostrado:
         return Juicio.OTRO_LO_CAMBIO
     return Juicio.SE_GUARDA
+
+
+def los_que_otro_cambio[Clave](juicios: Mapping[Clave, Juicio]) -> list[Clave]:
+    """De los `juicios` de una captura, por la clave de cada renglón: los que no se guardaron porque
+    otra persona los cambió, en su orden."""
+    return [clave for clave, juicio in juicios.items() if juicio is Juicio.OTRO_LO_CAMBIO]
 
 
 # De cada cosa que se cuenta en el aviso: su plural y cómo se le dice después.

@@ -15,6 +15,7 @@ from almacen.models import EstadoDeConteo, TipoDeDocumento, UnidadDeCompra
 from almacen.tests.captura_del_conteo import GUARDADO, UNO_CAMBIO, Escenario, Pantalla, cambio
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
+from cuentas.lo_mostrado import Juicio
 from obras.models import Obra
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto.models import Insumo
@@ -83,6 +84,35 @@ def test_el_aviso_dice_cuantos_cambiaron_y_que_se_guardo_solo_si_se_guardo_algo(
     assert con_arena.mensajes() == [dos, GUARDADO]
     assert con_arena.aviso("Grava") == cambio("ahora dice 7 m3")
     assert [e.contado(n) for n in ("Cemento", "Grava", "Arena")] == ["40 BULTO", "7 m3", "12 m3"]
+
+
+def test_lo_que_ya_decia_lo_mismo_no_cuenta_como_guardado(e):
+    """Beto ya había puesto los 12 de la arena que manda Ana: con el cemento en conflicto, ella no
+    guardó nada. El control, con algo guardado, es `con_arena` en la prueba de arriba."""
+    ana, beto = e.abre("ana"), e.abre("beto")
+    beto.manda({"Cemento": "40 BULTO", "Arena": "12"})
+
+    vuelve = ana.manda({"Cemento": "38 BULTO", "Arena": "12"})
+
+    assert vuelve.mensajes() == [UNO_CAMBIO]
+    assert vuelve.aviso("Cemento") == cambio("ahora dice 40 BULTO")
+    assert vuelve.aviso("Arena") is None
+    assert (e.contado("Cemento"), e.contado("Arena")) == ("40 BULTO", "12 m3")
+
+
+def test_con_un_conflicto_y_algo_que_no_se_lee_no_se_dice_que_se_guardo(e):
+    """Como sin conflicto: si algo no se lee se dice eso, y no «Se guardó lo contado.», aunque lo
+    demás sí se guarde."""
+    ana, beto = e.abre("ana"), e.abre("beto")
+    beto.manda({"Cemento": "40 BULTO"})
+
+    vuelve = ana.manda({"Cemento": "38 BULTO", "Arena": "abc", "Grava": "7"})
+
+    assert vuelve.mensajes() == ["Arena: «abc» no es una cantidad.", UNO_CAMBIO]
+    assert [e.contado(n) for n in ("Cemento", "Arena", "Grava")] == ["40 BULTO", None, "7 m3"]
+    # Control: corregida la arena, sí lo dice.
+    assert vuelve.manda({"Arena": "12"}).mensajes() == [GUARDADO]
+    assert [e.contado(n) for n in ("Cemento", "Arena", "Grava")] == ["38 BULTO", "12 m3", "7 m3"]
 
 
 @pytest.mark.parametrize(
@@ -293,6 +323,33 @@ def test_lo_que_si_se_guardo_ya_cuenta_como_mostrado(e, rechazada):
     assert vuelve.mensajes() == [GUARDADO]
 
 
+def test_lo_que_ya_decia_lo_mismo_tambien_cuenta_como_mostrado(e):
+    ana, beto = e.abre("ana"), e.abre("beto")
+    beto = beto.manda({"Cemento": "40 BULTO", "Arena": "12"})
+    vuelve = ana.manda({"Cemento": "38 BULTO", "Arena": "12"})
+    beto.manda({"Arena": "14"})
+
+    al_final = vuelve.manda()
+
+    assert (e.contado("Cemento"), e.contado("Arena")) == ("38 BULTO", "14 m3")
+    assert al_final.mensajes() == [GUARDADO]
+
+
+def test_lo_que_no_toco_vuelve_con_lo_que_mostraba_al_abrir_y_cambiarlo_despues_choca(e):
+    """Nadie le ha dicho a Ana que Beto dejó la grava en 7: la sigue viendo en 5."""
+    e.cuenta("pedro", "Grava", "5")
+    ana, beto = e.abre("ana"), e.abre("beto")
+    beto.manda({"Cemento": "40 BULTO", "Grava": "7"})
+
+    vuelve = ana.manda({"Cemento": "38 BULTO"})
+
+    assert vuelve.casilla("Grava") == ("5", "")
+    al_final = vuelve.manda({"Grava": "6"})
+    assert (e.contado("Cemento"), e.contado("Grava")) == ("38 BULTO", "7 m3")
+    assert al_final.aviso("Grava") == cambio("ahora dice 7 m3")
+    assert al_final.mensajes() == [UNO_CAMBIO, GUARDADO]
+
+
 def test_lo_que_no_toco_sigue_sin_tocar_al_volver_y_lo_que_no_se_lee_se_conserva(e):
     e.cuenta("pedro", "Grava", "5")
     ana, beto = e.abre("ana"), e.abre("beto")
@@ -453,6 +510,81 @@ def test_contar_un_renglon_que_otro_acaba_de_quitar_no_lo_vuelve_a_meter(e):
     assert captura.errores == []
     assert not e.conteo.renglones.filter(insumo=e.insumos["Cemento"]).exists()
     assert e.contado("Arena") == "12 m3"
+
+
+def test_de_lo_que_no_toco_y_otro_acaba_de_quitar_no_se_dice_nada(e):
+    e.cuenta("pedro", "Cemento", "40", e.bulto)
+    del_cemento, de_la_arena = e.renglon("Cemento"), e.renglon("Arena")
+    mostrado = {del_cemento: (D("40"), e.bulto.pk), de_la_arena: None}
+    conteos.quitar(e.gente["beto"], e.renglon("Cemento"))
+
+    def captura(cemento: str) -> conteos.Captura:
+        capturado = {del_cemento: (D(cemento), e.bulto), de_la_arena: (D("12"), None)}
+        return conteos.capturar(e.gente["ana"], e.conteo, capturado, mostrado)
+
+    sin_tocar = captura("40")
+
+    assert (sin_tocar.ya_no_estan, sin_tocar.errores) == ([], [])
+    assert e.contado("Arena") == "12 m3"
+    # Control: el que cambió, sí.
+    assert captura("38").ya_no_estan == ["Cemento ya no está en el conteo."]
+
+
+# Lo que otro cambia entre que la vista lee el renglón y se bloquea el conteo: `contar` juzga y
+# escribe con lo de ahora, no con lo que traía el renglón leído.
+
+
+def test_la_misma_cifra_en_otra_unidad_puesta_despues_de_leer_es_conflicto(e):
+    e.cuenta("pedro", "Cemento", "500")
+    leido = e.renglon("Cemento")
+    e.cuenta("beto", "Cemento", "500", e.bulto)
+
+    juicio = conteos.contar(e.gente["ana"], leido, D("480"), mostrado=(D("500"), None))
+
+    assert juicio == Juicio.OTRO_LO_CAMBIO
+    assert e.contado("Cemento") == "500 BULTO"
+    # Control: con lo que dice ahora a la vista, sí se guarda.
+    conteos.contar(e.gente["ana"], leido, D("480"), mostrado=(D("500"), e.bulto.pk))
+    assert e.contado("Cemento") == "480 KG"
+
+
+def test_cambiar_solo_la_unidad_conserva_lo_que_otro_registro_despues_de_leer(e):
+    """Ana abrió en 480 KG. La vista lee los 500 de Beto; entran 100 KG y él lo regresa a 480."""
+    e.cuenta("pedro", "Cemento", "480")
+    e.cuenta("beto", "Cemento", "500")
+    leido = e.renglon("Cemento")
+    libro.registrar_entrada(
+        e.insumos["Cemento"],
+        unidades.Cantidad(D("100")),
+        costo_unitario=D("4"),
+        origen=e.obra,
+        quien=e.gente["pedro"],
+    )
+    e.cuenta("beto", "Cemento", "480")
+    de_beto = e.renglon("Cemento")
+
+    conteos.contar(e.gente["ana"], leido, D("9.6"), unidad=e.bulto, mostrado=(D("480"), None))
+
+    ahora = e.renglon("Cemento")
+    assert e.contado("Cemento") == "9.6 BULTO"
+    assert (ahora.contado_en_opus, ahora.registrado) == (D("480"), D("2100"))
+    assert ahora.contado_en == de_beto.contado_en
+    assert not e.es_autor("ana")
+
+
+def test_volver_a_contar_usa_el_nombre_y_el_factor_que_otro_dejo_despues_de_leer(e):
+    """Ana abrió en 40 BULTO. La vista lee los 500 KG de Beto y él lo regresa a 40 BULTO."""
+    e.cuenta("pedro", "Cemento", "40", e.bulto)
+    e.cuenta("beto", "Cemento", "500")
+    leido = e.renglon("Cemento")
+    e.cuenta("beto", "Cemento", "40", e.bulto)
+
+    mostraba = (D("40"), e.bulto.pk)
+    conteos.contar(e.gente["ana"], leido, D("38"), unidad=e.bulto, mostrado=mostraba)
+
+    assert e.contado("Cemento") == "38 BULTO"
+    assert e.renglon("Cemento").contado_en_opus == D("1900")
+    assert e.es_autor("ana")
 
 
 # Dos envíos a la vez: cada uno en su hilo, el segundo esperando a que el primero termine.

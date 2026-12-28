@@ -105,6 +105,11 @@ def muros(presupuesto):
 
 
 @pytest.fixture
+def pb(muros):
+    return muros["Muro PB"]
+
+
+@pytest.fixture
 def accesos(obra, control, presupuesto):
     """Un presupuesto de urbanización, «Accesos», en la misma obra que el de vivienda: no tiene
     lotes y sus posiciones son los Edificios 1 y 2."""
@@ -164,6 +169,41 @@ def con_la_tercera(obra, control, residente, direccion, muros, archivos_en_memor
     capturar("Muro PB", 1, 50)
     estimaciones.agregar_deduccion(control, elegido, texto="Material", monto=Decimal("7800"))
     return elegido
+
+
+# Lo que comparten las pruebas de autorizar solo lo que se vio (spec #186).
+
+
+@pytest.fixture
+def el_6_de_octubre(time_machine):
+    """El reloj, quieto, el 6 oct al mediodía."""
+    a_mediodia(time_machine, 6)
+
+
+@pytest.fixture
+def de_direccion(client, direccion):
+    """El cliente de dirección: sus pestañas."""
+    client.force_login(direccion)
+    return client
+
+
+@pytest.fixture
+def de_beto(client, obra, direccion):
+    """El cliente de Beto: autoriza contratos en la obra sin ver costos."""
+    beto = con_rol(obra, direccion, "Beto", "subcontratos.ver", "subcontratos.autorizar")
+    client.force_login(beto)
+    return client
+
+
+@pytest.fixture
+def capturar(obra, residente, pb, archivos_en_memoria):
+    """El residente captura «Muro PB» de un edificio en ese paso."""
+
+    def _capturar(edificio: int, paso: int):
+        lote, maistro = en_lotes(pb, edificio), el_maistro(obra)
+        capturar_con_foto(archivos_en_memoria, residente, obra, lote, paso, maistro=maistro)
+
+    return _capturar
 
 
 @pytest.fixture

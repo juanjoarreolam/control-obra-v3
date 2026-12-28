@@ -28,6 +28,7 @@ from subcontratos.tests.utiles import (
     contrato,
     empresa,
     en_lotes,
+    envio_del_contrato,
     solo_la_retencion,
 )
 from tests.elementos import elemento, texto
@@ -59,11 +60,6 @@ def gente(obra, direccion):
         nombre: con_rol(direccion, crear_usuario(nombre), obra, *CAPTURA_Y_AUTORIZA)
         for nombre in ("marta", "luis", "ana", "beto", "carla", "diego")
     }
-
-
-@pytest.fixture
-def pb(muros):
-    return muros["Muro PB"]
 
 
 def _hoy(time_machine, dia: int):
@@ -115,8 +111,7 @@ def test_quien_lo_creo_lo_lleno_o_lo_envio_no_lo_autoriza_y_marta_si(client, obr
     de_marta = client.get(_url("contrato", c1.pk)).content.decode()
     assert "data-es-su-autor" not in de_marta
     assert "Autorizar contrato" in texto(elemento(de_marta, "[data-autorizacion]"))
-    envio = envio_al_abrir(client, _url("contrato", c1.pk), "[data-autorizar-contrato]")
-    client.post(_url("autorizar", c1.pk), envio)
+    client.post(_url("autorizar", c1.pk), envio_del_contrato(client, c1))
     c1.refresh_from_db()
     assert (c1.estado, c1.autorizado_por) == (EstadoDeContrato.AUTORIZADO, gente["marta"])
 

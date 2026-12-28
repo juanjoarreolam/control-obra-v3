@@ -22,10 +22,16 @@ from presupuesto import vigente
 from presupuesto.tests.utiles import prototipo_de_cuatro_niveles
 from subcontratos import contratos
 from subcontratos.models import EstadoDeCambio, EstadoDeContrato, PartidaDelAlcance
-from subcontratos.tests.utiles import HERRERIA, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import (
+    HERRERIA,
+    con_alcance,
+    contrato,
+    en_lotes,
+    envio_del_contrato,
+)
 from tests import hilos
 from tests.elementos import elemento, mensajes
-from tests.envio import como_datos, envio_al_abrir, lo_que_manda
+from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -73,8 +79,7 @@ def _al_dia(direccion, elegido):
     """La pestaña de dirección con la página al día: su cliente y lo que manda «Autorizar»."""
     cliente = Client()
     cliente.force_login(direccion)
-    url = reverse("subcontratos:contrato", args=[elegido.pk])
-    return cliente, envio_al_abrir(cliente, url, "[data-autorizar-contrato]")
+    return cliente, envio_del_contrato(cliente, elegido)
 
 
 def _oprimir_autorizar(cliente, elegido, envio) -> list[str]:
