@@ -7,7 +7,7 @@ y no lo necesitan. Como el inventario inicial: opcional y uno por obra.
     de(obra) -> SaldoInicialDeAvance | None   # el abierto o el cerrado
     abierto(obra) -> bool                     # ¿se está capturando? Nadie captura avance
     filas(presupuesto, lote=None) -> [PartidaEnElSaldo]  # el lote en el orden del presupuesto
-    guardar(presupuesto, lote, {partida: valor}, mostrado=None, del_atajo=()) -> Guardado
+    guardar(presupuesto, lote, {partida: valor}, mostrado=None, del_atajo=()) -> Resultado
                                               # un %, una cantidad o None; valida con sus `filas` y
                                               # rechaza solo la partida que otra persona cambió
     lo_que_dice(guardado) -> (paso, cantidad) # con lo que se compara una partida
@@ -67,7 +67,7 @@ from avance.models import (
 )
 from cuentas import historial
 from cuentas.fechas import fecha
-from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar, los_que_otro_cambio
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
@@ -155,7 +155,7 @@ def lo_que_dice(guardado: PasoDelSaldoInicial | None) -> tuple[int, Decimal | No
 
 
 @dataclass(frozen=True)
-class Guardado:
+class Resultado:
     """Lo que hizo `guardar`."""
 
     juicios: dict[int, Juicio]  # de cada partida que vino, por su pk
@@ -164,7 +164,7 @@ class Guardado:
     @property
     def cambiaron(self) -> list[int]:
         """Las que no se guardaron porque otra persona las cambió."""
-        return [pk for pk, juicio in self.juicios.items() if juicio is Juicio.OTRO_LO_CAMBIO]
+        return los_que_otro_cambio(self.juicios)
 
 
 @transaction.atomic
@@ -174,7 +174,7 @@ def guardar(
     valores: dict,
     mostrado: Mapping[int, tuple[int, Decimal | None]] | None = None,
     del_atajo: Collection[int] = (),
-) -> Guardado:
+) -> Resultado:
     """Guarda el valor de cada partida (o su pk) del lote; las que no vienen conservan el suyo.
 
     El valor es un % entero de 0 a 100, la cantidad acumulada hecha (`reglas.Cantidad`), que se
@@ -225,7 +225,7 @@ def guardar(
             campos = _lo_que_se_guarda(fila, valor)
             llega = (campos["paso"], campos.get("medida_cantidad"))
             visto = (mostrado or {}).get(pk, NO_SE_SABE)
-            juicio = juzgar(visto, llega, ahora, pedido=pk in del_atajo)
+            juicio = juzgar(visto, llega, ahora, por_un_atajo=pk in del_atajo)
         juicios[pk] = juicio
         if juicio is Juicio.SE_GUARDA or llega == ahora:
             # La que llega igual a lo de ahora toma el total de hoy: es lo único que le cambia.
@@ -238,7 +238,7 @@ def guardar(
         PasoDelSaldoInicial(saldo=saldo, partida_id=partida, lote_id=lote_pk, **campos)
         for partida, campos in por_escribir.items()
     )
-    return Guardado(juicios, guardo)
+    return Resultado(juicios, guardo)
 
 
 def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor) -> dict:

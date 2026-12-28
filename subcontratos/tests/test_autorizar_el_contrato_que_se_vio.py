@@ -201,7 +201,7 @@ def test_si_cambian_la_empresa_o_los_dias_sin_rechazarlo_no_se_autoriza(
 def _datos(**datos):
     """Control de obra le cambia al borrador solo esos datos."""
 
-    def cambiar(c1, control, pb):
+    def cambiar(c1, control, muros):
         contratos.cambiar_datos(control, c1, **datos)
 
     return cambiar
@@ -215,7 +215,7 @@ def _el_fondo(nombre=FONDO, porcentaje="5", retenido="3000"):
 def _el_anticipo(monto: str, dia: int):
     """El anticipo de $20,000.00 del 5 oct se quita y se agrega otro."""
 
-    def cambiar(c1, control, pb):
+    def cambiar(c1, control, muros):
         contratos.editar(
             control,
             c1,
@@ -226,7 +226,8 @@ def _el_anticipo(monto: str, dia: int):
     return cambiar
 
 
-def _el_lote_3_en_lugar_del_2(c1, control, pb):
+def _el_lote_3_en_lugar_del_2(c1, control, muros):
+    pb = muros["Muro PB"]
     contratos.editar(
         control,
         c1,
@@ -235,7 +236,18 @@ def _el_lote_3_en_lugar_del_2(c1, control, pb):
     )
 
 
-def _otro_contratista(c1, control, pb):
+def _el_muro_n1_en_lugar_del_pb_en_el_lote_2(c1, control, muros):
+    """Otra partida del mismo lote, al mismo precio y también en 0 %."""
+    pb, n1 = muros["Muro PB"], muros["Muro N1"]
+    contratos.editar(
+        control,
+        c1,
+        contratos.Sale(en_lotes(pb, 2)),
+        contratos.Entra(n1.clave, en_lotes(n1, 2), D("40000")),
+    )
+
+
+def _otro_contratista(c1, control, muros):
     contratos.cambiar_datos(control, c1, contratista=contratista(HERRERIA))
 
 
@@ -250,15 +262,16 @@ def _otro_contratista(c1, control, pb):
         pytest.param(_el_fondo(retenido="3500"), id="3500-retenidos-al-alta"),
         pytest.param(_datos(anticipo_por_amortizar=D("5000")), id="5000-por-amortizar"),
         pytest.param(_el_lote_3_en_lugar_del_2, id="el-lote-3-en-lugar-del-2"),
+        pytest.param(_el_muro_n1_en_lugar_del_pb_en_el_lote_2, id="el-muro-n1-en-lugar-del-pb"),
         pytest.param(_otro_contratista, id="otro-contratista"),
         pytest.param(_datos(tipo="destajo"), id="como-destajo"),
     ],
 )
 def test_con_el_mismo_monto_y_otro_dato_distinto_no_se_autoriza(
-    cambiar, de_direccion, gerente, control, c1, pb
+    cambiar, de_direccion, gerente, control, c1, muros
 ):
     vieja = _abrir(de_direccion, c1)
-    _corregido(c1, gerente, control, lambda: cambiar(c1, control, pb))
+    _corregido(c1, gerente, control, lambda: cambiar(c1, control, muros))
 
     assert _autorizar(de_direccion, c1, vieja) == [CAMBIO]
     assert c1.estado == POR_AUTORIZAR

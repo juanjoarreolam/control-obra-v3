@@ -188,7 +188,8 @@ class CambioEnLaPantalla(NamedTuple):
     autoriza_el_cambio: bool  # le toca autorizarlo a quien mira
     lo_detiene_el_saldo: bool  # lo rechaza hoy el saldo inicial abierto: no se ofrece autorizarlo
     rechazo_de_hoy: str  # por qué hoy no se autorizaría, si está por autorizar; si no, vacío
-    huella: str  # la de su plan, con los datos completos, si le toca autorizarlo; si no, vacía
+    # La de su plan, con los datos completos, si le toca autorizarlo; si no, vacía.
+    huella_del_cambio: str
 
 
 def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPantalla]:

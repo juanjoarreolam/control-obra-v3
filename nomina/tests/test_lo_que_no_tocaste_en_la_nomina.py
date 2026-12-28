@@ -10,14 +10,13 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from nomina import semanal
-from obras.tests.utiles import asignar, crear_maistro, crear_obra, crear_usuario
+from nomina.tests.personas import Persona
+from obras.tests.utiles import crear_maistro, crear_obra
 from programa import semanas
 from tests.elementos import elemento, mensajes
-from tests.envio import como_datos, envio_al_abrir, lo_que_manda
+from tests.envio import como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -41,28 +40,15 @@ def pedro(obra):
     return crear_maistro(obra, nombre="Pedro Soto", categoria="Yesería")
 
 
-class _Persona:
-    """Alguien de recursos humanos con su navegador."""
+class _Persona(Persona):
+    DIRECCION = "nomina:semanal"
+    FORMULARIO = FORMULARIO
 
-    def __init__(self, nombre, obra):
-        self.usuario = crear_usuario(nombre)
-        asignar(self.usuario, "recursos-humanos", obra)
-        self.obra = obra
-        self.url = reverse("nomina:semanal", args=[obra.pk])
-        self.cliente = Client()
-        self.cliente.force_login(self.usuario)
-
-    def abre(self) -> dict:
-        return envio_al_abrir(self.cliente, self.url, FORMULARIO)
-
-    def manda(self, envio, montos=None) -> str:
-        """Escribe `montos` ({maistro: texto}) en lo que tenía abierto y guarda; la página que
-        ve después."""
-        escrito = {f"monto-{maistro.pk}": monto for maistro, monto in (montos or {}).items()}
-        return self.cliente.post(self.url, {**envio, **escrito}, follow=True).text
+    @staticmethod
+    def campo(maistro) -> str:
+        return f"monto-{maistro.pk}"
 
     def captura(self, montos) -> None:
-        """Guarda por la operación, sin pantalla: {maistro: monto o None}."""
         semanal.guardar(self.usuario, self.obra, semanas.de(self.obra, EN_CURSO), montos)
 
 
@@ -145,19 +131,21 @@ def test_el_maistro_que_la_pantalla_no_mostraba_conserva_su_monto(obra, pedro, r
     assert _guardado(obra) == {tomas: (D("3200.00"), "lupe"), pedro: (D("3000.00"), "rosa")}
 
 
-def test_tras_un_error_el_maistro_que_no_se_mostraba_sale_con_su_monto_y_lo_conserva(
+def test_tras_un_error_el_maistro_que_no_se_mostraba_sale_con_su_monto_y_no_se_toca(
     obra, pedro, rosa, lupe
 ):
+    """También si Lupe se lo cambia entre el error y el reenvío: Rosa no lo tocó."""
     abierta = rosa.abre()
     tomas = crear_maistro(obra, nombre="Tomás Vela", categoria="Herrería")
     lupe.captura({tomas: D("3200.00")})
 
     html = rosa.manda(abierta, {pedro: "-50.00"})
     de_nuevo = como_datos(lo_que_manda(html, FORMULARIO))
+    lupe.captura({tomas: D("3500.00")})
     rosa.manda(de_nuevo, {pedro: "3000.00"})
 
     assert de_nuevo[f"monto-{tomas.pk}"] == ["3200.00"]
-    assert _guardado(obra) == {tomas: (D("3200.00"), "lupe"), pedro: (D("3000.00"), "rosa")}
+    assert _guardado(obra) == {tomas: (D("3500.00"), "lupe"), pedro: (D("3000.00"), "rosa")}
 
 
 # Las dos cambian la misma casilla: queda lo último.

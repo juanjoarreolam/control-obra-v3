@@ -660,7 +660,7 @@ def test_en_un_lote_que_falta_el_conflicto_en_una_deja_las_demas_en_0_y_lo_dice(
 
 @pytest.mark.parametrize(
     "tenia",
-    [None, "", "0", "x:", "0:x", "0:1:2", "-1:", "²:", "0:NaN", "0:" + "9" * 5000],
+    [None, "", "0", "x:", "0:x", "0:1:2", "-1:", "101:", "²:", "0:NaN", "0:" + "9" * 5000],
     ids=lambda tenia: "no-llego" if tenia is None else tenia[:8] or "vacio",
 )
 def test_lo_que_llega_sin_lo_mostrado_se_guarda_como_llega(e, dos, tenia):

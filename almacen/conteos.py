@@ -125,7 +125,7 @@ from almacen.models import (
 from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha
-from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar, los_que_otro_cambio
 from cuentas.permisos import puede, tiene
 from obras import avisos
 from presupuesto.models import Insumo
@@ -166,7 +166,7 @@ class Captura(NamedTuple):
     @property
     def cambiaron(self) -> list[int]:
         """Los renglones que no se guardaron porque otra persona los cambió."""
-        return [pk for pk, juicio in self.juicios.items() if juicio == Juicio.OTRO_LO_CAMBIO]
+        return los_que_otro_cambio(self.juicios)
 
     @property
     def guardo(self) -> bool:

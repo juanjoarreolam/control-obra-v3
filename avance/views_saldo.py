@@ -15,9 +15,7 @@ obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0
     saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
 """
 
-import re
 from dataclasses import dataclass, replace
-from decimal import Decimal
 
 from django.contrib import messages
 from django.http import Http404
@@ -28,6 +26,7 @@ from django.views.decorators.http import require_POST
 from almacen.cifras import exacta
 from avance import reglas, saldo_inicial
 from avance.acceso import SALDO_INICIAL
+from avance.models import PasoDelSaldoInicial
 from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha
 from cuentas.listas import en_lista
@@ -185,7 +184,7 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         if lote
         else reverse("avance:saldo_del_presupuesto", args=[presupuesto.pk])
     )
-    error, guardado = "", None
+    error, resultado = "", None
     if request.method == "POST":
         try:
             if request.POST.get("copiar") and lote and anterior is None:
@@ -193,18 +192,18 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
                 # guardado): lo que llegó no salió de ella.
                 raise saldo_inicial.SaldoRechazado(doble_envio.CADUCO)
             valores, del_atajo = _valores_enviados(request, presupuesto, lote, filas)
-            guardado = saldo_inicial.guardar(
+            resultado = saldo_inicial.guardar(
                 presupuesto, lote, valores, _lo_mostrado(request, filas), del_atajo
             )
         except saldo_inicial.SaldoRechazado as rechazo:
             error = str(rechazo)
         else:
-            if guardado.cambiaron:
-                messages.warning(request, aviso_de_cambios(len(guardado.cambiaron), "partida"))
-            if guardado.guardo or not guardado.cambiaron:
+            if resultado.cambiaron:
+                messages.warning(request, aviso_de_cambios(len(resultado.cambiaron), "partida"))
+            if resultado.guardo or not resultado.cambiaron:
                 nombre = lote.nombre if lote else presupuesto.nombre
                 messages.success(request, f"Guardado: {nombre}.")
-            if not guardado.cambiaron:
+            if not resultado.cambiaron:
                 if request.POST.get("siguiente") and siguiente:
                     return redirect("avance:saldo_del_lote", presupuesto.pk, siguiente.pk)
                 hasta = enviados.entero(request.POST.get("hasta"))
@@ -216,7 +215,7 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         "lote": lote,
         "saldo": el_saldo,
         "captura": edita and el_saldo.abierto,
-        "renglones": _renglones(request, filas, error=bool(error), guardado=guardado),
+        "renglones": _renglones(request, filas, error=bool(error), resultado=resultado),
         "pasos": reglas.ATAJOS,
         "otra": reglas.OTRA,
         "anterior": anterior,
@@ -253,7 +252,7 @@ def _valores_enviados(request, presupuesto, lote, filas) -> tuple[dict, set[int]
     return valores | atajo, set(atajo)
 
 
-_TENIA = re.compile(r"([0-9]{1,3}):([0-9]{1,18}(?:\.[0-9]{1,6})?)?")
+_HECHA = PasoDelSaldoInicial._meta.get_field("medida_cantidad")  # la columna de la cantidad hecha
 
 
 @dataclass(frozen=True)
@@ -307,10 +306,12 @@ class _Renglon:
     def mostrado(self):
         """Lo que la persona vio, como `saldo_inicial.lo_que_dice`; `NO_SE_SABE` si no llegó (una
         pantalla abierta antes de que se mandara) o no se lee."""
-        if not (leido := _TENIA.fullmatch(self.tenia)):
+        visto, separa, hecha = self.tenia.partition(":")
+        paso = enviados.entero(visto)
+        cantidad = enviados.decimal(hecha, _HECHA) if hecha else None
+        if not (separa and reglas.es_porcentaje(paso)) or (hecha and cantidad is None):
             return NO_SE_SABE
-        paso, cantidad = leido.groups()
-        return int(paso), Decimal(cantidad) if cantidad else None
+        return paso, cantidad
 
     @property
     def id_del_aviso(self) -> str:
@@ -335,16 +336,18 @@ def _lo_mostrado(request, filas) -> dict:
     return {pk: visto for pk, visto in mostrado.items() if visto is not NO_SE_SABE}
 
 
-def _renglones(request, filas, *, error: bool, guardado) -> list[_Renglon]:
+def _renglones(
+    request, filas, *, error: bool, resultado: saldo_inicial.Resultado | None
+) -> list[_Renglon]:
     """Cada fila con lo que pinta su control: al entrar, lo guardado (`_Renglon.de_ahora`). Si el
     envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez; y lo que
     mostraba sigue siendo lo del principio. Si vuelve porque otra persona cambió alguna, según lo
     que pasó con cada una (`_tras_guardar`)."""
     if error:
         return [_Renglon.mandado(request.POST, fila) for fila in filas]
-    if guardado:
+    if resultado:
         return [
-            _tras_guardar(request.POST, fila, guardado.juicios.get(fila.partida.pk))
+            _tras_guardar(request.POST, fila, resultado.juicios.get(fila.partida.pk))
             for fila in filas
         ]
     return [_Renglon.de_ahora(fila) for fila in filas]
