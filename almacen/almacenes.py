@@ -4,6 +4,8 @@ cuál es el de cada obra.
     de(obra) -> Almacen                       # el que la surte: cada obra tiene uno y solo uno
     ligas(obras) -> {obra_pk: almacen_pk}     # el de cada una, para la unidad de trabajo
     solo_de(obra) -> QuerySet[Almacen]        # el suyo si no surte a otra obra; si no, vacío
+    comun(obra) -> Almacen | None             # el suyo si surte también a otra; si no, None
+    obras(almacen) -> list[Obra]              # las que surte, por nombre
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
     nace_con(obra) -> Almacen                 # el suyo, al darla de alta (lo llama `almacen.apps`)
     asegurar(obras) -> {obra_pk: almacen_pk}  # `ligas`, y le da el suyo a la que no tenga
@@ -74,6 +76,19 @@ def solo_de(obra) -> QuerySet[Almacen]:
     """El almacén de la obra si surte solo a ella; ninguno si lo comparte."""
     otras = ObraDelAlmacen.objects.filter(almacen=OuterRef("pk")).exclude(obra=obra)
     return Almacen.objects.filter(~Exists(otras), ligas__obra=obra)
+
+
+def comun(obra) -> Almacen | None:
+    """El almacén de la obra si surte también a otra; None si surte solo a ella. Es la única
+    pregunta de «¿comparte almacén?»: lo que cambia en las pantallas de quien comparte sale de aquí.
+    Una consulta."""
+    otras = ObraDelAlmacen.objects.filter(almacen=OuterRef("pk")).exclude(obra=obra)
+    return Almacen.objects.filter(Exists(otras), ligas__obra=obra).first()
+
+
+def obras(almacen) -> list[Obra]:
+    """Las obras que surte el almacén, por nombre. Una consulta."""
+    return list(Obra.objects.filter(pk__in=almacen.ligas.values("obra")).order_by("nombre"))
 
 
 def representante(obra, clave: str, ultimo: str) -> Coalesce:

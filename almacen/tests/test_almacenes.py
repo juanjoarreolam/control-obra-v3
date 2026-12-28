@@ -168,3 +168,22 @@ def test_solo_de_da_el_almacen_que_no_se_comparte():
     assert list(almacenes.solo_de(sola)) == [almacenes.de(sola)]
     assert list(almacenes.solo_de(etapa_1)) == list(almacenes.solo_de(etapa_2)) == []
     assert ObraDelAlmacen.objects.count() == 3
+
+
+def test_es_comun_solo_el_almacen_que_surte_a_mas_de_una_obra():
+    etapa_2, etapa_1 = crear_obra("Cumbres Etapa 2"), crear_obra("Cumbres Etapa 1")
+    los_fresnos = crear_obra("Los Fresnos")
+    cumbres = compartir(etapa_2, etapa_1)
+
+    assert almacenes.comun(etapa_1) == cumbres
+    assert almacenes.comun(etapa_2) == cumbres
+    assert almacenes.comun(los_fresnos) is None
+
+
+def test_las_obras_que_surte_un_almacen_van_por_nombre():
+    etapa_2, etapa_1 = crear_obra("Cumbres Etapa 2"), crear_obra("Cumbres Etapa 1")
+    los_fresnos = crear_obra("Los Fresnos")
+    cumbres = compartir(etapa_2, etapa_1)
+
+    assert almacenes.obras(cumbres) == [etapa_1, etapa_2]
+    assert almacenes.obras(almacenes.de(los_fresnos)) == [los_fresnos]
