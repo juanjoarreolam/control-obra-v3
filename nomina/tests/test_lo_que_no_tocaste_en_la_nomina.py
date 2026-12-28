@@ -145,19 +145,21 @@ def test_el_maistro_que_la_pantalla_no_mostraba_conserva_su_monto(obra, pedro, r
     assert _guardado(obra) == {tomas: (D("3200.00"), "lupe"), pedro: (D("3000.00"), "rosa")}
 
 
-def test_tras_un_error_el_maistro_que_no_se_mostraba_sale_con_su_monto_y_lo_conserva(
+def test_tras_un_error_el_maistro_que_no_se_mostraba_sale_con_su_monto_y_no_se_toca(
     obra, pedro, rosa, lupe
 ):
+    """También si Lupe se lo cambia entre el error y el reenvío: Rosa no lo tocó."""
     abierta = rosa.abre()
     tomas = crear_maistro(obra, nombre="Tomás Vela", categoria="Herrería")
     lupe.captura({tomas: D("3200.00")})
 
     html = rosa.manda(abierta, {pedro: "-50.00"})
     de_nuevo = como_datos(lo_que_manda(html, FORMULARIO))
+    lupe.captura({tomas: D("3500.00")})
     rosa.manda(de_nuevo, {pedro: "3000.00"})
 
     assert de_nuevo[f"monto-{tomas.pk}"] == ["3200.00"]
-    assert _guardado(obra) == {tomas: (D("3200.00"), "lupe"), pedro: (D("3000.00"), "rosa")}
+    assert _guardado(obra) == {tomas: (D("3500.00"), "lupe"), pedro: (D("3000.00"), "rosa")}
 
 
 # Las dos cambian la misma casilla: queda lo último.
