@@ -156,6 +156,29 @@ def test_lo_que_convierte_el_selector_del_conteo_no_es_volver_a_contar(
     assert conteos.autores(conteo) == {almacenista.pk}
 
 
+def test_el_selector_del_conteo_convierte_con_el_factor_con_que_se_conto(
+    navegador, arboleda, almacenista
+):
+    """Contó 10 BULTO de 50 KG, y después el BULTO se corrigió a 40: siguen siendo 500 KG."""
+    cemento = _con_existencia(arboleda, almacenista, "500", "4", "MAT-CEM", "KG")
+    bulto = unidades.definir(almacenista, cemento, "BULTO", D("50"))
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    conteos.contar(almacenista, conteo.renglones.get(), D("10"), unidad=bulto)
+    unidades.cambiar_factor(almacenista, bulto, D("40"), obra=arboleda)
+    pagina = navegador(almacenista)
+    pagina.goto(conteos.enlace(conteo))
+    en_pantalla = pagina.locator(f"#insumo-{cemento.pk}")
+    contado, selector = en_pantalla.locator("input[data-cantidad]"), en_pantalla.locator("select")
+
+    selector.select_option("")
+
+    expect(contado).to_have_value("500")
+    # Control: escrito otra vez y de regreso, también con el suyo.
+    contado.fill("600")
+    selector.select_option(str(bulto.pk))
+    expect(contado).to_have_value("12")
+
+
 def test_quien_solo_solicita_ajustes_cambia_de_unidad_y_se_convierte_lo_escrito(
     navegador, arboleda, almacenista
 ):

@@ -88,7 +88,7 @@
                             <input type="text" inputmode="decimal" name="c-{{ r.pk }}" id="c-{{ r.pk }}" value="{{ f.contado }}" autocomplete="off" data-cantidad{% if f.cambio %} aria-describedby="cambio-{{ r.pk }}"{% endif %}>
                           </td>
                           <td class="celda--captura conteo__unidad">
-                            {% include "almacen/_selector_de_unidad.html" with campo=f.unidad insumo=r.insumo otra_unidad=f.otra_unidad decimales=decimales %}
+                            {% include "almacen/_selector_de_unidad.html" with campo=f.unidad insumo=r.insumo otra_unidad=f.otra_unidad decimales=decimales renglon_del_conteo=r.pk %}
                           </td>
                           <td class="celda--cifra celda--boton">
                             <button type="submit" name="quitar" value="{{ r.pk }}" class="boton boton--secundario">Quitar</button>

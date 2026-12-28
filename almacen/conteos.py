@@ -55,8 +55,10 @@ meter ni se quita dos veces (`YaNoEsta`). Sin `mostrado` se guarda, o se quita, 
 **Cambiar solo la unidad** de un renglón contado no es volver a contarlo: si la cifra que llega es
 la que ya decía, convertida (`unidades.sale_de`, también tras varios cambios de unidad seguidos),
 cambian la cifra y la unidad y se conservan lo contado en la de Opus, lo registrado y cuándo se
-contó, sin anotar autor. Se pregunta después de compararlo con lo mostrado. Sin JavaScript la cifra
-no se convierte, y una unidad que dejó de aplicar tampoco: eso sí es volver a contar.
+contó, sin anotar autor. Si el factor de su unidad se corrigió después de contarlo, se convierte con
+el que guarda el renglón: 10 BULTO contados a 50 KG son 500 KG aunque hoy sean de 40. Se pregunta
+después de compararlo con lo mostrado. Sin JavaScript la cifra no se convierte, y una unidad que
+dejó de aplicar tampoco: eso sí es volver a contar.
 
 **Terminar** hace lo mismo con las dos clases y devuelve el conteo; su estado dice qué pasó: con
 diferencias, arma un ajuste por cada una sin aplicarlo y queda por autorizar, con aviso a quienes
@@ -354,9 +356,11 @@ def _es_solo_la_unidad(
     renglon: RenglonDeConteo, cantidad: Decimal | None, unidad: unidades.Unidad
 ) -> bool:
     """¿`cantidad` en `unidad` es lo que ya dice el renglón, solo convertido (`unidades.sale_de`)?
-    Lo que ya dice es lo contado en su unidad y también en la de Opus: contado en tarimas, 500 KG
-    son 0.3333333333, que de regreso ya no los dan. Una unidad que dejó de aplicar no se convierte:
-    dejarla es volver a contar (ADR 0019)."""
+    Lo que ya dice es lo contado en su unidad, que vale igual en otra del mismo factor, y también en
+    la de Opus: contado en tarimas, 500 KG son 0.3333333333, que de regreso ya no los dan. Su unidad
+    va con el factor guardado en él, aunque se haya corregido después (`unidades.al_reabrir`): con
+    ese convierte la pantalla. Una que dejó de aplicar no se convierte: dejarla es volver a contar
+    (ADR 0019)."""
     if renglon.contado is None or cantidad is None:
         return False
     suya = renglon.unidad_de_compra
@@ -368,7 +372,9 @@ def _es_solo_la_unidad(
             unidades.Cantidad(renglon.contado, renglon.su_unidad),
             unidades.Cantidad(renglon.contado_en_opus),
         ],
-        pasando_por=[unidades.Unidad.de(u) for u in unidades.de(renglon.insumo)],
+        pasando_por=[
+            unidades.al_reabrir(u, renglon.insumo, renglon) for u in unidades.de(renglon.insumo)
+        ],
     )
 
 

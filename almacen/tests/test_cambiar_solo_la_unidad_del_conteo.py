@@ -7,14 +7,17 @@ En Arboleda, Pedro contó 500 KG de cemento con 500 registrados («1 BULTO = 50 
 1,500 KG») y 30 m3 de arena con 30. Después entraron 100 KG de cemento: volver a contarlo toma 600.
 Uriel y Ana también capturan, y autorizan si no son autores."""
 
+import re
 from decimal import Decimal as D
+from html import unescape
+from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
 
 from almacen import conteos, libro, unidades
 from almacen.models import Conteo, EstadoDeConteo, TipoDeDocumento
-from almacen.tests.captura_del_conteo import GUARDADO, Escenario, cambio
+from almacen.tests.captura_del_conteo import GUARDADO, Escenario, Pantalla, cambio
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_quien_es_el_autor_del_conteo import DEL_ALMACEN, NO_PUEDES
 from obras.tests.utiles import asignar, con_rol, crear_obra, crear_usuario
@@ -214,6 +217,102 @@ def test_entre_dos_unidades_del_mismo_factor_la_cifra_es_la_misma(sin_contar):
     # Control: otra cifra es volver a contar.
     uriel.manda({"Cemento": "12.34568 PZA"})
     assert e.dice("Cemento")[3] == D("600")
+    assert e.es_autor("uriel")
+
+
+# Con el factor corregido después de contar, el renglón se convierte con el que guarda (ADR 0019).
+
+
+def _lo_que_convierte(pantalla: Pantalla, nombres: list[str]) -> str:
+    """Lo que queda en la casilla del cemento al pasar su selector por esas unidades: cada vez, lo
+    que contesta la dirección a la que la pantalla le pide la conversión."""
+    valor_de = pantalla.e.valor_de
+    direccion = unescape(re.search(r'data-convertir="([^"]+)"', pantalla.renglon("Cemento"))[1])
+    escrito, de = pantalla.casilla("Cemento")
+    for nombre in nombres:
+        a = valor_de("Cemento", nombre)
+        datos = urlencode({"cantidad": escrito, "de": de, "a": a, "decimales": "10"})
+        respuesta = pantalla.cliente.get(f"{direccion}{'&' if '?' in direccion else '?'}{datos}")
+        escrito, de = respuesta.json()["cantidad"], a
+    return f"{escrito} {nombres[-1]}"
+
+
+@pytest.fixture
+def con_el_factor_corregido(sin_contar) -> Escenario:
+    """Pedro contó 10 BULTO de 50 KG; después el BULTO se corrige a 40 KG."""
+    e = _contado(sin_contar, cemento="10", unidad=sin_contar.bulto)
+    unidades.cambiar_factor(e.gente["pedro"], e.bulto, D("40"), obra=e.obra)
+    return e
+
+
+@pytest.mark.parametrize(
+    ("nombres", "queda"),
+    [
+        (["KG"], "500 KG"),
+        (["TARIMA"], "0.3333333333 TARIMA"),
+        (["KG", "BULTO"], "10 BULTO"),
+        (["TARIMA", "BULTO"], "9.999999999 BULTO"),
+    ],
+    ids=["a-la-de-opus", "a-otra", "de-regreso", "por-otra-y-de-regreso"],
+)
+def test_cambiar_solo_la_unidad_convierte_con_el_factor_con_que_se_conto(
+    con_el_factor_corregido, nombres, queda
+):
+    e = con_el_factor_corregido
+    uriel = e.abre("uriel")
+
+    escrito = _lo_que_convierte(uriel, nombres)
+
+    assert escrito == queda
+    uriel.manda({"Cemento": escrito})
+    cantidad, unidad = queda.split()
+    assert e.dice("Cemento") == (D(cantidad), unidad, D("500"), D("500"))
+    assert not e.es_autor("uriel")
+
+
+def test_ya_en_otra_unidad_el_factor_corregido_vale_para_lo_que_sigue(con_el_factor_corregido):
+    e = con_el_factor_corregido
+    uriel = e.abre("uriel").manda({"Cemento": "500 KG"})
+
+    escrito = _lo_que_convierte(uriel, ["BULTO"])
+
+    assert escrito == "12.5 BULTO"
+    uriel.manda({"Cemento": escrito})
+    assert e.dice("Cemento") == (D("12.5"), "BULTO", D("500"), D("500"))
+    assert e.renglon("Cemento").factor == D("40")
+    assert not e.es_autor("uriel")
+
+
+def test_uno_sin_contar_se_convierte_con_el_factor_de_hoy(con_el_factor_corregido):
+    """Vaciarlo le deja el nombre y el factor que tenía, pero contarlo de nuevo toma los de hoy."""
+    e = con_el_factor_corregido
+    e.abre("pedro").manda({"Cemento": ""})
+    uriel = e.abre("uriel")
+    assert uriel.casilla("Cemento") == ("", str(e.bulto.pk))
+    direccion = reverse("almacen:convertir_unidad", args=[e.insumos["Cemento"].pk])
+
+    def kilos(renglon) -> str:
+        datos = {"cantidad": "10", "de": e.bulto.pk, "a": "", "decimales": "10", "renglon": renglon}
+        return uriel.cliente.get(direccion, datos).json()["cantidad"]
+
+    del_cemento = e.renglon("Cemento").pk
+    # Tampoco cambia nada el de otro insumo, ni lo que no es un renglón.
+    assert [kilos(r) for r in (del_cemento, e.renglon("Arena").pk, "0", "abc")] == ["400"] * 4
+    # Control: contado antes de otra corrección, sí conserva el suyo.
+    uriel.manda({"Cemento": "10"})
+    unidades.cambiar_factor(e.gente["pedro"], e.bulto, D("30"), obra=e.obra)
+    assert kilos(del_cemento) == "400"
+    assert kilos("0") == "300"
+
+
+def test_lo_que_darian_los_mismos_bultos_con_el_factor_corregido_es_volver_a_contar(
+    con_el_factor_corregido,
+):
+    e = con_el_factor_corregido
+
+    e.abre("uriel").manda({"Cemento": "400 KG"})
+
+    assert e.dice("Cemento") == (D("400"), "KG", D("400"), D("600"))
     assert e.es_autor("uriel")
 
 
