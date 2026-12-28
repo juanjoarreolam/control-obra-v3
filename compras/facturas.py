@@ -75,8 +75,9 @@ vista lo dice; la subida guarda lo suyo igual, lo deja sin consultar y lo dice
 estaba, pero no cuenta en el cuadre ni se liga, como la que el SAT no encuentra, hasta que la
 reconozca.
 
-    propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, por folio, y
-                                                # cuántos más hay donde no liga
+    propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, por folio, cada
+                                                # uno con si espera factura, y cuántos más hay
+                                                # donde no liga
     candidatas(quien, pedido, marcadas=()) -> [Comprobante]  # las facturas que se le pueden
                                                 # ligar, de la más antigua a la más reciente, con
                                                 # sus conceptos (y las marcadas que ya no cuentan)
@@ -120,8 +121,9 @@ Una factura por ligar se propone contra los pedidos emitidos o cerrados de su pr
 tiene su RFC de emisor) y su empresa, en las obras donde quien la mira liga
 (`acceso.LIGAN_FACTURAS`). De cada uno se dice lo que le falta facturar: su total menos lo ya
 facturado, el de su cuadre (`cuadre.facturado`). Es la tabla
-«Pedidos a {proveedor}» del detalle de la factura en la bandeja, que ya no liga: cada pedido enlaza
-a la pestaña «Pedidos por facturar», con él elegido, donde se liga.
+«Pedidos a {proveedor}» del detalle de la factura en la bandeja, que pliega al final los que ya no
+tienen nada por facturar (`Propuesto.espera_factura`) y que ya no liga: cada pedido enlaza a la
+pestaña «Pedidos por facturar», con él elegido, donde se liga.
 
 Cada acción parte de una situación (marcar, de por ligar; regresar, de «no es de pedido»;
 desligar, de ligada) y, si la factura ya no está ahí, se rechaza con `FacturaRechazada` sin
@@ -1774,6 +1776,12 @@ class Propuesto:
     def falta_facturar(self) -> Decimal:
         return self.total - self.ya_facturado
 
+    @property
+    def espera_factura(self) -> bool:
+        """Si le falta por facturar más de un peso, con la regla del cuadre (`cuadre.como_queda`).
+        Si no, ya no tiene nada por facturar: le falta un peso o menos, o ya se rebasó."""
+        return cuadre.como_queda(self.falta_facturar) == cuadre.Queda.FALTA
+
 
 @dataclass(frozen=True)
 class Propuestos:
@@ -1782,9 +1790,11 @@ class Propuestos:
 
 
 def propuestos(quien, factura: Comprobante) -> Propuestos:
-    """Los pedidos a los que `quien` puede ligar `factura`, por el número de su folio. La tabla
-    «Pedidos a {proveedor}» del detalle de una factura en «Por ligar»: cada uno enlaza a la pestaña
-    «Pedidos por facturar», con él elegido, donde se liga."""
+    """Los pedidos a los que `quien` puede ligar `factura`, por el número de su folio, esperen
+    factura o no (`Propuesto.espera_factura`). Los de «Pedidos a {proveedor}», en el detalle de una
+    factura en «Por ligar»: la tabla trae los que la esperan y, al final, plegados, van los que ya
+    no tienen nada por facturar. Cada uno enlaza a la pestaña «Pedidos por facturar», con él
+    elegido, donde se liga."""
     del_proveedor = Pedido.objects.filter(
         empresa=factura.empresa_id,
         proveedor__rfc=factura.rfc_emisor,

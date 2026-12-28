@@ -194,8 +194,8 @@
                 <div class="seccion__cab">
                   <h2 id="pedidos-propuestos">Pedidos a {{ f.proveedor }} <span class="seccion__cuenta">{{ propuestos.pedidos|length }}</span></h2>
                 </div>
-                {% if propuestos.pedidos %}
-                  <div class="tabla tabla--apilada">
+                {% if esperan_factura %}
+                  <div class="tabla tabla--apilada" data-esperan-factura>
                     <table>
                       <thead>
                         <tr>
@@ -207,21 +207,31 @@
                           <th scope="col" class="numero">Falta por facturar</th>
                         </tr>
                       </thead>
-                      <tbody>
-                        {% for p, a_la_pestana in a_la_pestana %}
-                          <tr data-propuesto>
-                            <td><a class="folio" href="{{ a_la_pestana }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
-                            <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
-                            <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
-                            <td data-etiqueta="Total" class="numero" data-total>${{ p.total|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Ya facturado" class="numero" data-ya-facturado>${{ p.ya_facturado|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Falta por facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
-                          </tr>
-                        {% endfor %}
-                      </tbody>
+                      <tbody>{% for p, a_la_pestana in esperan_factura %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
                     </table>
                   </div>
-                {% else %}
+                {% endif %}
+                {% if sin_nada_por_facturar %}
+                  <details class="desglose" data-sin-nada-por-facturar>
+                    <summary data-cuantos-plegados>{{ sin_nada_por_facturar|length }} pedido{{ sin_nada_por_facturar|pluralize }} sin nada por facturar</summary>
+                    <div class="tabla tabla--apilada">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Pedido</th>
+                            <th>Obra</th>
+                            <th>Estado</th>
+                            <th class="numero">Total</th>
+                            <th class="numero">Ya facturado</th>
+                            <th class="numero">Falta por facturar</th>
+                          </tr>
+                        </thead>
+                        <tbody>{% for p, a_la_pestana in sin_nada_por_facturar %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
+                      </table>
+                    </div>
+                  </details>
+                {% endif %}
+                {% if not propuestos.pedidos %}
                   <p class="vacio">Sin pedidos de este proveedor en tus obras.</p>
                 {% endif %}
                 {% if propuestos.otros %}

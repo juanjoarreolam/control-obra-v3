@@ -837,7 +837,9 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 - **Pedidos a {proveedor}** (`facturas.propuestos`): el detalle no liga; se liga desde la
   pestaña «Pedidos por facturar». La tabla muestra los pedidos emitidos o cerrados de su proveedor
   y su empresa en las obras donde quien mira edita pedidos y ve costos, por el número del folio,
-  con su total, lo ya facturado y lo que falta por facturar, sin comparar la factura con ellos;
+  con su total, lo ya facturado y lo que falta por facturar, sin comparar la factura con ellos. Los
+  que ya no tienen nada por facturar (les falta un peso o menos, o ya se rebasaron) van al final,
+  plegados, con su número, las mismas cifras y el mismo enlace; el número del título los cuenta, y
   una nota dice cuántos hay en obras que no ve. Cada pedido enlaza a la pestaña con él elegido y
   esa factura marcada, desplegada y resaltada, en su ancla, y con el filtro por proveedor si lo
   hay; seguir el enlace no liga nada. Marcar «no es de pedido» avanza a la siguiente que espera, sin pasar por las canceladas
