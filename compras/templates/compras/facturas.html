@@ -131,7 +131,7 @@
           <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
             {% for f in facturas %}
               <li data-factura>
-                <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}{{ con_la_busqueda }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
+                <a href="?{{ conserva }}&amp;factura={{ f.pk }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
                   <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
                   <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
                   <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
@@ -248,7 +248,7 @@
                       <button type="submit" class="boton boton--secundario">No es de pedido</button>
                     </form>
                   {% endif %}
-                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;pestana=por_ligar&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
+                  {% if saltar %}<a class="boton boton--secundario" href="?{{ conserva }}&amp;factura={{ saltar.pk }}#detalle" data-saltar>Saltar</a>{% endif %}
                 </div>
               {% endif %}
             {% elif f.situacion == "no_es_de_pedido" and liga %}

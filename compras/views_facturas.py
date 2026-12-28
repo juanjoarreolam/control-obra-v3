@@ -69,7 +69,7 @@ script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres n
 import functools
 from collections.abc import Callable
 from dataclasses import replace
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -93,14 +93,6 @@ from compras import (
     tomar_el_sku,
 )
 from compras import bandeja as bandeja_de_facturas
-from compras.estado_de_la_pestana import (
-    AlLigar,
-    Estado,
-    con_la_factura,
-    del_pedido,
-    direccion,
-    proveedor_del_filtro,
-)
 from compras.models import (
     Comprobante,
     Empresa,
@@ -132,16 +124,16 @@ def bandeja(request):
     return _bandeja(request, request.GET)
 
 
-def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
-    """La bandeja que pide `pedida` (la dirección, `request.GET`, o lo que la arma desde el envío
-    rechazado de ligar: `_la_pestana_rechazada`), con `al_ligar` en el lado derecho del pedido
-    elegido, si se rechazó ligar desde su barra."""
+def _bandeja(request, pedida, *, al_ligar: estado_de_la_pestana.AlLigar | None = None):
+    """La bandeja que pide `pedida` (la dirección, `request.GET`, o la de la pestaña a la que
+    volvería el envío rechazado de ligar: `_la_pestana_rechazada`), con `al_ligar` en el lado
+    derecho del pedido elegido, si se rechazó ligar desde su barra."""
     quien = request.user
     liga = acceso.FACTURAS.exigir_en_alguna(quien)
     factura_pedida = _factura_pedida(quien, pedida.get("factura"))
     empresa = _empresa_pedida(list(Empresa.objects.all()), pedida.get("empresa"))
     del_selector = bandeja_de_facturas.proveedores_de(quien, empresa) if empresa else []
-    proveedor = proveedor_del_filtro(pedida, del_selector)
+    proveedor = estado_de_la_pestana.proveedor_del_filtro(pedida, del_selector)
     pestana = bandeja_de_facturas.PESTANAS.get(
         pedida.get("pestana", bandeja_de_facturas.PEDIDOS_POR_FACTURAR.clave)
     )
@@ -154,11 +146,9 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
         "pestana": pestana,
         "proveedores": del_selector,
         "proveedor": proveedor,
-        # Lo que cada liga de la bandeja agrega a su dirección para conservar el filtro.
+        # Lo que agregan las ligas que solo conservan el filtro.
         "con_el_proveedor": _con_el_proveedor(proveedor),
         "buscado": buscado,
-        # La búsqueda la conservan las ligas de la lista, no las de la empresa ni las pestañas.
-        "con_la_busqueda": _con_la_busqueda(buscado),
         "ultima_corrida": token_del_script.ultima_corrida(),
         "sube": acceso.SUBEN_FACTURAS.en_alguna(quien),
         "liga": liga,  # en alguna obra: marca y regresa a por ligar
@@ -192,17 +182,15 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
         return render(request, "compras/facturas.html", contexto)
 
+    # Lo que llevan el pie, «Saltar» y la liga de cada factura: también la búsqueda, que sueltan las
+    # ligas de la empresa y las de las pestañas. El pie no lleva la factura abierta, porque abriría
+    # su propia página.
+    contexto["conserva"] = _de_la_lista(empresa.pk, pestana.clave, proveedor, buscado)
     if pestana.en_paginas:
         contexto["pagina"] = pagina = bandeja_de_facturas.en_pagina(
             bandeja_de_facturas.con_folio(comprobantes, buscado),
             pedida.get("pagina"),
             factura_pedida,
-        )
-        # Lo que lleva el pie; la factura abierta no, porque abriría su propia página.
-        contexto["conserva"] = urlencode(
-            {"empresa": empresa.pk, "pestana": pestana.clave}
-            | ({"proveedor": proveedor.pk} if proveedor else {})
-            | ({"folio": buscado} if buscado else {})
         )
         comprobantes = pagina.object_list
 
@@ -224,7 +212,8 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
             # Cada uno enlaza a la pestaña de pedidos, con él elegido y esta factura a la vista.
             # Los que ya no tienen nada por facturar van aparte, plegados.
             enlazados = [
-                (p, con_la_factura(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
+                (p, estado_de_la_pestana.con_la_factura(p.pedido, elegida, proveedor))
+                for p in propuestos.pedidos
             ]
             contexto["esperan_factura"] = [par for par in enlazados if par[0].espera_factura]
             contexto["sin_nada_por_facturar"] = [
@@ -240,7 +229,7 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
         # Desligar vive en «Pedidos por facturar»: «Ligadas» enlaza a su pedido ahí, con el filtro
         # por proveedor, a quien lo abre.
         contexto["ligada_en_la_pestana"] = (
-            del_pedido(elegida.pedido, proveedor)
+            estado_de_la_pestana.del_pedido(elegida.pedido, proveedor)
             if acceso.LIGAR_AL_PEDIDO.abre(quien, elegida.pedido.obra)
             else None
         )
@@ -266,9 +255,9 @@ def _pestana_de_pedidos(
     quien,
     empresa: Empresa,
     filas: list[bandeja_de_facturas.PedidoPorFacturar],
-    estado: Estado,
+    estado: estado_de_la_pestana.Estado,
     *,
-    al_ligar: AlLigar | None = None,
+    al_ligar: estado_de_la_pestana.AlLigar | None = None,
 ) -> dict:
     """«Pedidos por facturar» en dos columnas: la lista (`filas`, por el número del folio) y el
     pedido elegido (el de `estado`; sin él, el primero de la lista), con su lado derecho
@@ -362,10 +351,7 @@ def ligar_facturas(request, pk):
     acceso.FACTURAS.exigir_en_alguna(quien)
     pedido = _pedido_elegido(quien, pk)
     estado = estado_de_la_pestana.leer(request.GET, ()).solo_la_seleccion()
-    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, estado.marcadas)
-    resaltada = any(f.pk == estado.resaltada for f in candidatas)
-    ancla = f"candidata-{estado.resaltada}" if resaltada else "detalle"
-    return redirect(direccion(pedido, estado, candidatas, ancla=ancla))
+    return redirect(estado_de_la_pestana.al_volver(quien, pedido, estado, a_la_resaltada=True))
 
 
 def _ligar_las_marcadas(request, pedido: Pedido):
@@ -415,7 +401,7 @@ def _ligar_las_marcadas(request, pedido: Pedido):
         messages.warning(request, LAS_CIFRAS_CAMBIARON)
     if decia_otra_cosa:
         messages.warning(request, LO_MARCADO_CAMBIO)
-    return _la_pestana_rechazada(request, pedido, AlLigar(form, rechazo))
+    return _la_pestana_rechazada(request, pedido, estado_de_la_pestana.AlLigar(form, rechazo))
 
 
 def _las_del_boton(enviado) -> set[int]:
@@ -442,25 +428,17 @@ def _al_volver_de_ligar(request, pedido: Pedido) -> str:
     """Adónde vuelve el envío de ligar que ligó, o el segundo envío (ticket #156): a la pestaña
     con `pedido` elegido y el filtro por proveedor con que se pulsó, sin la selección (lo
     marcado ya se ligó: la barra se va)."""
-    return del_pedido(pedido, _proveedor_enviado(request, pedido))
+    return estado_de_la_pestana.del_pedido(pedido, _proveedor_enviado(request, pedido))
 
 
-def _la_pestana_rechazada(request, pedido: Pedido, al_ligar: AlLigar):
-    """La pestaña, pintada sin redirigir, tras un envío de ligar desde la barra que no ligó: con
-    `pedido` elegido, el filtro por proveedor y la selección que llegaron (`marcada`,
-    `desplegada`, `resaltada` y la barra plegada o desplegada), la barra con las cifras de ahora,
-    el formulario con el mismo token y el motivo de cada factura (`al_ligar`)."""
-    enviado = request.POST
-    pedida = QueryDict(mutable=True)
-    pedida["empresa"] = str(pedido.empresa_id)
-    pedida["pestana"] = bandeja_de_facturas.PEDIDOS_POR_FACTURAR.clave
-    pedida["pedido"] = str(pedido.pk)
-    for clave in ("proveedor", "resaltada", "barra"):
-        if clave in enviado:
-            pedida[clave] = enviado[clave]
-    for clave in ("marcada", "desplegada"):
-        pedida.setlist(clave, enviado.getlist(clave))
-    return _bandeja(request, pedida, al_ligar=al_ligar)
+def _la_pestana_rechazada(request, pedido: Pedido, al_ligar: estado_de_la_pestana.AlLigar):
+    """La pestaña tras un envío de ligar desde la barra que no ligó: la de la dirección a la que
+    volvería una acción que conserva el estado (`estado_de_la_pestana.al_volver`), pintada sin
+    redirigir, con las cifras de ahora, el formulario con el mismo token y el motivo de cada
+    factura (`al_ligar`)."""
+    estado = replace(_estado_enviado(request, pedido), tomar=None)
+    direccion = estado_de_la_pestana.al_volver(request.user, pedido, estado)
+    return _bandeja(request, QueryDict(urlsplit(direccion).query), al_ligar=al_ligar)
 
 
 def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
@@ -535,9 +513,7 @@ def comparar_las_marcadas(request, pk):
     acceso.FACTURAS.exigir_en_alguna(quien)
     pedido = _pedido_elegido(quien, pk)
     estado = _estado_enviado(request, pedido)
-    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, estado.marcadas)
-    ancla = "detalle" if estado.tomar is None else "tomar-sku"
-    return redirect(direccion(pedido, estado, candidatas, ancla=ancla))
+    return redirect(estado_de_la_pestana.al_volver(quien, pedido, estado))
 
 
 @require_POST
@@ -564,7 +540,7 @@ def revisar_estatus_de_las_marcadas(request, pk):
     )
     if revision is not None:
         _lo_que_respondio_el_sat_de_las_marcadas(request, revision)
-    return redirect(direccion(pedido, estado, candidatas))
+    return redirect(estado_de_la_pestana.al_volver(quien, pedido, estado))
 
 
 def preguntar_al_sat[R: facturas.Revision](request, consulta: Callable[[], R]) -> R | None:
@@ -639,8 +615,7 @@ def tomar_sku(request, pk):
                 f"{LAS_CIFRAS_CAMBIARON}",
             )
     estado = _estado_enviado(request, pedido).tras_tomar()
-    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, estado.marcadas)
-    return redirect(direccion(pedido, estado, candidatas))
+    return redirect(estado_de_la_pestana.al_volver(quien, pedido, estado))
 
 
 def _404_si_salio_de_la_app(accion):
@@ -707,8 +682,8 @@ def desligar_factura(request, pk):
     (404 si no). Si ya no está ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`):
     también el segundo envío, que no se protege contra el doble envío (ADR 0032)."""
     # Sin un pk que se lea no hay pedido que buscar: `_pedido_que_se_liga` contesta 404.
-    pk_del_pedido = enviados.entero(request.POST.get("pedido"))
-    pedido = _pedido_que_se_liga(request.user, pk_del_pedido)
+    del_pedido = enviados.entero(request.POST.get("pedido"))
+    pedido = _pedido_que_se_liga(request.user, del_pedido)
     factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
     folio = factura.folio_mostrado
     try:
@@ -717,7 +692,7 @@ def desligar_factura(request, pk):
         messages.error(request, str(rechazo))
     else:
         messages.success(request, f"Desligaste {folio}: {facturas.lo_que_quedo(pedido)}")
-    return redirect(del_pedido(pedido, _proveedor_enviado(request, pedido)))
+    return redirect(estado_de_la_pestana.del_pedido(pedido, _proveedor_enviado(request, pedido)))
 
 
 @require_POST
@@ -843,8 +818,8 @@ def _en_la_bandeja(
     """La bandeja de la empresa de `factura`, en `pestana` (por su clave), con el filtro de
     `proveedor` (sin él, de todos), la búsqueda de `buscado` (vacío, ninguna) y el detalle de
     `elegida` (sin ella, de la primera que espera: `bandeja.primera`)."""
-    url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}&pestana={pestana}"
-    url += _con_el_proveedor(proveedor) + _con_la_busqueda(buscado)
+    lista = _de_la_lista(factura.empresa_id, pestana, proveedor, buscado)
+    url = f"{reverse('compras:facturas')}?{lista}"
     if elegida is not None:
         url += f"&factura={elegida.pk}#detalle"
     return url
@@ -867,13 +842,22 @@ def _folio_buscado(enviado) -> str:
     return enviados.texto(enviado.get("folio")).strip()
 
 
-def _con_la_busqueda(buscado: str) -> str:
-    """Lo que lleva la dirección de la bandeja para conservar la búsqueda de `buscado`."""
-    return f"&{urlencode({'folio': buscado})}" if buscado else ""
+def _de_la_lista(empresa: int, pestana: str, proveedor: Proveedor | None, buscado: str) -> str:
+    """Lo que lleva la dirección de una lista de facturas de la bandeja, ya codificado: la empresa
+    (su pk) y la pestaña (su clave) y, si los hay, el filtro de `proveedor` y la búsqueda de
+    `buscado`. De aquí salen el pie, las ligas a cada factura (`conserva`) y los regresos de las
+    acciones (`_en_la_bandeja`): lo que una lista conserve de más se agrega solo aquí."""
+    pares: list[tuple[str, object]] = [("empresa", empresa), ("pestana", pestana)]
+    if proveedor is not None:
+        pares.append(("proveedor", proveedor.pk))
+    if buscado:
+        pares.append(("folio", buscado))
+    return urlencode(pares)
 
 
 def _con_el_proveedor(proveedor: Proveedor | None) -> str:
-    """Lo que lleva la dirección de la bandeja para conservar el filtro de `proveedor`."""
+    """Lo que cada liga de la bandeja que suelta la búsqueda (la empresa, las pestañas y los
+    pedidos por facturar) agrega a su dirección para conservar el filtro de `proveedor`."""
     return "" if proveedor is None else f"&proveedor={proveedor.pk}"
 
 
@@ -883,10 +867,10 @@ def _proveedor_enviado(request, de: Comprobante | Pedido) -> Proveedor | None:
     respuesta parcial de las casillas, la dirección), como lo lee la bandeja de su empresa: para
     volver a ella con él."""
     enviado, del_selector = _lo_enviado(request, de)
-    return proveedor_del_filtro(enviado, del_selector)
+    return estado_de_la_pestana.proveedor_del_filtro(enviado, del_selector)
 
 
-def _estado_enviado(request, pedido: Pedido) -> Estado:
+def _estado_enviado(request, pedido: Pedido) -> estado_de_la_pestana.Estado:
     """El estado de «Pedidos por facturar» con que se pulsó una acción de `pedido`, el elegido, o
     con que se marcó una casilla: para volver a la pestaña con él."""
     return estado_de_la_pestana.leer(*_lo_enviado(request, pedido))
