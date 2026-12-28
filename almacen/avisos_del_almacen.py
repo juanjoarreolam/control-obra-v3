@@ -65,5 +65,5 @@ def avisar(
         por_obra: dict[Obra, list] = {}
         for usuario in destinatarios.values():
             por_obra.setdefault(la_suya(usuario), []).append(usuario)
-        for una, suyos in por_obra.items():
+        for una, suyos in (por_obra or {obra: []}).items():  # sin nadie, `avisos` lo decide
             avisos.avisar(una, texto, a=suyos, de=de, enlace=enlace(una), abre=abre)
