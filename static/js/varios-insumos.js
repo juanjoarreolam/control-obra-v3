@@ -20,7 +20,8 @@
 //
 // Quitar un insumo lo saca del formulario y de la URL (la de la página y la del envío), así que
 // si el servidor regresa la pantalla con un error ya no aparece. Si la regresa con bloques
-// marcados con data-error (rebasan sin motivo), abre el primero.
+// marcados con data-error (rebasan sin motivo), abre el primero; el error de arriba, si es solo del
+// motivo que falta ([data-errores-de-la-captura][data-falta-motivo]), se quita al escribirlo.
 //
 // Para saber si a un insumo le falta el motivo compara lo tecleado con lo más que se agrega sin
 // motivo, ya convertido a la unidad elegida (data-sin-motivo de su [data-en-unidad]), como
@@ -111,6 +112,7 @@
     var cuenta = nav.querySelector("[data-pasador-cuenta]");
     var puntos = nav.querySelector("[data-pasador-puntos]");
     var lista = revision.querySelector("[data-revision-lista]");
+    var faltaMotivo = formulario.querySelector("[data-errores-de-la-captura][data-falta-motivo]");
     var actual = 0; // el índice del bloque a la vista; bloques.length es la revisión
 
     function enRevision() {
@@ -244,6 +246,7 @@
         // Sin historial no pasa nada: el envío ya va a la URL sin el insumo.
       }
       ir(Math.min(i, bloques.length - 1));
+      alCambiar();
     }
 
     bloques.forEach(function (bloque) {
@@ -277,8 +280,16 @@
       evento.preventDefault();
       ir(actual + 1);
     });
-    formulario.addEventListener("input", dibujarPuntos);
-    formulario.addEventListener("change", dibujarPuntos);
+    function alCambiar() {
+      dibujarPuntos();
+      if (faltaMotivo) {
+        faltaMotivo.hidden = !bloques.some(function (bloque) {
+          return estado(bloque).faltaMotivo;
+        });
+      }
+    }
+    formulario.addEventListener("input", alCambiar);
+    formulario.addEventListener("change", alCambiar);
 
     // El navegador avisa en orden los campos que no valen y después señala el primero: a ese se le
     // abre su bloque, como en static/js/pedido-por-insumo.js.

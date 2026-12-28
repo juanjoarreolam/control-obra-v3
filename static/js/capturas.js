@@ -11,9 +11,9 @@
 // una de otro factor pasa del tope por el residuo de convertir): su aviso compara contra él; las
 // demás capturas, contra data-tope. La requisición trae además data-sin-motivo (lo más que se
 // agrega sin motivo: lo por requisitar, que puede pasar del máx cuando el saldo de la obra es
-// menor) y data-aviso-de-motivo. Este script solo
-// copia esos textos y valores según la unidad elegida y los compara con lo tecleado: nunca
-// multiplica ni divide. Dentro de la captura:
+// menor) y data-aviso-de-motivo, con «{exceso}» (lo tecleado menos lo que queda) y «{pides}» (lo
+// tecleado) por llenar. Este script solo copia esos textos y valores según la unidad elegida y
+// los compara con lo tecleado: nunca multiplica ni divide. Dentro de la captura:
 //
 //   input[name^=cantidad]                        el campo de la cantidad (o …-cantidad, con el
 //                                                prefijo de su formulario, o input[data-cantidad])
@@ -26,7 +26,9 @@
 //   [data-aviso]                                 el aviso de que rebasa el tope (o lo por
 //                                                requisitar: dice cuál)
 //   [data-motivo]                                el campo de motivo (requisición): aparece al
-//                                                rebasar lo por requisitar
+//                                                rebasar lo por requisitar; dentro, lo que dijo
+//                                                el servidor al faltar, [data-falta-motivo], se
+//                                                oculta si el aviso ya lo dice o al escribirlo
 //
 // Un botón [data-todo] (la recepción: «Llegó todo») pulsa el «Máx» de cada captura de su
 // formulario.
@@ -138,6 +140,17 @@
     return Number(unidad.dataset.tope) > 0;
   }
 
+  // A 4 decimales a lo más, con separador de miles, como las cifras de la pantalla.
+  function escribir(n) {
+    return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  }
+
+  function conLoTecleado(texto, tecleado, quedan) {
+    return texto
+      .replace("{exceso}", escribir(tecleado - quedan))
+      .replace("{pides}", escribir(tecleado));
+  }
+
   function revisar(captura) {
     var unidad = elegida(captura);
     var campo = campoDe(captura);
@@ -158,7 +171,7 @@
       // dice el que pide motivo.
       var texto = "";
       if (pideMotivo) {
-        texto = unidad.dataset.avisoDeMotivo;
+        texto = conLoTecleado(unidad.dataset.avisoDeMotivo, tecleado, Number(sinMotivo));
       } else if (rebasa) {
         texto = unidad.dataset.aviso;
       }
@@ -167,6 +180,10 @@
     }
     if (motivo && !motivo.dataset.pedido) {
       motivo.hidden = !pideMotivo;
+    }
+    var falta = motivo && motivo.querySelector("[data-falta-motivo]");
+    if (falta) {
+      falta.hidden = pideMotivo || motivo.querySelector("textarea").value.trim() !== "";
     }
   }
 
@@ -219,6 +236,11 @@
     }
     if (campo) {
       campo.addEventListener("input", function () {
+        revisar(captura);
+      });
+    }
+    if (motivo) {
+      motivo.addEventListener("input", function () {
         revisar(captura);
       });
     }

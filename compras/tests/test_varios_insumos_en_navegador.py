@@ -104,3 +104,78 @@ def test_si_no_vale_la_segunda_lleva_a_ella(paso_4, cemento, arena):
     expect(_cantidad(paso_4, arena)).to_be_focused()
     expect(_bloque(paso_4, cemento)).to_be_hidden()
     expect(paso_4.locator("[data-pasador-cuenta]")).to_have_text("Insumo 2 de 2")
+
+
+# ───── Lo que rebasa: cuánto, y su motivo ─────
+
+
+def _aviso(pagina, insumo):
+    return _bloque(pagina, insumo).locator("[data-aviso][aria-live]")
+
+
+def _motivo(pagina, insumo):
+    return _bloque(pagina, insumo).locator("textarea")
+
+
+def test_el_aviso_dice_por_cuanto_se_pasa_y_el_motivo_va_justo_debajo(paso_4, cemento):
+    _cantidad(paso_4, cemento).fill("4")
+    expect(_aviso(paso_4, cemento)).to_be_hidden()
+    expect(_motivo(paso_4, cemento)).to_be_hidden()
+
+    _cantidad(paso_4, cemento).fill("1250.5")
+
+    expect(_aviso(paso_4, cemento)).to_have_text(
+        "Te pasas por 1,246.5 bulto: pides 1,250.5 y quedan 4. Escribe el motivo."
+    )
+    aviso = _aviso(paso_4, cemento).bounding_box()
+    motivo = _motivo(paso_4, cemento).bounding_box()
+    unidad = _bloque(paso_4, cemento).locator("select").bounding_box()
+    assert aviso["y"] + aviso["height"] <= motivo["y"]
+    # En el escritorio la unidad va al lado; en el celular, debajo del motivo.
+    assert unidad["x"] >= motivo["x"] + motivo["width"]
+    paso_4.set_viewport_size({"width": 390, "height": 844})
+    motivo = _motivo(paso_4, cemento).bounding_box()
+    unidad = _bloque(paso_4, cemento).locator("select").bounding_box()
+    assert unidad["y"] >= motivo["y"] + motivo["height"]
+
+
+def test_sin_el_motivo_regresa_a_ese_campo_y_al_escribirlo_se_quita_el_error(
+    paso_4, requisicion, cemento, arena
+):
+    _escribir_y_revisar(paso_4, "3", "1", cemento, arena)
+    with paso_4.expect_navigation():
+        paso_4.locator("[data-agregar]").click()
+
+    # La arena rebasa por 0.2 m3: se abre su bloque, con el cursor en el motivo, y se dice una vez.
+    error = paso_4.locator("[data-errores-de-la-captura]")
+    expect(error).to_have_text("Arena rebasa el saldo por requisitar: escribe el motivo.")
+    expect(_motivo(paso_4, arena)).to_be_focused()
+    expect(_aviso(paso_4, arena)).to_have_text(
+        "Te pasas por 0.2 m3: pides 1 y quedan 0.8. Escribe el motivo."
+    )
+    expect(_bloque(paso_4, arena).locator("[data-falta-motivo]")).to_be_hidden()
+
+    _motivo(paso_4, arena).press_sequentially("Merma")
+
+    expect(error).to_be_hidden()
+    _bloque(paso_4, arena).locator("[data-siguiente]").click()
+    expect(paso_4.locator("[data-revision]")).to_be_visible()
+    expect(error).to_be_hidden()
+    expect(paso_4.locator(".revision__falta")).to_have_count(0)
+    with paso_4.expect_navigation():
+        paso_4.locator("[data-agregar]").click()
+    agregados = {r.insumo: (r.cantidad, r.motivo_de_exceso) for r in requisicion.renglones.all()}
+    assert agregados == {cemento: (D("3"), ""), arena: (D("1"), "Merma")}
+
+
+def test_si_se_borra_el_motivo_el_error_vuelve(paso_4, cemento, arena):
+    _escribir_y_revisar(paso_4, "3", "1", cemento, arena)
+    with paso_4.expect_navigation():
+        paso_4.locator("[data-agregar]").click()
+    error = paso_4.locator("[data-errores-de-la-captura]")
+    _motivo(paso_4, arena).fill("Merma")
+    expect(error).to_be_hidden()
+
+    _motivo(paso_4, arena).fill("")
+
+    expect(error).to_be_visible()

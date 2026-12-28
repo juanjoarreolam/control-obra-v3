@@ -1361,9 +1361,13 @@ def _en_unidades(insumo, por_requisitar, partes, suyas, maximos, de_la_obra) -> 
 
 def _avisos(nombre, *, sin_motivo, tope, opus, en_la_obra) -> tuple[str, str]:
     """El aviso de rebasar el máx y el de rebasar lo por requisitar de una unidad, con sus cifras
-    ya escritas. `en_la_obra`: None si el saldo de la obra no limita el máx; si lo limita, su
-    equivalente en Opus (vacío en la de Opus)."""
-    de_motivo = f"Rebasa lo por requisitar: {sin_motivo} {nombre}{' ' + opus if opus else ''}."
+    ya escritas. El segundo dice por cuánto se pasa: «{exceso}» y «{pides}» los llena
+    `static/js/capturas.js` con lo tecleado. `en_la_obra`: None si el saldo de la obra no limita el
+    máx; si lo limita, su equivalente en Opus (vacío en la de Opus)."""
+    quedan = f"{sin_motivo} {nombre} {opus}" if opus else sin_motivo
+    de_motivo = (
+        f"Te pasas por {{exceso}} {nombre}: pides {{pides}} y quedan {quedan}. Escribe el motivo."
+    )
     if en_la_obra is None:
         return de_motivo, de_motivo
     return _rebasa_la_obra(nombre, tope, en_la_obra), de_motivo
@@ -1458,6 +1462,7 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos, *, cambio: str
     pide_motivo = {
         i.pk for i in insumos if enviados.texto(request.POST.get(f"motivo-{i.pk}")).strip()
     }
+    falta_motivo = False
     if cambio and form.is_bound:
         form.add_error(None, cambio)
     if request.method == "POST" and form.is_valid():
@@ -1465,9 +1470,11 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos, *, cambio: str
         try:
             requisiciones.agregar_varios(elegida, partidas, por_agregar)
         except requisiciones.FaltaMotivo as error:
+            falta_motivo = True
             for pk, mensaje in error.por_insumo.items():
                 form.add_error(f"motivo-{pk}", mensaje)
                 pide_motivo.add(pk)
+            form.empezar_en_el_motivo(next(i for i in insumos if i.pk in error.por_insumo))
             if len(insumos) > 1:
                 form.add_error(None, str(error))
         except requisiciones.RequisicionRechazada as error:
@@ -1514,6 +1521,8 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos, *, cambio: str
         "todos_los_lotes": _todos_los_lotes(posicion, partidas),
         "bloques": bloques,
         "form": form,
+        # El error de arriba es solo del motivo que falta: con JavaScript se quita al escribirlo.
+        "falta_motivo": falta_motivo,
         "consulta": _consulta(partidas),
         "da_de_alta_unidades": da_de_alta,
     }

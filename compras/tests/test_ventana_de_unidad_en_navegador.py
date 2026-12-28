@@ -107,7 +107,8 @@ def test_dar_de_alta_pza_desde_la_ventana_convierte_lo_escrito_y_deja_lo_demas(
         "74.4048 PZA de 119.0476 de la explosión"
     )
     expect(_aviso(de_la_arena)).to_have_text(
-        "Rebasa lo por requisitar: 74.4047 PZA = 0.5 m3 de Opus."
+        "Te pasas por 148.8096 PZA: pides 223.2143 y quedan 74.4047 PZA = 0.5 m3 de Opus. "
+        "Escribe el motivo."
     )
     expect(de_la_arena.locator("textarea")).to_be_visible()
     expect(de_la_arena.locator("textarea")).to_have_value("Firme del patio")
@@ -153,7 +154,8 @@ def test_el_max_de_la_recien_dada_de_alta_en_dos_lotes_no_pide_un_motivo_de_mas(
     # Control: 99.22 sí lo pide.
     campo.fill("99.22")
     expect(_aviso(bloque)).to_have_text(
-        "Rebasa lo por requisitar: 99.2112 PZA = 0.6667 m3 de Opus."
+        "Te pasas por 0.0088 PZA: pides 99.22 y quedan 99.2112 PZA = 0.6667 m3 de Opus. "
+        "Escribe el motivo."
     )
     expect(bloque.locator("[data-motivo]")).to_be_visible()
 

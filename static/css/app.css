@@ -1960,7 +1960,6 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .bloque__campos .en-linea { flex-direction: row; flex-wrap: nowrap; align-items: center; }
 @media (min-width: 48rem) {
   .bloque__campos.campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bloque__campos.campos > [data-motivo] { grid-column: 1 / -1; }
 }
 
 /* ───────────── Cotizaciones ───────────── */
