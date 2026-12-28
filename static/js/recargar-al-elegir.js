@@ -45,9 +45,10 @@
 // gana, y lo que no llevó (lo que esa página no muestra) sigue del envío anterior, tras cualquier
 // número de rechazos. La que trae la marca por recargar o por «Atrás» olvida, como cualquier otra.
 //
-// Un formulario con data-no-recordar (las casillas de compras/_pedido_elegido.html) se queda fuera:
-// lo suyo es del pedido que la página muestra, y la página nueva puede mostrar otro. Llega como la
-// pinta el servidor.
+// Un formulario con data-no-recordar se queda fuera y llega como lo pinta el servidor: las casillas
+// de compras/_pedido_elegido.html, porque son del pedido que la página muestra y la página nueva
+// puede mostrar otro, y la búsqueda por folio de compras/facturas.html, porque lo escrito sin
+// buscar no es lo que la lista trae.
 //
 // Un formulario con data-preguntar-al-elegir (ticket #661; presupuesto/partidas.html) no recuerda:
 // con cambios sin guardar en los demás formularios, su selector pregunta antes en la emergente

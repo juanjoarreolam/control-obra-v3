@@ -6,14 +6,13 @@ reimplementa la regla de emparejar: solo arma lo que se pinta.
 
     de(comparacion, *, ve_costos) -> LoQueTiene   # la comparación del pedido, sin las que se suman
 
-Lo que queda se mide contra lo que sigue pedido (lo emitido menos lo cancelado). En una línea de
-un empate de un concepto de una ligada no se sabe cuánto queda, ni en una que recibió de las
-ligadas algo en una unidad que no es segura contra la suya («dos cantidades»): las cantidades no
-se suman. El precio de cada línea llega solo con `ve_costos` (quien ve costos en la obra del
-pedido); lo recibido, lo ya facturado y lo que queda son cantidades y llegan a todos. A quien no
-ve costos, lo ya facturado sale de la comparación pedida sin costos, que solo empareja por SKU y
-por cantidad (enmienda del 2026-12-21 del ADR 0034): nada de lo que se le pinta depende de un
-precio ni de un importe.
+Lo que queda se mide contra lo que sigue pedido (lo emitido menos lo cancelado). Cuánto es, o por
+qué no se sabe (un empate de una ligada, o dos cantidades), lo contesta la comparación
+(`LineaComparada.cuanto_queda`): aquí no se decide. El precio de cada línea llega solo con
+`ve_costos` (quien ve costos en la obra del pedido); lo recibido, lo ya facturado y lo que queda
+son cantidades y llegan a todos. A quien no ve costos, lo ya facturado sale de la comparación
+pedida sin costos, que solo empareja por SKU y por cantidad (enmienda del 2026-12-21 del ADR 0034):
+nada de lo que se le pinta depende de un precio ni de un importe.
 
 No lee nada: pinta la comparación por línea del pedido sin ninguna que se sume
 (`comparacion_por_linea.de(pedido, ve_costos=...)`, que la pestaña lee junto con la de las
@@ -23,7 +22,7 @@ marcadas, con el mismo `ve_costos`).
 from dataclasses import dataclass
 from decimal import Decimal
 
-from compras.comparacion_por_linea import Comparacion, LineaComparada
+from compras.comparacion_por_linea import Comparacion, CuantoQueda, LineaComparada
 
 
 @dataclass(frozen=True)
@@ -31,8 +30,8 @@ class LineaQueTiene:
     """Una línea del pedido: su número (desde 1), lo que sigue pedido y lo emitido en su unidad,
     su precio (None a quien no ve costos), lo recibido neto, lo ya facturado en su unidad (y lo
     que llegó en otras unidades, `en_otras_unidades`, que no se suma), los folios de las ligadas
-    que la cubren y lo que queda (None si no se sabe: un empate de una ligada o dos cantidades;
-    negativo si las ligadas rebasan lo que sigue pedido)."""
+    que la cubren y lo que queda, como lo contesta la comparación (la cantidad, o por qué no se
+    sabe)."""
 
     numero: int
     clave: str
@@ -46,13 +45,7 @@ class LineaQueTiene:
     ya_facturado: Decimal
     en_otras_unidades: tuple[tuple[Decimal, str], ...]
     facturas: tuple[str, ...]
-    queda: Decimal | None
-    en_empate: bool
-
-    @property
-    def rebasa(self) -> Decimal | None:
-        """Por cuánto rebasan las ligadas lo que sigue pedido, o None si no lo rebasan."""
-        return -self.queda if self.queda is not None and self.queda < 0 else None
+    cuanto_queda: CuantoQueda
 
 
 @dataclass(frozen=True)
@@ -93,6 +86,5 @@ def _linea(linea: LineaComparada, *, ve_costos: bool) -> LineaQueTiene:
         ya_facturado=ya.cantidad,
         en_otras_unidades=ya.otras,
         facturas=linea.folios_de_las_ligadas,
-        queda=None if linea.no_se_sabe_cuanto_queda or ya.otras else linea.queda.cantidad,
-        en_empate=linea.no_se_sabe_cuanto_queda,
+        cuanto_queda=linea.cuanto_queda,
     )

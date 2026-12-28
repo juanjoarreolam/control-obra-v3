@@ -156,6 +156,25 @@ def test_una_ruta_que_no_abre_no_cambia_las_demas_filas(capsys, archivos_en_memo
     assert sin_tiempos(sola[avance])[2:4] == ["0", "0"]
 
 
+def test_la_ultima_columna_dice_los_kb_de_la_pagina(capsys, client, archivos_en_memoria):
+    """Lo que pesa lo que contesta, sin comprimir: la hoja de un lote y el inicio, que pesan
+    distinto."""
+    g = arboleda()
+    hoja = reverse("avance:lote", args=[g.presupuesto.pk, g.muros(1).lote_id])
+    inicio = reverse("inicio")
+    client.force_login(g.residente)
+    pesan = {ruta: f"{len(client.get(ruta).content) / 1024:.1f}" for ruta in (hoja, inicio)}
+
+    salida = _correr(
+        capsys, "--usuario", "residente", "--corridas", "2", "--ruta", hoja, "--ruta", inicio
+    )
+
+    (encabezado,) = [r for r in salida.splitlines() if r.startswith("| Pantalla")]
+    assert encabezado.endswith("| KB |")
+    assert {ruta: celdas[-1] for ruta, celdas in _filas_de_la_tabla(salida).items()} == pesan
+    assert pesan[hoja] != pesan[inicio]
+
+
 def test_un_lote_sin_partidas_que_se_capturen_no_se_mide(capsys, archivos_en_memoria):
     g = arboleda(con_partidas=False)
     lote = Lote.objects.get(
@@ -168,7 +187,7 @@ def test_un_lote_sin_partidas_que_se_capturen_no_se_mide(capsys, archivos_en_mem
     )
 
     captura = f"Guardar una captura desde la hoja de avance del lote {lote.pk}"
-    assert filas[captura] == ["sin datos: no se midió", "", "", "", "", "", ""]
+    assert filas[captura] == ["sin datos: no se midió", "", "", "", "", "", "", ""]
     # Control: la hoja de ese lote abre y se mide; lo que falta es qué capturar.
     assert filas[hoja][0] == str(_script().CORRIDAS)
 
@@ -256,7 +275,7 @@ def test_un_lote_con_todo_al_100_no_mide_su_captura_y_las_demas_se_miden(
         )
     )
 
-    assert filas[_captura(al_100)] == ["sin datos: no se midió", "", "", "", "", "", ""]
+    assert filas[_captura(al_100)] == ["sin datos: no se midió", "", "", "", "", "", "", ""]
     # Control: la captura del otro lote y la hoja del que está al 100 sí se miden.
     assert filas[_captura(otro)][0] == "2"
     assert filas[hoja][0] == "2"
@@ -387,7 +406,7 @@ def test_programar_en_los_lotes_de_un_presupuesto_que_no_existe_no_se_mide(
         _correr(capsys, "--usuario", "control", "--varios-lotes", "999999", "--ruta", avance)
     )
 
-    assert filas[_varios_lotes(999_999)] == ["sin datos: no se midió", "", "", "", "", "", ""]
+    assert filas[_varios_lotes(999_999)] == ["sin datos: no se midió", "", "", "", "", "", "", ""]
     # Control: la ruta de la misma corrida sí se mide.
     assert filas[avance][0] == str(_script().CORRIDAS)
 
@@ -417,6 +436,7 @@ def test_programar_en_los_lotes_de_un_presupuesto_sin_lotes_no_se_mide(
 
     assert filas[_varios_lotes(sin_lotes.presupuesto.pk)] == [
         "sin datos: no se midió",
+        "",
         "",
         "",
         "",
@@ -471,6 +491,19 @@ def test_el_tiempo_en_la_base_es_la_suma_de_lo_que_tarda_cada_consulta(
     assert fila.mediana_ms == pytest.approx(fila.consultas * 0.2 + 0.1)
 
 
+def test_mide_como_dice_su_docstring_con_el_allowed_hosts_de_omision(
+    capsys, settings, archivos_en_memoria
+):
+    """El de `config.settings`, sin el `testserver` que pytest le suma y una corrida a mano no."""
+    settings.ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+    g = arboleda()
+    hoja = reverse("avance:lote", args=[g.presupuesto.pk, g.muros(1).lote_id])
+
+    salida = _correr(capsys, "--usuario", "residente", "--corridas", "1", "--ruta", hoja)
+
+    assert _filas_de_la_tabla(salida)[hoja][0] == "1"
+
+
 def test_contra_una_base_que_no_es_local_no_mide_nada():
     entorno = {**os.environ, "POSTGRES_HOST": "db.invalid", "PYTHONIOENCODING": "utf-8"}
 
@@ -494,6 +527,6 @@ def test_contra_una_base_que_no_es_local_no_mide_nada():
 
 def test_una_base_local_si_se_mide():
     script = _script()
-    assert script.no_es_local({"HOST": "127.0.0.1"}) == ""
-    assert script.no_es_local({"HOST": "localhost"}) == ""
-    assert "no es local" in script.no_es_local({"HOST": "servidor.render.com"})
+    assert script.no_es_local({"HOST": "127.0.0.1"}, "no mido nada") == ""
+    assert script.no_es_local({"HOST": "localhost"}, "no mido nada") == ""
+    assert "no es local" in script.no_es_local({"HOST": "servidor.render.com"}, "no mido nada")

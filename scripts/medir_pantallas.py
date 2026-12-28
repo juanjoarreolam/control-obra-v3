@@ -1,7 +1,8 @@
 """Mide pantallas de la app contra la base del `.env`: cuánto tardan, cuántas consultas hacen,
 cuánto de eso es la base, cuántas veces arman el árbol del presupuesto y leen todas sus
-partidas vigentes (`tests/consultas.py`) y qué consultas se repiten (spec #581, tickets #583 y
-#589). Lo corre una persona, contra una copia local de la base.
+partidas vigentes (`tests/consultas.py`), qué consultas se repiten y cuántos KB pesa lo que
+contesta, sin comprimir (spec #581, tickets #583 y #589; los KB, v3#198). Lo corre una persona,
+contra una copia local de la base.
 
     uv run python scripts/medir_pantallas.py --usuario control \\
         --ruta /avance/presupuesto/3/lote/7/ --ruta /programa/presupuesto/3/lote/7/ \\
@@ -72,6 +73,7 @@ class Fila:
     arboles: int = 0
     lecturas: int = 0
     repetidas: list[tuple[str, int]] = field(default_factory=list)
+    kb: float = 0.0  # lo que pesa la respuesta, sin comprimir
     sin_datos: str = ""
 
 
@@ -97,6 +99,7 @@ class _Corrida:
     segundos: float
     en_la_base: float  # segundos
     consultas: list["Consulta"]  # el SQL de cada una y lo que trajo
+    bytes: int  # los de la respuesta, sin comprimir
 
 
 class _Reloj:
@@ -118,19 +121,26 @@ def _por_un_error(error: Exception) -> str:
     return f"{SIN_DATOS} ({type(error).__name__}: {error})"
 
 
-def main(argv=None) -> int:
+def arrancar(lector: argparse.ArgumentParser, argv) -> tuple[argparse.Namespace, dict]:
+    """Lo que `lector` lee de `argv` y la base de `settings.DATABASES`, con Django listo. Arranca
+    también `scripts/sembrar_facturas_para_medir.py`."""
     # Windows escribe con la página de códigos local cuando la salida va a un tubo.
     for flujo in (sys.stdout, sys.stderr):
         if hasattr(flujo, "reconfigure"):
             flujo.reconfigure(encoding="utf-8")
-    argumentos = _argumentos(argv)
+    argumentos = lector.parse_args(argv)
     sys.path.insert(0, str(RAIZ))
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
     import django
     from django.conf import settings
 
     django.setup()
-    if motivo := no_es_local(settings.DATABASES["default"]):
+    return argumentos, settings.DATABASES["default"]
+
+
+def main(argv=None) -> int:
+    argumentos, base = arrancar(_lector(), argv)
+    if motivo := no_es_local(base, "no mido nada"):
         print(motivo, file=sys.stderr)
         return 1
     from django.contrib.auth import get_user_model
@@ -146,11 +156,11 @@ def main(argv=None) -> int:
         corridas=argumentos.corridas,
         sin_jit=argumentos.sin_jit,
     )
-    print(tabla(filas, sin_jit=argumentos.sin_jit, base=settings.DATABASES["default"]["NAME"]))
+    print(tabla(filas, sin_jit=argumentos.sin_jit, base=base["NAME"]))
     return 0
 
 
-def _argumentos(argv) -> argparse.Namespace:
+def _lector() -> argparse.ArgumentParser:
     lector = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     lector.add_argument("--usuario", required=True)
     lector.add_argument("--ruta", action="append", default=[])
@@ -160,15 +170,16 @@ def _argumentos(argv) -> argparse.Namespace:
     lector.add_argument("--varios-lotes", action="append", type=int, default=[])
     lector.add_argument("--corridas", type=int, default=CORRIDAS)
     lector.add_argument("--sin-jit", action="store_true")
-    return lector.parse_args(argv)
+    return lector
 
 
-def no_es_local(base: dict) -> str:
-    """Por qué no se mide contra esa base (la de `settings.DATABASES`); vacío si es local."""
+def no_es_local(base: dict, y_entonces: str) -> str:
+    """Por qué no se corre contra esa base (la de `settings.DATABASES`) y qué no se hace
+    (`y_entonces`); vacío si es local."""
     servidor = base.get("HOST") or ""
     if servidor in LOCALES:
         return ""
-    return f"La base del .env no es local (POSTGRES_HOST={servidor}): no mido nada."
+    return f"La base del .env no es local (POSTGRES_HOST={servidor}): {y_entonces}."
 
 
 def medir(
@@ -196,7 +207,9 @@ def medir(
             if sin_jit:
                 with connection.cursor() as cursor:
                     cursor.execute("SET LOCAL jit = off")
-            cliente = Client()
+            # A `localhost`, que está en el `ALLOWED_HOSTS` de omisión: `testserver`, el del
+            # cliente de pruebas, solo lo admite pytest.
+            cliente = Client(SERVER_NAME="localhost")
             cliente.force_login(usuario)
             pendientes: list[tuple[str, Callable[[], _Peticion]]] = [
                 (ruta, lambda ruta=ruta: _Peticion(ruta)) for ruta in rutas
@@ -268,6 +281,7 @@ def _medir_una(cliente, nombre: str, armar: Callable[[], "_Peticion"], corridas:
         arboles=conteo.arboles,
         lecturas=conteo.lecturas,
         repetidas=_repetidas([consulta.sql for consulta in ultima]),
+        kb=contadas[-1].bytes / 1024,
     )
 
 
@@ -291,7 +305,7 @@ def _una_corrida(cliente, peticion: "_Peticion") -> _Corrida | None:
         transaction.set_rollback(True)
     if respuesta.status_code != peticion.esperada:
         return None
-    return _Corrida(tardo, reloj.segundos, anotadas)
+    return _Corrida(tardo, reloj.segundos, anotadas, len(respuesta.content))
 
 
 def _captura(cliente, bucket, lote_pk: int) -> "_Peticion":
@@ -467,22 +481,23 @@ def tabla(filas: list[Fila], *, sin_jit: bool = False, base: str = "") -> str:
     """Las filas en una tabla de Markdown, para pegar en un issue."""
     encabezado = (
         f"Base `{base}`, JIT {'apagado' if sin_jit else 'encendido'}. Tiempos en ms; "
-        "las consultas, los árboles y las lecturas, de la última corrida.\n\n"
+        "las consultas, los árboles, las lecturas y los KB (sin comprimir), de la última "
+        "corrida.\n\n"
         "| Pantalla | Corridas | Mediana | Consultas | En la base | Árboles | Lecturas "
-        "de todas las partidas vigentes | Las que más se repiten |\n"
-        "|---|---:|---:|---:|---:|---:|---:|---|\n"
+        "de todas las partidas vigentes | Las que más se repiten | KB |\n"
+        "|---|---:|---:|---:|---:|---:|---:|---|---:|\n"
     )
     renglones = []
     for fila in filas:
         if fila.sin_datos:
-            vacias = " | " * 6
+            vacias = " | " * 7
             renglones.append(f"| {_celda(fila.pantalla)} | {fila.sin_datos}{vacias} |")
             continue
         repetidas = "<br>".join(f"`{_celda(sql)}` ×{n}" for sql, n in fila.repetidas)
         renglones.append(
             f"| {_celda(fila.pantalla)} | {fila.corridas} | {fila.mediana_ms:.0f} "
             f"| {fila.consultas} | {fila.en_la_base_ms:.0f} | {fila.arboles} | {fila.lecturas} "
-            f"| {repetidas} |"
+            f"| {repetidas} | {fila.kb:.1f} |"
         )
     return encabezado + "\n".join(renglones)
 

@@ -40,21 +40,35 @@
           <a class="avance__paso" href="?empresa={{ empresa.pk }}&amp;pestana={{ p.clave }}{{ con_el_proveedor }}" data-pestana="{{ p.clave }}"{% if p == pestana %} aria-current="page"{% endif %}>{{ p.texto }} <span class="bandeja__cuenta">{{ cuenta }}</span></a>
         {% endfor %}
       </nav>
-      {% comment %}El filtro por proveedor (ticket #122): los proveedores de lo que quien mira ve en esta empresa (`bandeja.proveedores_de`). Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`); viajan la empresa y la pestaña.{% endcomment %}
-      <form method="get" class="en-linea filtros" data-filtro-de-proveedor data-recargar-al-elegir>
-        <input type="hidden" name="empresa" value="{{ empresa.pk }}">
-        <input type="hidden" name="pestana" value="{{ pestana.clave }}">
-        <label for="proveedor" data-etiqueta-del-filtro>Proveedor</label>
-        <select name="proveedor" id="proveedor">
-          <option value="" data-opcion{% if not proveedor %} selected{% endif %}>Todos</option>
-          {% for p in proveedores %}<option value="{{ p.pk }}" data-opcion{% if p == proveedor %} selected{% endif %}>{{ p.nombre }} · {{ p.por_ligar }} por ligar</option>{% endfor %}
-        </select>
-        <button type="submit" class="boton boton--secundario">Ver</button>
-      </form>
+      <div class="bandeja__filtros">
+        {% comment %}El filtro por proveedor (ticket #122): los proveedores de lo que quien mira ve en esta empresa (`bandeja.proveedores_de`). Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`); viajan la empresa, la pestaña y lo que se busca.{% endcomment %}
+        <form method="get" class="en-linea filtros" data-filtro-de-proveedor data-recargar-al-elegir>
+          <input type="hidden" name="empresa" value="{{ empresa.pk }}">
+          <input type="hidden" name="pestana" value="{{ pestana.clave }}">
+          {% if buscado %}<input type="hidden" name="folio" value="{{ buscado }}">{% endif %}
+          <label for="proveedor" data-etiqueta-del-filtro>Proveedor</label>
+          <select name="proveedor" id="proveedor">
+            <option value="" data-opcion{% if not proveedor %} selected{% endif %}>Todos</option>
+            {% for p in proveedores %}<option value="{{ p.pk }}" data-opcion{% if p == proveedor %} selected{% endif %}>{{ p.nombre }} · {{ p.por_ligar }} por ligar</option>{% endfor %}
+          </select>
+          <button type="submit" class="boton boton--secundario">Ver</button>
+        </form>
+        {% if pestana.en_paginas %}
+          {% comment %}La búsqueda por folio (ticket #200, `bandeja.con_folio`), solo en «Ligadas» y «No son de pedido»: en su propio formulario, que se envía con su botón. Lleva `data-no-recordar`: lo que se escribió y no se buscó no reaparece al cambiar de proveedor, porque la lista no lo seguiría (`static/js/recargar-al-elegir.js`).{% endcomment %}
+          <form method="get" class="en-linea buscador" data-buscar-folio data-no-recordar>
+            <input type="hidden" name="empresa" value="{{ empresa.pk }}">
+            <input type="hidden" name="pestana" value="{{ pestana.clave }}">
+            {% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
+            <label for="folio">Folio</label>
+            <input type="search" name="folio" id="folio" value="{{ buscado }}">
+            <button type="submit" class="boton boton--secundario">Buscar</button>
+          </form>
+        {% endif %}
+      </div>
     </div>
 
     {% if pestana.de_pedidos %}
-      {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`views_facturas._lado_derecho`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
+      {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`estado_de_la_pestana.pestana`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
       <p class="tenue" data-que-pedidos>Solo pedidos de proveedores con facturas por ligar. Los demás están en el Cuadre de los pedidos de cada obra.</p>
       {% if pedido_elegido %}
         {% comment %}htmx, solo con un pedido elegido: lo usa la barra de lo marcado (ticket #155).{% endcomment %}
@@ -113,19 +127,22 @@
       </section>
     {% elif facturas %}
       <div class="bandeja__dos">
-        <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
-          {% for f in facturas %}
-            <li data-factura>
-              <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
-                <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
-                <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
-                <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
-                {% if f.sustituida_por %}<span class="etiqueta etiqueta--cancelada" data-sustituida>Sustituida por {{ f.sustituida_por.folio_mostrado }}</span>{% endif %}
-                {% if f.pagos_que_la_nombran and not f.pedido_id %}<span class="tenue" data-con-pagos>Con pagos de {{ f.pagos_que_la_nombran|pesos }}</span>{% endif %}
-              </a>
-            </li>
-          {% endfor %}
-        </ul>
+        <div class="bandeja__columna">
+          <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
+            {% for f in facturas %}
+              <li data-factura>
+                <a href="?{{ conserva }}&amp;factura={{ f.pk }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
+                  <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
+                  <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+                  <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
+                  {% if f.sustituida_por %}<span class="etiqueta etiqueta--cancelada" data-sustituida>Sustituida por {{ f.sustituida_por.folio_mostrado }}</span>{% endif %}
+                  {% if f.pagos_que_la_nombran and not f.pedido_id %}<span class="tenue" data-con-pagos>Con pagos de {{ f.pagos_que_la_nombran|pesos }}</span>{% endif %}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+          {% include "_paginas.html" %}
+        </div>
 
         {% with f=elegida %}
           <section class="bandeja__detalle" id="detalle" aria-labelledby="factura-elegida" data-detalle>
@@ -146,9 +163,9 @@
             </dl>
             {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
             <form method="post" action="{% url 'compras:revisar_estatus_de_la_factura' f.pk %}" class="bandeja__estatus" data-revisar-estatus>
-              {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
+              {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}{% if buscado %}<input type="hidden" name="folio" value="{{ buscado }}">{% endif %}
               <span class="tenue">{% if f.consultado_en %}Estatus consultado en el SAT el {{ f.consultado_en|date:"j M Y, H:i" }}{% else %}Su estatus aún no se ha podido consultar en el SAT{% endif %}</span>
-              <button type="submit" class="boton boton--secundario">Revisar estatus</button>
+              <button type="submit" class="boton boton--secundario" data-revisar-la-factura>Revisar estatus</button>
             </form>
             {% if f.cancelado and f.situacion == "por_ligar" %}<p class="bandeja__decision" data-cancelada>Cancelada en el SAT: ya no se liga a un pedido.</p>
             {% elif f.no_encontrado and f.situacion == "por_ligar" %}<p class="bandeja__decision" data-no-encontrada>El SAT no la encuentra: no cuenta ni se liga hasta que la reconozca. Se vuelve a consultar cada vez que sube el script.</p>
@@ -194,34 +211,26 @@
                 <div class="seccion__cab">
                   <h2 id="pedidos-propuestos">Pedidos a {{ f.proveedor }} <span class="seccion__cuenta">{{ propuestos.pedidos|length }}</span></h2>
                 </div>
-                {% if propuestos.pedidos %}
-                  <div class="tabla tabla--apilada">
+                {% if esperan_factura %}
+                  <div class="tabla tabla--apilada" data-esperan-factura>
                     <table>
-                      <thead>
-                        <tr>
-                          <th scope="col">Pedido</th>
-                          <th scope="col">Obra</th>
-                          <th scope="col">Estado</th>
-                          <th scope="col" class="numero">Total</th>
-                          <th scope="col" class="numero">Ya facturado</th>
-                          <th scope="col" class="numero">Falta por facturar</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {% for p, a_la_pestana in a_la_pestana %}
-                          <tr data-propuesto>
-                            <td><a class="folio" href="{{ a_la_pestana }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
-                            <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
-                            <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
-                            <td data-etiqueta="Total" class="numero" data-total>${{ p.total|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Ya facturado" class="numero" data-ya-facturado>${{ p.ya_facturado|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Falta por facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
-                          </tr>
-                        {% endfor %}
-                      </tbody>
+                      {% include "compras/_encabezado_de_pedidos_a_proveedor.html" %}
+                      <tbody>{% for p, a_la_pestana in esperan_factura %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
                     </table>
                   </div>
-                {% else %}
+                {% endif %}
+                {% if sin_nada_por_facturar %}
+                  <details class="desglose" data-sin-nada-por-facturar>
+                    <summary data-cuantos-plegados>{{ sin_nada_por_facturar|length }} pedido{{ sin_nada_por_facturar|pluralize }} sin nada por facturar</summary>
+                    <div class="tabla tabla--apilada">
+                      <table>
+                        {% include "compras/_encabezado_de_pedidos_a_proveedor.html" %}
+                        <tbody>{% for p, a_la_pestana in sin_nada_por_facturar %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
+                      </table>
+                    </div>
+                  </details>
+                {% endif %}
+                {% if not propuestos.pedidos %}
                   <p class="vacio">Sin pedidos de este proveedor en tus obras.</p>
                 {% endif %}
                 {% if propuestos.otros %}
@@ -239,13 +248,13 @@
                       <button type="submit" class="boton boton--secundario">No es de pedido</button>
                     </form>
                   {% endif %}
-                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;pestana=por_ligar&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
+                  {% if saltar %}<a class="boton boton--secundario" href="?{{ conserva }}&amp;factura={{ saltar.pk }}#detalle" data-saltar>Saltar</a>{% endif %}
                 </div>
               {% endif %}
             {% elif f.situacion == "no_es_de_pedido" and liga %}
               <form method="post" action="{% url 'compras:regresar_factura' f.pk %}" class="acciones" data-regresar>
                 {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
-                <button type="submit" class="boton boton--secundario">Regresar a por ligar</button>
+                <button type="submit" class="boton boton--secundario" data-regresar-la-factura>Regresar a por ligar</button>
               </form>
             {% endif %}
             {% if sube and f.situacion != "ligada" and not f.pagos_que_la_nombran %}<p class="bandeja__decision"><a href="{% url 'compras:sacar_comprobante' f.pk %}" data-sacar>Sacar de la app</a> <span class="tenue">si no debió entrar</span></p>{% endif %}

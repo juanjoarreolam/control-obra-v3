@@ -25,6 +25,13 @@ y cuenta recibe a quien mira.
                                                    # por facturar, por el número de su folio
     de(quien, empresa, pestana, proveedor=None) -> QuerySet[Comprobante]  # los que ve en la
                                                    # pestaña, con `proveedor` (su nombre)
+    con_folio(facturas, buscado) -> QuerySet[Comprobante]  # de las de «Ligadas» o «No son de
+                                                   # pedido», las que lo traen en su serie y
+                                                   # folio o, sin ninguno de los dos, en su UUID
+    en_pagina(facturas, numero, factura=None) -> Page  # de las de «Ligadas» o «No son de pedido»
+                                                   # (`Pestana.en_paginas`), 100, la más nueva
+                                                   # primero: la página `numero` o, si `factura`
+                                                   # está entre ellas, la suya
     egresos_y_pagos(quien, comprobantes) -> list[EgresoOPago]  # con las facturas que relaciona
                                                    # cada uno y, de cada egreso, su pedido y por
                                                    # qué no resta de él
@@ -40,6 +47,14 @@ y cuenta recibe a quien mira.
 Cada comprobante sale en una sola pestaña: una factura, en la de su situación; un egreso o un
 complemento de pago, en la última. La primera pestaña no es de comprobantes sino de pedidos
 («Pedidos por facturar», `pedidos_por_facturar`): para empezar por el pedido y no por la factura.
+Su número sale en las cinco pestañas, y para calcularlo la base descarta los pedidos ya facturados
+completos sin leer sus renglones (`por_pagar.con_falta_por_facturar`).
+«Ligadas» y «No son de pedido» guardan toda la historia de la empresa y van en páginas
+(`en_pagina`), de la más nueva a la más antigua; las demás listas van enteras, y las de
+comprobantes, de la más antigua a la más nueva. Los números de las pestañas cuentan todas las
+páginas. Esas dos también se buscan por folio (`con_folio`), en todas sus páginas y entre lo que
+quien mira ve de la empresa y el proveedor elegidos; la búsqueda no cambia ningún número: ni los de
+las pestañas, ni los de las empresas, ni el del menú.
 Un comprobante lo ve el administrador (`acceso.SUBEN_FACTURAS`), y quien liga
 (`acceso.LIGAN_FACTURAS`: edita pedidos y ve costos) en alguna obra donde esa empresa le emitió un
 pedido a su proveedor (ADR 0002, enmienda del 2026-12-15): uno con fecha de emisión, que puede
@@ -60,9 +75,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import ClassVar
 
+from django.core.paginator import Page, Paginator
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Concat
 
-from compras import acceso, cuadre, proveedores
+from compras import acceso, cuadre, por_pagar, proveedores
 from compras.models import (
     Comprobante,
     Empresa,
@@ -75,6 +92,8 @@ from compras.models import (
 
 # Los pedidos a los que se ligan facturas (`compras.facturas`, que la toma de aquí).
 PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+# Las facturas de cada página de «Ligadas» y de «No son de pedido» (`en_pagina`).
+FACTURAS_POR_PAGINA = 100
 # Quien lee en la bandeja el folio de un pedido, por su obra: quien abre sus pedidos y quien lo
 # abre en «Pedidos por facturar» (el administrador, todos).
 LEEN_EL_PEDIDO = acceso.PEDIDOS.quien_abre | acceso.LIGAR_AL_PEDIDO.quien_abre
@@ -88,6 +107,7 @@ class Pestana:
     texto: str
     filtro: Q
     de_facturas: bool = True  # sus comprobantes son facturas: lista y detalle
+    en_paginas: bool = False  # su lista crece sin tope: va en páginas (`en_pagina`)
     de_pedidos: ClassVar[bool] = False
 
 
@@ -99,6 +119,7 @@ class PestanaDePedidos:
     clave: str
     texto: str
     de_facturas: ClassVar[bool] = False
+    en_paginas: ClassVar[bool] = False
     de_pedidos: ClassVar[bool] = True
 
 
@@ -113,9 +134,12 @@ PESTANAS: dict[str, Pestana | PestanaDePedidos] = {
     for p in (
         PEDIDOS_POR_FACTURAR,
         Pestana("por_ligar", "Por ligar", _facturas(SituacionDeLaFactura.POR_LIGAR)),
-        Pestana("ligadas", "Ligadas", _facturas(SituacionDeLaFactura.LIGADA)),
+        Pestana("ligadas", "Ligadas", _facturas(SituacionDeLaFactura.LIGADA), en_paginas=True),
         Pestana(
-            "no_son_de_pedido", "No son de pedido", _facturas(SituacionDeLaFactura.NO_ES_DE_PEDIDO)
+            "no_son_de_pedido",
+            "No son de pedido",
+            _facturas(SituacionDeLaFactura.NO_ES_DE_PEDIDO),
+            en_paginas=True,
         ),
         Pestana(
             "egresos_y_pagos",
@@ -260,8 +284,9 @@ def pedidos_por_facturar(
     `test_pedidos_por_facturar.py::test_sale_con_la_regla_de_las_candidatas`.
     Van por el número de su folio, de menor a mayor (el folio es de la empresa, como la pestaña):
     el PE-98 antes que el PE-412. No compara sus candidatas con sus líneas: no dice cuáles se le
-    parecen. Las consultas de `cuadre.faltas_por_facturar`, más dos, sean cuantos sean los
-    pedidos y sus candidatas."""
+    parecen. De los ya facturados completos no lee los renglones: los descarta la base
+    (`_por_facturar`). Las consultas de `cuadre.faltas_por_facturar`, más dos, sean cuantos sean
+    los pedidos y sus candidatas."""
     ve_costos = set(acceso.VEN_COSTOS.obras(quien).values_list("pk", flat=True))
     filas = [
         PedidoPorFacturar(
@@ -277,7 +302,10 @@ def _por_facturar(
     quien, empresa: Empresa, proveedor: Proveedor | None
 ) -> list[tuple[Pedido, Decimal]]:
     """Los pedidos de `pedidos_por_facturar`, sin orden, cada uno con su falta por facturar: la
-    pestaña y su contador. Las consultas de `cuadre.faltas_por_facturar`, más una."""
+    pestaña y su contador. La base descarta antes los ya facturados completos
+    (`por_pagar.con_falta_por_facturar`), de los que no se leen los renglones; a los que algún
+    egreso puede restarles no los toca, y de los que quedan decide el cuadre. Las consultas de
+    `cuadre.faltas_por_facturar`, más una."""
     pedidos = Pedido.objects.filter(
         Exists(
             _que_esperan_y_ve(quien).filter(
@@ -290,7 +318,9 @@ def _por_facturar(
     )
     if proveedor is not None:
         pedidos = pedidos.filter(proveedor__rfc=proveedor.rfc)
-    pedidos = list(pedidos.select_related("obra", "proveedor", "empresa"))
+    pedidos = list(
+        por_pagar.con_falta_por_facturar(pedidos).select_related("obra", "proveedor", "empresa")
+    )
     faltas = cuadre.faltas_por_facturar(pedidos)
     return [
         (p, faltas[p.pk]) for p in pedidos if cuadre.como_queda(faltas[p.pk]) == cuadre.Queda.FALTA
@@ -307,7 +337,8 @@ def de(
     quien, empresa: Empresa, pestana: Pestana, proveedor: Proveedor | None = None
 ) -> QuerySet[Comprobante]:
     """Los comprobantes de `empresa` (de `proveedor`, si lo hay) que `quien` ve en `pestana`,
-    cada uno con el nombre de su proveedor (`proveedor`)."""
+    cada uno con el nombre de su proveedor (`proveedor`), de la más antigua a la más nueva. Los de
+    una pestaña `en_paginas` se leen con `en_pagina`, que los ordena al revés."""
     return (
         _que_ve(quien, proveedor)
         .filter(pestana.filtro, empresa=empresa)
@@ -317,6 +348,40 @@ def de(
             )
         )
     )
+
+
+def con_folio(facturas: QuerySet[Comprobante], buscado: str) -> QuerySet[Comprobante]:
+    """Las de `facturas` que traen `buscado` en su serie y folio juntos, como se ven
+    (`Comprobante.folio_mostrado`), y las que no traen ninguno de los dos y lo traen en su UUID,
+    que es lo que se ve de ellas. Sin distinguir mayúsculas; vacío, todas. «%» y «_» se buscan tal
+    cual."""
+    if not buscado:
+        return facturas
+    return facturas.alias(serie_y_folio=Concat("serie", "folio")).filter(
+        Q(serie_y_folio__icontains=buscado) | Q(serie_y_folio="", uuid__icontains=buscado)
+    )
+
+
+def en_pagina(
+    facturas: QuerySet[Comprobante], numero: str | int | None, factura: int | None = None
+) -> Page:
+    """Una página de `facturas` (las de `de`), de la más nueva a la más antigua por su fecha de
+    emisión y, en los empates, de la última que se subió a la primera (`Comprobante.antiguedad`,
+    al revés). Es la que trae a `factura` (un pk), si está entre ellas; si no, la `numero`: de
+    más, la última; si no es un número, la primera (`Paginator.get_page`). La base solo entrega
+    las de la página: una consulta las cuenta y, con `factura`, dos más hallan la suya."""
+    if factura is not None:
+        antiguedad = facturas.filter(pk=factura).values_list("fecha_emision", "subido_en").first()
+        if antiguedad is not None:
+            fecha, subida = antiguedad
+            antes = facturas.filter(
+                Q(fecha_emision__gt=fecha)
+                | Q(fecha_emision=fecha, subido_en__gt=subida)
+                | Q(fecha_emision=fecha, subido_en=subida, pk__gt=factura)
+            ).count()
+            numero = antes // FACTURAS_POR_PAGINA + 1
+    de_la_mas_nueva = facturas.order_by("-fecha_emision", "-subido_en", "-pk")
+    return Paginator(de_la_mas_nueva, FACTURAS_POR_PAGINA).get_page(numero)
 
 
 @dataclass(frozen=True)
@@ -416,7 +481,8 @@ def siguiente(
 def primera(lista: list[Comprobante]) -> Comprobante | None:
     """De `lista` (con `sustituida`, de `cuadre.con_sustituta`), la que el detalle muestra sin
     factura elegida: la primera que espera que alguien la ligue (`_que_esperan`); si ninguna
-    espera, la primera. None si está vacía."""
+    espera, la primera: en «Ligadas» y «No son de pedido», donde ninguna espera, la más nueva de
+    la página. None si está vacía."""
     return next((f for f in lista if _espera(f)), lista[0] if lista else None)
 
 
