@@ -6,7 +6,7 @@
     <p id="quitar-partida-{{ partida.pk }}-cual">Se quita «{{ partida.nombre }}»{% if de.lotes_al_quitar > 1 %} en {% if de.lotes_al_quitar == lotes|length %}los {% endif %}{{ de.lotes_al_quitar }} lotes{% elif rama.lote %} en {{ rama.lote.nombre }}{% endif %}. Sus insumos no se podrán requisitar hasta que elijas otra partida. Lo que escribiste en la rama sin guardar se pierde.</p>
     <div class="acciones">
       <button type="submit" name="quitar" value="{{ partida.pk }}" class="boton">Quitar</button>
-      <button type="button" class="boton boton--secundario" popovertarget="quitar-partida-{{ partida.pk }}" popovertargetaction="hide">Volver</button>
+      <button type="button" class="boton boton--secundario" popovertarget="quitar-partida-{{ partida.pk }}" popovertargetaction="hide" autofocus>Volver</button>
     </div>
   </div>
 </div>{% endif %}
