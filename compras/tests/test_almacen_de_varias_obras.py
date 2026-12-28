@@ -133,12 +133,22 @@ def test_lo_que_recibe_cada_obra_entra_a_la_existencia_y_al_costo_comunes(client
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_recibir_en_las_dos_obras_a_la_vez_no_pierde_nada(etapas, monkeypatch):
+@pytest.mark.parametrize(
+    ("previos", "quedan"),
+    [
+        # La segunda espera a que la primera cree la existencia común.
+        pytest.param(None, "120", id="primera-entrada"),
+        # La existencia ya está: la segunda espera su fila, que tiene la primera.
+        pytest.param("10", "130", id="con-existencia"),
+    ],
+)
+def test_recibir_en_las_dos_obras_a_la_vez_no_pierde_nada(etapas, monkeypatch, previos, quedan):
     una, otra = etapas
+    if previos:
+        una.recibir(una.pedir(previos, "205"))
     de_1, de_2 = una.pedir("100", "200"), otra.pedir("20", "230")
     detenida = hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
 
-    # La de Etapa 2 espera la existencia común, que tiene la de Etapa 1.
     primera, segunda = hilos.la_segunda_espera(
         detenida, lambda: una.recibir(de_1), lambda: otra.recibir(de_2)
     )
@@ -146,7 +156,7 @@ def test_recibir_en_las_dos_obras_a_la_vez_no_pierde_nada(etapas, monkeypatch):
     primera.resultado()
     segunda.resultado()
     for de in (una, otra):
-        assert libro.existencia(de.cemento) == D("120")
+        assert libro.existencia(de.cemento) == D(quedan)
         assert libro.costo_promedio(de.cemento) == D("205")
 
 

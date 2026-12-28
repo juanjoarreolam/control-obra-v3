@@ -37,7 +37,8 @@
                      # alta quien da de alta unidades en alguna obra de ese almacén
                      # (`almacen.acceso.da_de_alta_unidades`)
     PROPONEN_CORRECCIONES  # proponer otro factor: quien edita pedidos en alguna obra que
-                           # comparte la unidad. Lo autoriza, lo rechaza o lo corrige directo
+                           # comparte la unidad (tiene la clave), no en todo el almacén
+                           # como el alta. Lo autoriza, lo rechaza o lo corrige directo
                            # el administrador (`almacen.acceso.ADMINISTRAN_UNIDADES`)
 
     exigir_unidades(usuario, insumo, *, envia=False) -> bool  # la página de la clave de
@@ -221,7 +222,8 @@ def exigir_unidades(usuario, insumo, *, envia: bool = False) -> bool:
 def donde_propone(usuario, insumo) -> Obra | None:
     """La obra desde la que `usuario` propone corregir una unidad de la clave de `insumo`: la del
     insumo si edita pedidos ahí; si no, la primera, por nombre, de las que la comparten donde
-    los edite. None si en ninguna."""
+    los edite. None si en ninguna: la que solo ve la clave con el insumo de otra obra de su almacén
+    da de alta unidades, pero la corrección la propone quien la tiene (ADR 0019)."""
     if PROPONEN_CORRECCIONES.en(usuario, insumo.obra):
         return insumo.obra
     return _en_las_que_comparten(PROPONEN_CORRECCIONES, usuario, insumo).order_by("nombre").first()

@@ -1108,7 +1108,8 @@ def _donde_aplican(pares: list[tuple[UnidadDeCompra, int]]) -> dict[tuple[int, i
     """Por cada (unidad, obra del pendiente): el insumo de su clave cuya página de unidades la
     lista, al que liga el pendiente. El de esa obra si ahí le aplica; si ya no (la obra tomó otra
     unidad de Opus), el de la primera obra, por nombre, donde le aplica; si en ninguna, el de la
-    obra. Una sola consulta."""
+    obra; y si ella no tiene la clave (dio de alta la unidad para el insumo de otra de su almacén),
+    el de la primera que la tenga. Una sola consulta."""
     claves = {unidad.clave for unidad, _ in pares}
     por_clave: dict[str, list[Insumo]] = defaultdict(list)
     for insumo in (
@@ -1123,7 +1124,8 @@ def _donde_aplican(pares: list[tuple[UnidadDeCompra, int]]) -> dict[tuple[int, i
         aplican = [i for i in de_la_clave if unidades.aplica(unidad, i)]
         en_la_obra = [i for i in de_la_clave if i.obra_id == obra_id]
         suyos[unidad.pk, obra_id] = next(
-            (i for i in aplican if i.obra_id == obra_id), (aplican or en_la_obra)[0]
+            (i for i in aplican if i.obra_id == obra_id),
+            (aplican or en_la_obra or de_la_clave)[0],
         )
     return suyos
 

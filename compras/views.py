@@ -36,9 +36,9 @@ programa cambió.
 
 La página de unidades (`unidades_de`) es de la clave de un insumo y su unidad de Opus: se entra
 por un insumo, pero muestra las unidades que comparten todas las obras, con su historial y su
-corrección de factor pendiente. Cada quien ve sus acciones: dar de alta (en la obra del insumo),
-proponer otro factor (`donde_propone`) y, el administrador, autorizar, rechazar o corregir
-directo.
+corrección de factor pendiente. Cada quien ve sus acciones: dar de alta (en alguna
+obra del almacén de la del insumo), proponer otro factor (`donde_propone`) y, el administrador,
+autorizar, rechazar o corregir directo.
 """
 
 import json

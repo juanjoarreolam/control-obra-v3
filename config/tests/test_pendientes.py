@@ -16,8 +16,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 import archivos
-from almacen import ajustes, conteos, libro, traspasos, unidades
-from almacen.models import MotivoDeAjuste
+from almacen import ajustes, almacenes, conteos, libro, traspasos, unidades
+from almacen.models import MotivoDeAjuste, ObraDelAlmacen
 from almacen.unidades import Cantidad
 from avance import saldo_inicial
 from avance.tests.utiles import el_maistro
@@ -1060,6 +1060,40 @@ def test_la_unidad_que_ya_no_aplica_en_la_obra_del_alta_liga_a_una_obra_donde_ap
     assert client.post(accion).status_code == 302
 
     assert "Unidad nueva por revisar" not in {p.que for p in pendientes.de(admin)}
+
+
+def test_la_unidad_dada_de_alta_desde_una_obra_del_almacen_sin_la_clave_liga_al_insumo_de_la_otra(
+    client, g, fresnos, admin
+):
+    # Arboleda y Fresnos comparten almacén y el tabique solo está en Arboleda (#213).
+    almacen = almacenes.de(g.obra)
+    ObraDelAlmacen.objects.filter(obra=fresnos.obra).update(almacen=almacen)
+    tabique = Insumo.objects.create(
+        obra=g.obra,
+        clave="MAT-TAB",
+        descripcion="Tabique rojo recocido",
+        unidad="pza",
+        tipo=1,
+        naturaleza="Material",
+        costo=D("4"),
+    )
+    millar = unidades.definir(fresnos.compras, tabique, "millar", D("1000"), desde=fresnos.obra)
+    que = "Unidad nueva por revisar"
+
+    def comprobar():
+        for suyos in (pendientes.de(admin), pendientes.de_la_obra(admin, fresnos.obra)):
+            (pendiente,) = [p for p in suyos if p.que == que]
+            assert (pendiente.obra, pendiente.titulo) == (fresnos.obra, "1 millar = 1000 pza")
+            assert pendiente.detalle.startswith("MAT-TAB Tabique rojo recocido")
+            assert pendiente.url == _pagina_de_unidades(g, millar)
+        client.force_login(admin)
+        assert client.get(reverse("inicio")).status_code == 200
+
+    comprobar()  # control: mientras le aplica al tabique de Arboleda
+
+    # Arboleda lo toma en otra unidad de Opus: ya no le aplica a ninguno, y Fresnos no lo tiene.
+    Insumo.objects.filter(pk=tabique.pk).update(unidad="m2")
+    comprobar()
 
 
 def test_la_correccion_de_factor_le_espera_al_administrador_en_la_obra_desde_la_que_se_propuso(
