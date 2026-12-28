@@ -7,7 +7,7 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratos</a></li>
         <li><a href="{% url 'subcontratos:contrato' contrato.pk %}" title="{{ contrato }}">{{ contrato.folio }}</a></li>
         <li><span aria-current="page">Estimaciones</span></li>
       </ol>
@@ -22,7 +22,7 @@
   <div class="titulo">
     <h1>Estimaciones del {{ contrato.folio }}</h1>
     <p class="titulo__meta"><span>{{ contrato.get_tipo_display }} con {{ contrato.contratista }}</span></p>
-    <p class="tenue texto-corrido">Cada estimación paga los incrementos de paso capturados de su alcance; dirección la autoriza antes de pasar a pago.</p>
+    <p class="tenue texto-corrido">Cada estimación paga el avance nuevo capturado de su alcance; dirección la autoriza antes de pasar a pago.</p>
   </div>
 
   <section class="seccion" aria-labelledby="enviadas">

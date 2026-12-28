@@ -756,7 +756,13 @@ class FormularioDeCotizacion(forms.Form):
                 max_digits=18,
                 decimal_places=4,
                 label="Precio sin IVA",
-                widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
+                widget=forms.NumberInput(
+                    attrs={
+                        "inputmode": "decimal",
+                        "step": "any",
+                        "aria-label": f"Precio sin IVA: {item.descripcion}",
+                    }
+                ),
             )
             unidad = None
             if not isinstance(item, ArticuloDeLaBolsa):

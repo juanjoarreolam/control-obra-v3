@@ -72,7 +72,7 @@
                     <tr data-pago>
                       <td data-fecha><strong>{{ t.fecha|date:"j M Y" }}</strong></td>
                       <td data-etiqueta="Referencia">{{ t.referencia }}</td>
-                      <td data-etiqueta="Factura">{% if p.factura %}<span data-factura>{{ p.factura.folio_mostrado }}</span>{% else %}<span class="tenue" data-sin-factura>Sin factura</span>{% if p.folio_de_factura %} <span data-folio-capturado>{{ p.folio_de_factura }}</span>{% endif %}{% endif %}</td>
+                      <td data-etiqueta="Factura">{% if p.factura %}<span data-factura>{{ p.factura.folio_mostrado }}</span>{% elif p.folio_de_factura %}<span data-folio-capturado>{{ p.folio_de_factura }}</span> <span class="tenue">folio escrito a mano, sin ligar</span>{% else %}<span class="tenue" data-sin-factura>Sin factura</span>{% endif %}</td>
                       <td data-etiqueta="Registró">{{ t.registrado_por }}</td>
                       {% if cuenta %}<td class="numero" data-etiqueta="Monto">{% if fila.monto is not None %}${{ fila.monto|floatformat:"2g" }}{% endif %}</td>{% endif %}
                     </tr>

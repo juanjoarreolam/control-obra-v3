@@ -496,10 +496,10 @@ def test_juntos_los_casos_ven_todo_el_menu_y_todas_las_clases_de_pendientes(clie
     assert len(mundo.universo) > 20
     # Apagado el cobro al cliente, sus ligas no están en el universo: ni las de su grupo ni el
     # programa de entregas.
-    de_cobro = {"Contratos", "Programa de entregas"}
+    de_cobro = {("Cobro al cliente", "Contratos"), ("Programa", "Programa de entregas")}
     apagado = set() if mundo.cobro_al_cliente else {"Cobro al cliente"}
     assert {liga.grupo for liga in mundo.universo} == set(GRUPOS) - apagado
-    assert {liga.texto for liga in mundo.universo} & de_cobro == (
+    assert {(liga.grupo, liga.texto) for liga in mundo.universo} & de_cobro == (
         de_cobro if mundo.cobro_al_cliente else set()
     )
     assert vistas == {liga.url for liga in mundo.universo}

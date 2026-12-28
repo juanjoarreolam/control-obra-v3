@@ -883,7 +883,7 @@ def test_en_la_pantalla_la_que_llego_con_su_lote_sale_pendiente_y_quitarla_quita
 
     respuesta = client.post(pantalla_de_partidas(presupuesto), {"quitar": llego.pk}, follow=True)
 
-    assert mensajes(respuesta.text) == ["1 partida de control quitada."]
+    assert mensajes(respuesta.text) == ["Muros quitada."]
     assert _ids(vigente.posicion(partida_de_opus(11)).partidas) == [21, 11]
     pendientes = elemento(respuesta.text, "[data-comparten-lote]")
     assert f'data-partida="{llego.pk}"' not in respuesta.text

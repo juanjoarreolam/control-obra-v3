@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -18,7 +19,7 @@ from obras.tests.utiles import (
     crear_obra,
     crear_usuario,
 )
-from tests.elementos import elegida, elemento, elementos, mensajes, opciones
+from tests.elementos import elegida, elemento, elementos, etiqueta, mensajes, opciones
 
 pytestmark = pytest.mark.django_db
 
@@ -104,6 +105,31 @@ def test_el_administrador_da_de_alta_y_edita_obras(como_admin, client):
     como(client, crear_usuario("residente"))
     assert client.get(reverse("obras:nueva")).status_code == 403
     assert client.get(reverse("obras:editar", args=[obra.pk])).status_code == 403
+
+
+def test_del_alta_de_un_usuario_se_pasa_a_darle_su_rol(como_admin):
+    rol = Rol.objects.get(clave="residente")
+
+    alta = como_admin.post(
+        reverse("cuentas:usuario_nuevo"),
+        {"username": "jperez", "contrasena": "temporal-de-obra-31"},
+        follow=True,
+    )
+
+    nuevo = get_user_model().objects.get(username="jperez")
+    sus_roles = reverse("obras:roles_de_usuario", args=[nuevo.pk])
+    assert alta.redirect_chain == [(sus_roles, 302)]
+    assert mensajes(alta.text) == ["Usuario jperez dado de alta. Falta darle su rol."]
+    assert f'<option value="{rol.pk}">Residente</option>' in elemento(alta.text, "#id_rol")
+
+
+def test_de_la_ficha_de_un_usuario_se_llega_a_sus_roles(como_admin):
+    residente, otra = crear_usuario("residente"), crear_usuario("otra")
+
+    for usuario in (residente, otra):
+        ficha = como_admin.get(reverse("cuentas:usuario", args=[usuario.pk])).text
+        sus_roles = reverse("obras:roles_de_usuario", args=[usuario.pk])
+        assert f'href="{sus_roles}"' in etiqueta(ficha, "[data-sus-roles]")
 
 
 def test_la_lista_de_obras_lleva_a_publicar_a_quien_publica_aunque_no_tenga_rol(client, admin):

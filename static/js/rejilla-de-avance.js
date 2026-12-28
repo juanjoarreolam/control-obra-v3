@@ -590,10 +590,35 @@
   function falla(texto, foco) {
     errorDelEnvio.textContent = texto;
     errorDelEnvio.hidden = false;
+    pedido = [];
     if (foco) {
       foco.focus();
     }
   }
+
+  // Lo que el último envío dijo que falta. Al quedar lista la primera foto
+  // (static/js/fotos-de-avance.js) deja de pedirlas; lo demás se sigue diciendo.
+  var pedido = [];
+  var DE_FOTOS = "lo que sube pide de 1 a " + maximoDeFotos + " fotos";
+
+  function loQueFalta(faltan) {
+    var texto = faltan.join(" y ");
+    return texto.charAt(0).toUpperCase() + texto.slice(1) + ".";
+  }
+
+  formulario.addEventListener("foto-lista", function () {
+    if (pedido.indexOf(DE_FOTOS) === -1) {
+      return;
+    }
+    pedido = pedido.filter(function (falta) {
+      return falta !== DE_FOTOS;
+    });
+    if (pedido.length) {
+      errorDelEnvio.textContent = loQueFalta(pedido);
+    } else {
+      errorDelEnvio.hidden = true;
+    }
+  });
 
   formulario.addEventListener("submit", function (evento) {
     todo();
@@ -647,14 +672,14 @@
       foco = motivo;
     }
     if (suben && !fotos) {
-      faltan.push("lo que sube pide de 1 a " + maximoDeFotos + " fotos");
+      faltan.push(DE_FOTOS);
       plegables.fotos.open = true;
       foco = foco || entradaDeFotos;
     }
     if (faltan.length) {
       evento.preventDefault();
-      var texto = faltan.join(" y ");
-      falla(texto.charAt(0).toUpperCase() + texto.slice(1) + ".", foco);
+      falla(loQueFalta(faltan), foco);
+      pedido = faltan;
       return;
     }
     errorDelEnvio.hidden = true;

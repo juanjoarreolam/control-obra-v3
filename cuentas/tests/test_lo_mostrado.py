@@ -163,7 +163,7 @@ def test_corregir_el_telefono_no_regresa_la_baja_ni_la_administracion(client, an
     assert luis.telefono == "55 2222 2222"
     ultimo = Cambio.objects.first()
     assert ultimo.quien == ana
-    assert ultimo.descripcion == "Cambió a luis: telefono: 55 1111 1111 → 55 2222 2222."
+    assert ultimo.descripcion == "Cambió a luis: Teléfono: 55 1111 1111 → 55 2222 2222."
 
 
 @pytest.mark.django_db

@@ -149,7 +149,7 @@ def test_la_lista_sigue_sin_quitar_y_en_su_lote_quitar_se_lleva_su_posicion(clie
 
     assert f'data-partida="{muros.pk}"' in lista
     assert 'name="quitar"' not in lista
-    assert mensajes(respuesta.text) == ["3 partidas de control quitadas."]
+    assert mensajes(respuesta.text) == ["Muros quitada en 2 lotes."]
     assert sorted((p.renglon or p.agrupador).opus_id for p in PartidaDeControl.objects.all()) == [
         13,
         23,

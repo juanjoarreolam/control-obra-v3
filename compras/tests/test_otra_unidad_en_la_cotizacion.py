@@ -109,6 +109,21 @@ def test_cada_insumo_de_la_cotizacion_nueva_ofrece_sus_unidades_y_otra_unidad(
     elemento(pantalla, "[data-ventana-de-unidad]")
 
 
+def test_el_nombre_de_cada_precio_dice_de_que_insumo_es(client, g, cemento, arena, por_pedir):
+    """Lo que oye el lector de pantalla empieza con lo que se ve: «Precio sin IVA $»."""
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:nueva_cotizacion", args=[g.obra.pk])).text
+
+    renglones = [elemento(pantalla, f"[data-renglon=i{i.pk}]") for i in (cemento, arena)]
+    assert [re.search(r'aria-label="(Precio[^"]*)"', r).group(1) for r in renglones] == [
+        f"Precio sin IVA: {cemento.descripcion}",
+        f"Precio sin IVA: {arena.descripcion}",
+    ]
+    assert cemento.descripcion != arena.descripcion
+    assert all(">Precio sin IVA $</label>" in r for r in renglones)
+
+
 def test_sin_javascript_otra_unidad_lleva_a_la_pagina_de_unidades_y_regresa_a_la_cotizacion(
     client, g, cemento, arena, por_pedir
 ):

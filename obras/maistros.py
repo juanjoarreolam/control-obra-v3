@@ -3,6 +3,8 @@
     de_la_obra(obra) -> QuerySet[Maistro]   # los activos en la obra, por nombre: los que se eligen
     del_formulario(obra, valor) -> Maistro | None  # el del pk que manda un selector de la obra
     todos() -> QuerySet[Maistro]            # activos primero, por nombre, con sus obras
+    homonimos(nombre) -> list[Maistro]      # los que ya se llaman igual, sin contar mayúsculas ni
+                                             # acentos: el alta los dice, no los impide
     dar_de_alta(quien, nombre, categoria=, obras=) -> Maistro
     cambiar(quien, maistro, nombre=, categoria=, activo=, obras=, entre=)  # `entre`: las obras
                                              # que quien cambia puede tocar; las demás se quedan
@@ -27,6 +29,8 @@ solo lo leen. Quien lo cambia lee ya tomadas la fila y sus obras, así que quien
 mientras otro lo pone en otra obra espera y ya lo lee ahí, y dos que cambian sus obras a la vez
 se forman y quedan los dos cambios.
 """
+
+import unicodedata
 
 from django.db import transaction
 from django.utils import timezone
@@ -57,6 +61,13 @@ def del_formulario(obra: Obra, valor) -> Maistro | None:
 
 def todos():
     return Maistro.objects.order_by("-activo", "nombre", "pk").prefetch_related("obras")
+
+
+def homonimos(nombre: str) -> list[Maistro]:
+    """Los del catálogo con ese nombre, sin contar mayúsculas, acentos ni espacios de más, en el
+    orden de `todos` y con sus obras."""
+    buscado = _sin_acentos(nombre)
+    return [maistro for maistro in todos() if _sin_acentos(maistro.nombre) == buscado]
 
 
 @transaction.atomic
@@ -134,6 +145,11 @@ def nombre_limpio(nombre: str | None) -> str:
 def categoria_limpia(categoria: str | None) -> str:
     """La categoría como se guarda: sin espacios a los lados."""
     return (categoria or "").strip()
+
+
+def _sin_acentos(nombre: str) -> str:
+    separado = unicodedata.normalize("NFKD", nombre_limpio(nombre))
+    return "".join(c for c in separado if not unicodedata.combining(c)).casefold()
 
 
 def _nombre(nombre: str) -> str:

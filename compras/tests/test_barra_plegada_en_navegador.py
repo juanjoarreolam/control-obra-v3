@@ -346,6 +346,8 @@ def test_los_avisos_que_no_caben_se_recorren_con_el_teclado(navegador, archivos_
     ultimo = avisos.locator("[data-deja-de-contar]").last
     assert en_la_ventana(primero).arriba >= en_la_ventana(avisos).arriba
     assert en_la_ventana(ultimo).arriba >= en_la_ventana(avisos).abajo  # control: no se ve
+    # Chromium ya le da el foco a una caja que se desplaza; otros navegadores, solo con el atributo.
+    expect(avisos).to_have_attribute("tabindex", "0")
 
     pagina.locator("[data-comparar]").focus()  # el control de antes de la barra
     pagina.keyboard.press("Tab")

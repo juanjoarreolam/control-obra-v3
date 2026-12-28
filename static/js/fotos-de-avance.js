@@ -14,6 +14,16 @@
 //    avance pide al menos una (sin JavaScript solo se puede bajar) y cada ficha sirve para una
 //    sola llamada de captura (en la hoja, quedan en cada partida registrada); en la salida son
 //    opcionales.
+// 5. Cada foto lleva su botón «Quitar», también las que ya trae el servidor en un formulario que
+//    volvió con errores: borra su renglón, con su ficha, y deja su lugar libre. Lo pone este
+//    script: sin él no habría con qué quitarla.
+//
+// Al quedar lista una, el formulario recibe el evento «foto-lista» (lo escucha
+// rejilla-de-avance.js).
+//
+// Las fotos agregadas no sobreviven a una página que se carga otra vez al volver con «Atrás» (la
+// caché del navegador sí las conserva): si las había, el estado lo dice. Solo se anota cuántas
+// eran, en la pestaña (sessionStorage); las fotos no se guardan.
 //
 // Mientras suben, ni el selector ni el botón de enviar se pueden usar (mientrasSube). La que pasa
 // un minuto sin avanzar se da por perdida y las que faltaban ya no se intentan; si falla por otro
@@ -48,11 +58,75 @@
     ficha.value = subida.ficha;
     var vista = document.createElement("img");
     vista.src = subida.ver;
-    vista.alt = "Foto " + (listas() + 1);
     renglon.appendChild(ficha);
     renglon.appendChild(vista);
     vistas.appendChild(renglon);
+    conQuitar(renglon);
+    numerar();
+    anotarCuantas();
+    formulario.dispatchEvent(new CustomEvent("foto-lista"));
   }
+
+  function cuantasListas() {
+    return listas() + " de " + maximo + " fotos listas.";
+  }
+
+  function conQuitar(renglon) {
+    var quitar = document.createElement("button");
+    quitar.type = "button";
+    quitar.className = "boton boton--secundario";
+    quitar.textContent = "Quitar";
+    quitar.dataset.quitarFoto = "";
+    quitar.addEventListener("click", function () {
+      var vecina = renglon.nextElementSibling || renglon.previousElementSibling;
+      renglon.remove();
+      numerar();
+      anotarCuantas();
+      // Mientras suben otras, el estado dice eso; al terminar, da la cuenta.
+      if (!entrada.disabled) {
+        estado.textContent = cuantasListas();
+      }
+      (vecina ? vecina.querySelector("[data-quitar-foto]") : entrada).focus();
+    });
+    renglon.appendChild(quitar);
+  }
+
+  // «Foto 1», «Foto 2»… en el orden en que están, y el «Quitar» de cada una con su número.
+  function numerar() {
+    Array.prototype.forEach.call(vistas.children, function (renglon, i) {
+      renglon.querySelector("img").alt = "Foto " + (i + 1);
+      renglon.querySelector("[data-quitar-foto]").setAttribute("aria-label", "Quitar foto " + (i + 1));
+    });
+  }
+
+  var LLAVE = "fotos-de-avance:" + location.pathname + location.search;
+
+  function anotarCuantas() {
+    try {
+      window.sessionStorage.setItem(LLAVE, String(listas()));
+    } catch (error) {
+      // Sin almacenamiento no se avisa al volver.
+    }
+  }
+
+  function avisarSiNoSeConservaron() {
+    var navegacion = window.performance.getEntriesByType("navigation")[0];
+    var habia = 0;
+    try {
+      habia = parseInt(window.sessionStorage.getItem(LLAVE), 10) || 0;
+    } catch (error) {
+      return;
+    }
+    if (navegacion && navegacion.type === "back_forward" && habia > listas()) {
+      estado.textContent = "Las fotos que agregaste no se conservaron: agrégalas otra vez.";
+    } else {
+      anotarCuantas();
+    }
+  }
+
+  Array.prototype.forEach.call(vistas.children, conQuitar);
+  numerar();
+  avisarSiNoSeConservaron();
 
   entrada.addEventListener("change", function () {
     var archivos = Array.prototype.slice.call(entrada.files || []);
@@ -94,11 +168,10 @@
     cadena.then(function () {
       entrada.value = "";
       yaSubio();
-      var cuantas = listas() + " de " + maximo + " fotos listas.";
       if (fallo) {
-        decir(eligioVarias ? fallo.message + " " + cuantas : fallo.message);
+        decir(eligioVarias ? fallo.message + " " + cuantasListas() : fallo.message);
       } else {
-        decir(cuantas);
+        decir(cuantasListas());
       }
     });
   });

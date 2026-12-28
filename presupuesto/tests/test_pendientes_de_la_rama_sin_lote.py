@@ -203,7 +203,7 @@ def test_sin_replicas_la_que_sube_se_quita(client):
     """Control de la anterior: sin réplicas no está en la lista de la rama modelo, y se quita."""
     presupuesto, _ = con_control_de_obra(client, _sin_replicas_de_la_cimentacion_arriba)
 
-    assert _quitar_en(client, presupuesto, partida_de_opus(23)) == ["1 partida de control quitada."]
+    assert _quitar_en(client, presupuesto, partida_de_opus(23)) == ["Cimentación quitada."]
 
     assert sorted(_opus(p) for p in vigente.partidas(presupuesto)) == [11, 21, 31]
 
@@ -223,7 +223,7 @@ def test_con_la_de_la_rama_y_su_replica_fuera_cada_una_va_en_su_lista(client):
     assert _renglones(html, FUERA) == [(13, "Cimentación Fuera de los lotes Quitar")]
     assert _quitar(elemento(html, FUERA)) == [False]
 
-    assert _quitar_en(client, presupuesto, del_2) == ["1 partida de control quitada."]
+    assert _quitar_en(client, presupuesto, del_2) == ["Cimentación quitada."]
 
     assert sorted(_opus(p) for p in vigente.partidas(presupuesto)) == [11, 21, 23, 31, 33]
     despues = _pendientes(client, presupuesto)
@@ -270,7 +270,7 @@ def test_la_clave_en_cuyo_lugar_manda_la_que_entra_a_la_rama_modelo_se_quita_sol
     assert elementos(html, DE_LA_RAMA) == []
     assert elementos(html, SALIERON) == []
 
-    assert _quitar_en(client, presupuesto, clave) == ["1 partida de control quitada."]
+    assert _quitar_en(client, presupuesto, clave) == ["Cimentación quitada."]
 
     assert sorted(_opus(p) for p in vigente.partidas(presupuesto)) == [11, 13, 21, 31, 33]
     assert partida_de_opus(13).lote.nombre == "Entrega de Edificio 1"
@@ -289,7 +289,7 @@ def test_la_de_la_rama_modelo_que_llega_con_su_lote_y_queda_sin_lote_se_quita_so
     assert elementos(html, DE_LA_RAMA) == []
     assert elementos(html, SALIERON) == []
 
-    assert _quitar_en(client, presupuesto, firme_del_3) == ["1 partida de control quitada."]
+    assert _quitar_en(client, presupuesto, firme_del_3) == [f"{firme_del_3.nombre} quitada."]
 
     assert sorted(_opus(p) for p in vigente.partidas(presupuesto)) == [14, 24]
     # El del 1 sigue mandando (ahora es la clave de la posición) y el del 2 sigue.
