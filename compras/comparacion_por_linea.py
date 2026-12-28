@@ -76,6 +76,13 @@ cantidad» (`tabla_de_la_comparacion`): con la regla recortada, afirmar que no e
 podría ser falso. Lleva, si aplica, la nota «IVA a otra tasa»: la tasa del concepto no es la de
 alguna de sus líneas (exento y 0 % son lo mismo).
 
+De cada línea se contesta qué queda (`CuantoQueda`): una cantidad, o que no se sabe y por qué. No se
+sabe en una línea de un empate de una ligada («no se sabe cuánto queda») ni si ella, o una con su
+mismo SKU, recibió algo en una unidad que no es segura («no se sabe cuánto queda: dos cantidades»).
+En un grupo sin SKU, por mismo precio y unidad, lo que recibió una línea no cambia lo que se
+contesta de las otras. Se contesta con todas las facturas (`LineaComparada.cuanto_queda`) y también
+antes de cada una, contra lo que se juzga su cantidad; las pantallas solo lo pintan.
+
 De cada línea se dice si no viene en esta factura: ninguna de las que se suman la toca (tampoco
 con un empate), no es de un empate de una ligada y las ligadas no la dejaron facturada completa.
 Con costos, quedó facturada completa si algo le trajeron y lo que le queda no pasa de `UN_PESO`
@@ -98,7 +105,10 @@ de la línea (o el del grupo) y lo que dice. No cambian la regla para emparejar.
   o al revés), coincide si es lo que quedaba («lo que queda (60 tramo)»), parcial si no llega
   («59 de 60 tramo que quedan») y distinta si rebasa («61 y quedan 60 tramo: rebasa por 1», «40 y
   ya no queda nada: rebasa por 40»). Sin unidad segura, no se juzga: «dos cantidades (100 m2
-  contra 5 rollo)». En una línea de un empate de una ligada, tampoco: «no se sabe cuánto queda».
+  contra 5 rollo)». Tampoco en una línea de un empate de una ligada: «no se sabe cuánto queda». Ni,
+  aunque la unidad sea segura, si alguna de sus líneas, o una con su mismo SKU, ya recibió algo en
+  otra unidad antes de esa factura, o si esa factura les trae de las dos: «no se sabe cuánto queda:
+  dos cantidades», en todos sus conceptos y sin decir «rebasa».
 - Precio: con unidad segura, para él solo, aunque la cantidad rebase: su importe contra su
   cantidad en la unidad de la línea por el precio de la línea (en un grupo, repartida como la
   llena), a `UN_PESO`. Coincide con «el mismo ($18.90)», el precio de la línea; si no, distinto
@@ -384,6 +394,25 @@ class Cifras:
     otras: tuple[tuple[Decimal, str], ...] = ()
 
 
+# Por qué no se sabe cuánto queda de una línea.
+EMPATE = "no se sabe cuánto queda"
+DOS_CANTIDADES = "no se sabe cuánto queda: dos cantidades"
+
+
+@dataclass(frozen=True)
+class CuantoQueda:
+    """Qué queda de una línea: una cantidad en su unidad (negativa si la rebasan), o None y por
+    qué no se sabe (`EMPATE` o `DOS_CANTIDADES`, el texto que se pinta)."""
+
+    cantidad: Decimal | None
+    por_que_no: str | None = None
+
+    @property
+    def rebasa(self) -> Decimal | None:
+        """Por cuánto rebasan lo que sigue pedido, o None si no lo rebasan o no se sabe."""
+        return -self.cantidad if self.cantidad is not None and self.cantidad < 0 else None
+
+
 @dataclass(eq=False)
 class LineaComparada:
     """Una línea del pedido en la comparación. `numero`: su lugar en la lista, desde 1.
@@ -391,6 +420,9 @@ class LineaComparada:
     ya_facturado      # lo que le trajeron las ligadas
     esta_factura      # lo que le traen las que se suman
     queda             # lo que sigue pedido menos las dos; puede salir negativo
+    cuanto_queda      # `CuantoQueda`, lo que pintan las pantallas: la cantidad de `queda` o por qué
+                      # no se sabe. `EMPATE`, si es de un empate de una ligada; si no,
+                      # `DOS_CANTIDADES`, si ella o una con su mismo SKU recibió algo en otra unidad
     conceptos         # los que caen en ella, de las ligadas y de las que se suman, en orden
     no_viene_en_esta_factura   # ninguna de las que se suman la toca, y las ligadas no la dejaron
                                # facturada completa (a `UN_PESO`, hacia los dos lados)
@@ -402,6 +434,7 @@ class LineaComparada:
     ya_facturado: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     esta_factura: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     queda: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
+    cuanto_queda: CuantoQueda = field(default_factory=lambda: CuantoQueda(CERO))
     conceptos: tuple = field(default=(), repr=False)
     no_viene_en_esta_factura: bool = False
     no_se_sabe_cuanto_queda: bool = False
@@ -668,7 +701,8 @@ def _comparar(
     regla = _ConCostos() if ve_costos else _SinCostos()
     de_las_ligadas = [_factura(f, lineas, regla, ligada=True) for f in que_cuentan]
     de_las_sumadas = [_factura(f, lineas, regla, ligada=False) for f in sumadas]
-    comparadas = tuple(linea.comparada(regla) for linea in lineas)
+    quedan = _cuanto_queda(lineas)
+    comparadas = tuple(linea.comparada(regla, quedan[linea]) for linea in lineas)
     por_linea = {linea: comparada for linea, comparada in zip(lineas, comparadas, strict=True)}
     conceptos = [c for f in (*de_las_ligadas, *de_las_sumadas) for c in f.conceptos]
     for concepto in conceptos:
@@ -713,6 +747,11 @@ class _Linea:
         self.no_se_sabe = False
         self.facturas: set[int] = set()  # las que se suman que la tocan, también por un empate
 
+    @property
+    def en_otra_unidad(self) -> bool:
+        """Ya recibió algo en una unidad que no es segura contra la suya."""
+        return bool(self.ya.otras or self.esta.otras)
+
     def recibe(self, concepto: ConceptoComparado, importe: Decimal, cantidad, otra) -> None:
         """`cantidad` en su unidad, o None; `otra`: (cantidad, unidad) que no es segura."""
         suma = self.ya if concepto.ligada else self.esta
@@ -723,13 +762,14 @@ class _Linea:
         if not concepto.ligada:
             self.facturas.add(concepto.factura.pk)
 
-    def comparada(self, regla: "_SinCostos") -> LineaComparada:
+    def comparada(self, regla: "_SinCostos", cuanto_queda: CuantoQueda) -> LineaComparada:
         return LineaComparada(
             numero=self.numero,
             linea=self.linea,
             ya_facturado=self.ya.cifras(),
             esta_factura=self.esta.cifras(),
             queda=Cifras(self.queda_cantidad, self.queda_importe),
+            cuanto_queda=cuanto_queda,
             no_viene_en_esta_factura=(
                 not self.facturas and not self.no_se_sabe and not regla.facturada_completa(self)
             ),
@@ -757,12 +797,28 @@ class _Suma:
         return Cifras(self.cantidad, self.importe, tuple(self.otras.values()))
 
 
+def _cuanto_queda(lineas: list[_Linea]) -> dict[_Linea, CuantoQueda]:
+    """Qué queda de cada línea con las facturas que ya entraron: lo contesta antes de cada factura y
+    al final. No se sabe si es de un empate de una ligada, o si ella o una con su mismo SKU ya
+    recibió algo en otra unidad."""
+    skus_en_otra_unidad = {linea.sku for linea in lineas if linea.sku and linea.en_otra_unidad}
+    quedan = {}
+    for linea in lineas:
+        if linea.no_se_sabe:
+            quedan[linea] = CuantoQueda(None, EMPATE)
+        elif linea.en_otra_unidad or linea.sku in skus_en_otra_unidad:
+            quedan[linea] = CuantoQueda(None, DOS_CANTIDADES)
+        else:
+            quedan[linea] = CuantoQueda(linea.queda_cantidad)
+    return quedan
+
+
 def _factura(
     factura: Comprobante, lineas: list[_Linea], regla: "_SinCostos", *, ligada: bool
 ) -> FacturaComparada:
     """Empareja los conceptos de `factura` en su orden, con lo que les dejaron los anteriores, y
     les da sus casillas, juntos por línea contra lo que le quedaba a cada una antes de ella."""
-    antes = {linea: (linea.queda_cantidad, linea.queda_importe) for linea in lineas}
+    antes = _cuanto_queda(lineas)
     conceptos = [_concepto(c, factura, ligada) for c in factura.conceptos.all()]
     comparables = [c for c in conceptos if not c.es_anticipo]
     empates = {}
@@ -1047,8 +1103,9 @@ def _juzgar(conceptos: list[ConceptoComparado], antes: dict, regla: "_SinCostos"
                 if concepto.lineas_posibles
                 else Marca.NO_ESTA_EN_EL_PEDIDO
             )
+    de_la_factura = [concepto for suyos in juntos.values() for concepto in suyos]
     for lineas, suyos in juntos.items():
-        _casillas(suyos, list(lineas), antes, regla)
+        _casillas(suyos, list(lineas), antes, de_la_factura, regla)
 
 
 def _iva_a_otra_tasa(concepto: ConceptoComparado) -> bool:
@@ -1061,7 +1118,6 @@ def _iva_a_otra_tasa(concepto: ConceptoComparado) -> bool:
 
 _SIN_SKU = "el pedido no tiene SKU"
 _SIN_NUMERO = "la factura no trae número"
-_NO_SE_SABE = "no se sabe cuánto queda"
 # Lo que le falta a una casilla para asegurar, en el veredicto azul.
 _PARCIAL = "la cantidad es parcial"
 _EN_OTRA_UNIDAD = "las cantidades van en otra unidad"
@@ -1071,11 +1127,16 @@ _NO_COINCIDE_NADA = "No coincide nada: no asegura que sea la misma"
 
 
 def _casillas(
-    suyos: list[ConceptoComparado], lineas: list[_Linea], antes: dict, regla: "_SinCostos"
+    suyos: list[ConceptoComparado],
+    lineas: list[_Linea],
+    antes: dict[_Linea, CuantoQueda],
+    de_la_factura: list[ConceptoComparado],
+    regla: "_SinCostos",
 ) -> None:
     """Las de los conceptos de una factura que caen en `lineas` (una o un grupo), juzgados
-    juntos en la cantidad contra lo que les quedaba en `antes`."""
-    cantidades = _casillas_de_cantidad(suyos, lineas, antes)
+    juntos en la cantidad contra lo que les quedaba en `antes`. `de_la_factura`: todos los suyos
+    con una línea o un grupo."""
+    cantidades = _casillas_de_cantidad(suyos, lineas, antes, de_la_factura)
     for concepto in suyos:
         concepto.casillas = Casillas(
             sku=_casilla_de_sku(concepto, lineas),
@@ -1100,18 +1161,30 @@ def _casilla_de_sku(concepto: ConceptoComparado, lineas: list[_Linea]) -> Casill
 
 
 def _casillas_de_cantidad(
-    suyos: list[ConceptoComparado], lineas: list[_Linea], antes: dict
+    suyos: list[ConceptoComparado],
+    lineas: list[_Linea],
+    antes: dict[_Linea, CuantoQueda],
+    de_la_factura: list[ConceptoComparado],
 ) -> dict[ConceptoComparado, Casilla]:
-    """La suma de los que tienen unidad segura contra lo que les quedaba a `lineas`; los demás
-    no se juzgan."""
-    unidad = lineas[0].linea.unidad
-    quedaba = sum((antes[linea][0] for linea in lineas), CERO)
-    de_la_linea = _cuanto(quedaba, unidad)
+    """La suma de los que tienen unidad segura contra lo que les quedaba a `lineas`; si la factura
+    solo les trae otra unidad, las dos cantidades. No se juzga ninguno si las líneas son de un
+    empate de una ligada, si ya habían recibido otra unidad antes de la factura o si esta les trae
+    de las dos."""
+    por_que_no = None
     if any(linea.no_se_sabe for linea in lineas):
+        por_que_no = EMPATE
+    elif any(antes[linea].por_que_no for linea in lineas) or _trae_dos_cantidades(
+        de_la_factura, lineas
+    ):
+        por_que_no = DOS_CANTIDADES
+    if por_que_no:
         return {
-            c: Casilla(Estado.PARCIAL, _cuanto(c.cantidad, c.unidad), "", _NO_SE_SABE, _NO_SE_SABE)
+            c: Casilla(Estado.PARCIAL, _cuanto(c.cantidad, c.unidad), "", por_que_no, por_que_no)
             for c in suyos
         }
+    unidad = lineas[0].linea.unidad
+    quedaba = sum((antes[linea].cantidad for linea in lineas), CERO)
+    de_la_linea = _cuanto(quedaba, unidad)
     seguros = [c for c in suyos if c._conversion is not None]
     suma = sum((c.cantidad_en_la_linea for c in seguros), CERO)
     estado, juicio = _juicio_de_la_cantidad(suma, quedaba, unidad)
@@ -1131,6 +1204,18 @@ def _casillas_de_cantidad(
             falta = _PARCIAL if estado == Estado.PARCIAL else ""
             casillas[concepto] = Casilla(estado, del_concepto, de_la_linea, juicio, falta)
     return casillas
+
+
+def _trae_dos_cantidades(de_la_factura: list[ConceptoComparado], lineas: list[_Linea]) -> bool:
+    """La factura les trae a `lineas`, o a otras con su mismo SKU, algo en una unidad segura y algo
+    en otra."""
+    skus = {linea.sku for linea in lineas if linea.sku}
+    seguras = {
+        concepto._conversion is not None
+        for concepto in de_la_factura
+        if any(linea in lineas or linea.sku in skus for linea in concepto.lineas)
+    }
+    return len(seguras) == 2
 
 
 def _juicio_de_la_cantidad(suma: Decimal, quedaba: Decimal, unidad: str) -> tuple[Estado, str]:
