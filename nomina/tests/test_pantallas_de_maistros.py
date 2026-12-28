@@ -9,7 +9,7 @@ from django.utils import timezone
 from obras import maistros
 from obras.models import Maistro
 from obras.tests.utiles import asignar, crear_maistro, crear_obra, crear_usuario, nombrar
-from tests.elementos import elemento, elementos, etiqueta, texto
+from tests.elementos import elemento, elementos, etiqueta, mensajes_con_su_nivel, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -123,6 +123,73 @@ def test_recursos_humanos_da_de_alta_un_maistro_en_sus_obras(client, obra, valle
     assert "Chuy Ibarra dado de alta." in _mensajes(respuesta)
     (chuy,) = maistros.de_la_obra(obra)
     assert (chuy.nombre, chuy.categoria, chuy.creado_por) == ("Chuy Ibarra", "Albañil", rh)
+
+
+def _dar_de_alta(client, quien, nombre: str, *obras) -> list[tuple[str, str]]:
+    """Lo que dice la app tras el alta: cada mensaje con su nivel."""
+    client.force_login(quien)
+    datos = {"nombre": nombre, "categoria": "", "obras": [o.pk for o in obras]}
+    respuesta = client.post(reverse("nomina:maistro_nuevo"), datos, follow=True)
+    return mensajes_con_su_nivel(respuesta.text)
+
+
+def test_el_alta_de_un_nombre_que_ya_existia_lo_dice_y_lo_da_de_alta_igual(client, obra, valle, rh):
+    """Efraín Lozano Pérez, fierrero, está en Bosques Arboleda, donde Rh mantiene los maistros, y en
+    Real del Valle, donde no: a Rh no se le nombra. Se parecen sin contar mayúsculas ni acentos."""
+    crear_maistro(obra, valle, nombre="Efraín Lozano Pérez", categoria="Fierrero")
+
+    dice = _dar_de_alta(client, rh, "EFRAIN  lozano Perez", obra)
+
+    assert dice == [
+        (
+            "EFRAIN lozano Perez dado de alta. Ya había otro con ese nombre (Fierrero, en Bosques "
+            "Arboleda): si es el mismo, da de baja uno de los dos.",
+            "warning",
+        )
+    ]
+    assert Maistro.objects.count() == 2
+    # Control: otro nombre, aunque empiece igual, no avisa de nada.
+    assert _dar_de_alta(client, rh, "Efraín Lozano", obra) == [
+        ("Efraín Lozano dado de alta.", "success")
+    ]
+
+
+def test_del_que_solo_esta_en_obras_ajenas_no_nombra_ninguna(client, obra, valle, rh):
+    crear_maistro(valle, nombre="Toño Ruiz", categoria="Albañil")
+
+    ((dice, nivel),) = _dar_de_alta(client, rh, "Toño Ruiz", obra)
+
+    assert "(Albañil): si es el mismo, da de baja uno de los dos." in dice
+    assert (valle.nombre in dice, nivel) == (False, "warning")
+
+
+def test_del_que_esta_de_baja_dice_que_se_reactive(client, obra, rh):
+    abel = crear_maistro(obra, nombre="Abel Ruiz", categoria="")
+    maistros.cambiar(rh, abel, activo=False, obras=[obra], entre=[obra])
+
+    ((dice, _),) = _dar_de_alta(client, rh, "Abel Ruiz", obra)
+
+    assert dice == (
+        "Abel Ruiz dado de alta. Ya había otro con ese nombre (de baja, en Bosques Arboleda): si "
+        "es el mismo, reactívalo y da de baja al nuevo."
+    )
+
+
+def test_el_alta_sin_obra_dice_que_no_sale_en_la_nomina(client, obra, rh):
+    crear_maistro(obra, nombre="Chuy Ibarra", categoria="Albañil")
+    sin_obra = "sin obra: no sale en la nómina ni en el avance hasta que lo pongas en una."
+
+    assert _dar_de_alta(client, rh, "Pedro Soto") == [
+        (f"Pedro Soto dado de alta {sin_obra}", "warning")
+    ]
+    # Las dos cosas a la vez, en un solo mensaje.
+    assert _dar_de_alta(client, rh, "Chuy Ibarra") == [
+        (
+            f"Chuy Ibarra dado de alta {sin_obra} Ya había otro con ese nombre (Albañil, en "
+            "Bosques Arboleda): si es el mismo, da de baja uno de los dos.",
+            "warning",
+        )
+    ]
 
 
 def test_sin_nombre_vuelve_al_formulario(client, rh):
