@@ -9,11 +9,11 @@ corrige las existencias; el **inventario inicial** las fija en una obra en curso
                                                      # hecho; nunca uno rechazado
     abierto(obra) -> Conteo | None                   # el que se captura o espera autorización
     agregar(quien, conteo, insumo) -> RenglonDeConteo
-    quitar(quien, renglon)
+    quitar(quien, renglon, *, mostrado=NO_SE_SABE) -> Juicio
     contar(quien, renglon, cantidad, *, unidad=None, mostrado=NO_SE_SABE) -> Juicio  # None vacía
                                                      # el renglón
     capturar(quien, conteo, {renglon: (cantidad, unidad)}, mostrado=None) -> Captura  # solo lo que
-                                                     # cambió: .errores, .juicios
+                                                     # cambió: .errores, .juicios, .ya_no_estan
     lo_que_dice(cantidad, unidad) -> (cantidad, unidad) | None  # con lo que se compara un renglón
     terminar(quien, conteo) -> Conteo                # por autorizar o, sin diferencias, cerrado
     autorizar(quien, conteo) / rechazar(quien, conteo, motivo)
@@ -47,8 +47,9 @@ una con su pantalla abierta desde antes. Contar relee el renglón con el conteo 
 juzga (`cuentas.lo_mostrado.juzgar`) en cantidad y unidad juntas: lo que llega como se mostraba, o
 como ya está, no se escribe, no anota autor ni mueve lo registrado; si la persona lo cambió y otra
 también, no se guarda ese renglón y los demás sí. Un renglón sin contar no dice nada, tampoco su
-unidad: la pantalla lo abre en la última usada, no en la que guarda. Sin `mostrado` se guarda como
-llega.
+unidad: la pantalla lo abre en la última usada, no en la que guarda. Quitar relee y juzga igual: el
+que otra persona cambió se queda, sin anotar autor. El renglón que otra ya quitó no se vuelve a
+meter ni se quita dos veces (`YaNoEsta`). Sin `mostrado` se guarda, o se quita, como llega.
 
 **Terminar** hace lo mismo con las dos clases y devuelve el conteo; su estado dice qué pasó: con
 diferencias, arma un ajuste por cada una sin aplicarlo y queda por autorizar, con aviso a quienes
@@ -134,11 +135,20 @@ class ConteoRechazado(AjusteRechazado):
     """El conteo no se puede crear, capturar o resolver; el mensaje es para quien lo intentó."""
 
 
+class YaNoEsta(ConteoRechazado):
+    """Otra persona ya quitó del conteo el renglón de ese insumo. No dice quién: con un doble clic
+    en «Quitar» fue la misma."""
+
+    def __init__(self, insumo: Insumo):
+        super().__init__(f"{insumo.descripcion} ya no está en el conteo.")
+
+
 class Captura(NamedTuple):
     """Cómo quedó lo capturado."""
 
     errores: list[str]  # lo que no se pudo guardar, con el nombre del insumo al frente
-    juicios: dict[int, Juicio]  # pk del renglón -> su juicio; sin los que dieron error
+    juicios: dict[int, Juicio]  # pk del renglón -> su juicio; sin los de `errores` y `ya_no_estan`
+    ya_no_estan: list[str]  # el aviso (`YaNoEsta`) de cada renglón que otra persona ya quitó
 
     @property
     def cambiaron(self) -> list[int]:
@@ -246,10 +256,22 @@ def agregar(quien, conteo: Conteo, insumo) -> RenglonDeConteo:
 
 
 @transaction.atomic
-def quitar(quien, renglon: RenglonDeConteo) -> None:
+def quitar(quien, renglon: RenglonDeConteo, *, mostrado=NO_SE_SABE) -> Juicio:
+    """Quita el renglón del conteo, con `quien` entre sus autores. Con el conteo bloqueado, lo relee
+    y lo juzga como `contar`: si ya no dice lo que decía la pantalla de `quien` (`mostrado`), lo
+    deja como está y devuelve `OTRO_LO_CAMBIO`."""
     _bloquear_capturando(renglon.conteo)
-    renglon.delete()
-    renglon.conteo.intervinieron.add(quien)
+    _releer(renglon)
+    ahora = lo_que_dice(renglon.contado, renglon.unidad_de_compra_id)
+    juicio = juzgar(mostrado, _SIN_RENGLON, ahora)
+    if juicio == Juicio.SE_GUARDA:
+        renglon.delete()
+        renglon.conteo.intervinieron.add(quien)
+    return juicio
+
+
+# Lo que manda «Quitar»: no es igual a nada que diga un renglón, tampoco a uno sin contar.
+_SIN_RENGLON = object()
 
 
 def lo_que_dice(cantidad: Decimal | None, unidad: int | None) -> LoQueDice:
@@ -273,11 +295,7 @@ def contar(
     _bloquear_capturando(renglon.conteo)
     if cantidad is not None and cantidad < 0:
         raise ConteoRechazado("Lo contado no puede ser negativo (0 si no hay).")
-    try:
-        renglon.refresh_from_db(fields=_LO_CONTADO)
-    except RenglonDeConteo.DoesNotExist as error:
-        # Guardarlo lo volvería a meter.
-        raise ConteoRechazado(f"{renglon.insumo.descripcion} ya no está en el conteo.") from error
+    _releer(renglon)
     juicio = juzgar(
         mostrado,
         lo_que_dice(cantidad, unidad.pk if unidad else None),
@@ -313,7 +331,15 @@ def contar(
     return juicio
 
 
-# Lo que `contar` relee del renglón, ya bloqueado su conteo.
+def _releer(renglon: RenglonDeConteo) -> None:
+    """Relee lo contado del renglón, ya bloqueado su conteo. Si otra persona lo quitó, lanza
+    `YaNoEsta`: guardarlo lo volvería a meter."""
+    try:
+        renglon.refresh_from_db(fields=_LO_CONTADO)
+    except RenglonDeConteo.DoesNotExist as error:
+        raise YaNoEsta(renglon.insumo) from error
+
+
 _LO_CONTADO = [
     "unidad_de_compra",
     "unidad",
@@ -336,13 +362,13 @@ def capturar(
     lo que decía cada uno en la pantalla de `quien` (`lo_que_dice`), sin los que no se sabe. Cada
     renglón se juzga y se guarda por su cuenta (`contar`), en su propia transacción: así los insumos
     no se toman uno tras otro en el orden del conteo. Lo rechazado no detiene a los demás: vuelve
-    como mensaje, con el nombre del insumo al frente. Si un renglón no es del conteo, no se guarda
-    ninguno."""
+    como mensaje, con el nombre del insumo al frente, y el que otra persona ya quitó, aparte
+    (`ya_no_estan`). Si un renglón no es del conteo, no se guarda ninguno."""
     for renglon in capturado:
         if renglon.conteo_id != conteo.pk:
             raise ConteoRechazado(f"{renglon.insumo.descripcion} no es de este conteo.")
     mostrado = mostrado or {}
-    errores, juicios = [], {}
+    errores, juicios, ya_no_estan = [], {}, []
     for renglon, (cantidad, unidad) in capturado.items():
         mostraba = mostrado.get(renglon, NO_SE_SABE)
         if mostraba == lo_que_dice(cantidad, unidad.pk if unidad else None):
@@ -351,12 +377,14 @@ def capturar(
             continue
         try:
             juicios[renglon.pk] = contar(quien, renglon, cantidad, unidad=unidad, mostrado=mostraba)
+        except YaNoEsta as error:
+            ya_no_estan.append(str(error))
         except AjusteRechazado as error:
             mensaje = str(error)
             if renglon.insumo.descripcion not in mensaje:
                 mensaje = f"{renglon.insumo.descripcion}: {mensaje}"
             errores.append(mensaje)
-    return Captura(errores, juicios)
+    return Captura(errores, juicios, ya_no_estan)
 
 
 @transaction.atomic
