@@ -400,10 +400,6 @@ class Cifras:
 EMPATE = "no se sabe cuánto queda"
 DOS_CANTIDADES = "no se sabe cuánto queda: dos cantidades"
 
-# Hasta aquí, lo que queda o lo que sobra de una línea facturada completa no se dice: a cuatro
-# decimales, como se pinta, saldría 0.
-CASI_NADA = Decimal("0.00005")
-
 
 @dataclass(frozen=True)
 class CuantoQueda:
@@ -420,8 +416,9 @@ class CuantoQueda:
 
     @property
     def es_casi_nada(self) -> bool:
-        """Se sabe, y no pasa de `CASI_NADA` hacia ningún lado."""
-        return self.cantidad is not None and abs(self.cantidad) <= CASI_NADA
+        """Se sabe, y no pasa de `unidades.TOPE_DEL_RESTO` (medio cuarto decimal, lo que muestran
+        las pantallas) hacia ningún lado: no se dice junto a «facturada completa»."""
+        return self.cantidad is not None and abs(self.cantidad) <= unidades.TOPE_DEL_RESTO
 
 
 @dataclass(eq=False)
