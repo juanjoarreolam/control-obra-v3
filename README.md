@@ -1129,23 +1129,23 @@ dirección (`almacen.ajustes`).
   Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
   existencia, y un insumo no tiene dos ajustes por autorizar a la vez.
 - **Conteo físico** (`almacen.conteos`): de todo el almacén o de algunos insumos (se agregan
-  buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste
-  por cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga
-  mientras se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en
-  pantalla se lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza
-  **completo**: si un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
-  renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta un
-  insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
-  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó
-  o vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no
-  lo autorizan ni lo rechazan, salvo dirección; la pantalla les dice por qué. Cambiar solo la unidad de un renglón
-  ya contado (500 KG a 10 BULTO) conserva lo contado en la unidad de Opus y lo registrado; sin
-  JavaScript la cifra no se convierte, y eso sí es volver a contar. En la captura, «Quitar» y
-  «Agregar insumo» guardan antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
-  avisa y la acción sigue, salvo que otra persona haya cambiado lo mismo: «Quitar» deja el
-  renglón que otra contó después de abrir la pantalla y dice cuánto dice ahora; «Agregar
-  insumo» y «Enviar a autorizar» guardan lo demás y se quedan en la pantalla. El renglón que
-  otra ya quitó no se vuelve a meter: se dice que ya no está. Al oprimir otra vez, la acción
+  buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste por
+  cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga mientras
+  se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en pantalla se
+  lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza **completo**: si
+  un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se
+  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta
+  un insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
+  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó o
+  vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no lo
+  autorizan ni lo rechazan, salvo dirección; la pantalla les dice por qué. Cambiar solo la unidad de
+  un renglón ya contado (500 KG a 10 BULTO) conserva lo contado en la unidad de Opus y lo
+  registrado; sin JavaScript la cifra no se convierte, y eso sí es volver a contar. En la captura,
+  «Quitar» y «Agregar insumo» guardan antes lo contado en los demás renglones, como «Guardar»; lo
+  que no se puede guardar se avisa y la acción sigue, salvo que otra persona haya cambiado lo mismo:
+  «Quitar» deja el renglón que otra contó después de abrir la pantalla y dice cuánto dice ahora;
+  «Agregar insumo» y «Enviar a autorizar» guardan lo demás y se quedan en la pantalla. El renglón
+  que otra ya quitó no se vuelve a meter: se dice que ya no está. Al oprimir otra vez, la acción
   sigue.
 - **Lo que se mueve mientras esperan autorización** (salidas, traspasos enviados, devoluciones a
   proveedor): la diferencia queda fija al capturar o solicitar y se aplica sobre la existencia
@@ -1506,7 +1506,7 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos con la cuenta aparte del navegador conocido (`cuentas/acceso.py`: el único que lee su cookie, firmada), **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»), **lo que mostraba una pantalla al abrirla** (`cuentas/lo_mostrado.py`: al guardar un usuario, un rol, los parámetros de una obra, un proveedor, una empresa, la firma de una obra o la corrección de un gasto indirecto, lo que la persona no tocó no se reescribe, y si otra cambió lo mismo mientras tanto no se guarda nada y se dice lo de ahora; en el conteo físico y el inventario inicial, el programa de un lote, el saldo inicial de avance y la nómina con sus cuotas se juzga renglón por renglón: en los tres primeros se rechaza solo el que otra cambió, y en la nómina gana lo último) y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos con la cuenta aparte del navegador conocido (`cuentas/acceso.py`: el único que lee su cookie, firmada), **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»), **lo que mostraba una pantalla al abrirla** (`cuentas/lo_mostrado.py`: al guardar un usuario, un rol, los parámetros de una obra, un proveedor, una empresa, la firma de una obra o la corrección de un gasto indirecto, lo que la persona no tocó no se reescribe, y si otra cambió lo mismo mientras tanto no se guarda nada y se dice lo de ahora; en el conteo físico y el inventario inicial, el programa de un lote, el saldo inicial de avance y la nómina con sus cuotas se juzga renglón por renglón: se rechaza solo el que otra cambió, menos en la nómina y sus cuotas, donde gana lo último), **la huella de lo que una pantalla mostraba** (`cuentas/huella.py`, con clave y sin cifras legibles: al autorizar una estimación de subcontrato, un contrato con contratista, un cambio al contrato o lo facturado de más de un pedido, si lo que se ve ya cambió no se autoriza y se pide revisar de nuevo) y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
 | `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. Su nombre, su categoría y su baja son de todas sus obras: `cambiar` los cambia solo si quien cambia toca todas las obras donde está, comparando con la fila del maistro tomada (su único candado, ADR 0010), y guarda el último cambio con quién y cuándo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |

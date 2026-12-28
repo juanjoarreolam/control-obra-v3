@@ -7,6 +7,7 @@ Datos (`e`): tres edificios, un lote cada uno, con Cimentación, Muros y Aplanad
 medida. El Edificio 1 está en 50 %, 25 % y 0 %; el 2, en 0 %; el 3 no se ha guardado. Ana y Beto son
 de control de obra. `mide` le da a Muros del Edificio 2 su medida del avance."""
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal as D
 
@@ -32,7 +33,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests import hilos
-from tests.elementos import elemento, mensajes, texto
+from tests.elementos import elemento, etiqueta, mensajes, texto
 from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
@@ -163,6 +164,15 @@ class Pantalla:
             if "data-cambio" in (renglon := self._renglon(nombre))
         }
 
+    def descripciones(self, nombre: str) -> list[str | None]:
+        """El `id` de lo que describe a cada control de la partida (los campos de texto y el grupo
+        de los atajos), en su orden; None en el que no lleva."""
+        controles = re.findall(
+            r'<input type="text"[^>]*>|<div[^>]*role="radiogroup"[^>]*>', self._renglon(nombre)
+        )
+        leidos = (re.search(r'aria-describedby="([^"]+)"', control) for control in controles)
+        return [leido and leido[1] for leido in leidos]
+
     def se_lee(self, nombre: str) -> str:
         return texto(elemento(self._renglon(nombre), "[data-paso]"))
 
@@ -285,6 +295,23 @@ def test_lo_no_tocado_sigue_sin_tocar_despues_de_un_conflicto_en_otra(e, dos):
     assert e.dice() == {"Cimentación": 0, "Muros": 40, "Aplanado": 100}
 
 
+def test_la_que_no_toco_vuelve_como_se_le_mostro_y_si_luego_la_escribe_se_lo_dice(e, dos):
+    """Aplanado, que Ana cambió y Beto no tocó, vuelve con lo que mostraba al abrir y sin aviso. Si
+    Beto lo cambia después, choca: hasta entonces nadie le dijo que Ana lo había cambiado."""
+    ana, beto = dos
+    ana.manda({"Muros": 75, "Aplanado": 25})
+
+    vuelve = beto.manda({"Muros": 40})
+
+    assert vuelve.avisos() == {"Muros": ahora(75)}
+    assert vuelve.casilla("Aplanado") == ("0", "", "")
+
+    otra_vez = vuelve.manda({"Aplanado": 50})
+
+    assert e.dice() == {"Cimentación": 0, "Muros": 40, "Aplanado": 25}
+    assert otra_vez.avisos() == {"Aplanado": ahora(25)}
+
+
 def test_en_un_presupuesto_sin_lotes_es_igual():
     e = _escenario(1, None)
     e.guarda(1, Cimentación=0, Muros=0, Aplanado=0)
@@ -325,6 +352,24 @@ def test_con_medida_se_rechaza_la_cantidad_y_se_lee_la_que_puso_otro(con_medida)
     assert e.dice()["Muros"] == "20 de 40 M2 · 50 %"
 
 
+def test_el_aviso_se_oye_en_cada_campo_de_la_partida_que_cambio(con_medida):
+    """Quien va de campo en campo con un lector de pantalla no pasa por el aviso: cada control de la
+    partida lo lleva como descripción (la cantidad, los atajos y «Otra»)."""
+    e = con_medida
+    ana, beto = e.abre("ana"), e.abre("beto")
+    ana.manda({"Muros": "30", "Aplanado": 25})
+
+    vuelve = beto.manda({"Muros": "20", "Aplanado": 75, "Cimentación": 50})
+
+    assert vuelve.avisos().keys() == {"Muros", "Aplanado"}
+    muros, aplanado = (f"cambio-{e.partidas[nombre, 2].pk}" for nombre in ("Muros", "Aplanado"))
+    assert vuelve.descripciones("Muros") == [muros] * 3
+    assert vuelve.descripciones("Aplanado") == [aplanado] * 2  # sin medida, no pide cantidad
+    assert vuelve.descripciones("Cimentación") == [None] * 2
+    assert "data-cambio" in etiqueta(vuelve.html, f"#{muros}")
+    assert "data-cambio" in etiqueta(vuelve.html, f"#{aplanado}")
+
+
 def test_una_cantidad_que_da_el_mismo_porcentaje_tambien_es_un_cambio(con_medida):
     e = con_medida
     ana, beto = e.abre("ana"), e.abre("beto")
@@ -335,6 +380,19 @@ def test_una_cantidad_que_da_el_mismo_porcentaje_tambien_es_un_cambio(con_medida
     assert e.dice()["Muros"] == "18.1 de 40 M2 · 45 %"
     assert vuelve.avisos() == {"Muros": ahora(45)}
     assert vuelve.se_lee("Muros") == "18.1 de 40 M2 · 45 %"
+
+
+def test_lo_mostrado_se_lee_con_todos_los_decimales_que_se_guardan(e):
+    """Hasta seis. Leído a medias, sería como si no hubiera llegado y pisaría lo de Ana."""
+    e.mide("40")
+    e.guarda(2, Muros=reglas.Cantidad(D("18.123456")))
+    ana, beto = e.abre("ana"), e.abre("beto")
+    ana.manda({"Muros": "18.125"})
+
+    vuelve = beto.manda({"Muros": "20"})
+
+    assert e.dice()["Muros"] == "18.125 de 40 M2 · 45 %"
+    assert vuelve.avisos() == {"Muros": ahora(45)}
 
 
 def test_el_mismo_porcentaje_sin_cantidad_no_es_lo_mismo_que_con_ella(e):
@@ -407,6 +465,21 @@ def test_los_dos_escriben_la_misma_cantidad(con_medida):
 
     assert e.dice()["Muros"] == "30 de 40 M2 · 75 %"
     assert vuelve.mensajes() == [f"Guardado: {e.lote(2).nombre}."]
+
+
+def test_la_que_los_dos_pusieron_igual_ya_no_es_de_beto_si_ana_la_vuelve_a_cambiar(e, dos):
+    """Con un conflicto en otra partida, la que ya decía lo mismo vuelve con lo de ahora como lo
+    mostrado: al reenviar no choca ni regresa lo de Ana."""
+    ana, beto = dos
+    ana = ana.manda({"Muros": 75, "Aplanado": 25})
+    vuelve = beto.manda({"Muros": 40, "Aplanado": 25})
+    assert vuelve.avisos() == {"Muros": ahora(75)}
+    ana.manda({"Aplanado": 50})
+
+    otra_vez = vuelve.manda()
+
+    assert e.dice() == {"Cimentación": 0, "Muros": 40, "Aplanado": 50}
+    assert otra_vez.avisos() == {}
 
 
 # Los atajos se saltan la partida que otro cambió, y dicen lo que dice ahora
@@ -571,6 +644,18 @@ def test_en_un_lote_que_falta_se_queda_la_que_otro_guardo_mientras_tanto(e):
 
     assert e.dice(3) == {"Cimentación": 0, "Muros": 75, "Aplanado": 0}
     assert vuelve.avisos() == {} and not _falta(e, 3)
+
+
+def test_en_un_lote_que_falta_el_conflicto_en_una_deja_las_demas_en_0_y_lo_dice(e):
+    beto = e.abre("beto", 3)
+    e.guarda(3, Muros=75)
+
+    vuelve = beto.manda({"Muros": 40})
+
+    assert e.dice(3) == {"Cimentación": 0, "Muros": 75, "Aplanado": 0}
+    assert vuelve.mensajes() == [UNA_CAMBIO, f"Guardado: {e.lote(3).nombre}."]
+    assert vuelve.avisos() == {"Muros": ahora(75)}
+    assert not _falta(e, 3)
 
 
 @pytest.mark.parametrize(

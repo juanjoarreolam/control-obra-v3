@@ -186,14 +186,17 @@ Opus, se lleva toda la existencia; con el tope o más no hay residuo: lo que reb
 que queda corto deja su resto. El tope es fijo: no crece con lo chico del factor ni con lo que haya
 salido antes, así que la regla no le pregunta nada al libro. Se mide también en la de Opus por la
 unidad más grande que ella: 2.1429 caja de 7 bulto difieren de 15 bulto en 0.000043 caja, pero son
-15.0003 bulto, y se rechazan. Con factor 1 no se aplica: no hay nada que convertir. Es el tope del
-resto de convertir de una salida: el residuo de la existencia (`es_residuo`, que la lee 0) sigue
-igual, y sobre él no hay tope: de una existencia que se lee 0 no hay nada que cubrir, sale la
-conversión y solo cabe la de justo ese residuo. Lo más que acepta así en una unidad
-(`lo_mas_que_sale`) es el tope con que avisa la pantalla, una cuenta sin ciclo: el mayor número del
-campo cuya conversión no llega a la existencia más el tope. 60 PZA de 0.1666666667 M2 con 10 M2 no
-avisan, aunque el máx hacia abajo sea 59.999999988: a diez decimales acepta hasta 60.000049988; a
-cuatro, 60.
+15.0003 bulto, y se rechazan. Con factor 1 no se aplica: no hay nada que convertir. El residuo de la
+existencia (`es_residuo`, que la lee 0) sigue igual, y sobre él no hay tope: de una existencia que
+se lee 0 no hay nada que cubrir, sale la conversión y solo cabe la de justo ese residuo. Lo más que
+acepta así en una unidad (`lo_mas_que_sale`) es el tope con que avisa la pantalla, una cuenta sin
+ciclo: el mayor número del campo cuya conversión no llega a la existencia más el tope. 60 PZA de
+0.1666666667 M2 con 10 M2 no avisan, aunque el máx hacia abajo sea 59.999999988: a diez decimales
+acepta hasta 60.000049988; a cuatro, 60.
+
+El mismo tope, en la unidad de Opus, decide otras dos cosas fuera de aquí: cuánto puede pasar lo
+cargado a una partida de su explosión sin quedar «fuera de explosión» (`almacen.salidas`) y qué
+diferencia de un conteo se lee 0 y no arma ajuste (`almacen.conteos`). Moverlo mueve las tres.
 
 Los movimientos del libro (`almacen.libro`) reciben la `Cantidad` y convierten ellos; quien ya
 tiene la cantidad en unidad de Opus manda `Cantidad(en_opus)`.
@@ -232,8 +235,9 @@ _DIEZ_DECIMALES = Decimal("1E-10")
 # (las cantidades van a diez decimales).
 _UMBRAL = Decimal("1E-9")
 # Lo escrito en una unidad de compra que difiere de la existencia en menos, en esa unidad y en la
-# de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal. Es también lo más que
-# lo cargado a una partida pasa de su explosión sin quedar «fuera de explosión» (`almacen.salidas`).
+# de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal. Es también, en la de
+# Opus, lo más que lo cargado a una partida pasa de su explosión sin quedar «fuera de explosión»
+# (`almacen.salidas`) y la mayor diferencia de un conteo que no arma ajuste (`almacen.conteos`).
 TOPE_DEL_RESTO = Decimal("0.00005")
 # Dígitos para multiplicar o dividir sin redondear antes de tiempo: 24 por cada número.
 _PRECISION = 60
