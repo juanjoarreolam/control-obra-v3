@@ -214,16 +214,7 @@
                 {% if esperan_factura %}
                   <div class="tabla tabla--apilada" data-esperan-factura>
                     <table>
-                      <thead>
-                        <tr>
-                          <th scope="col">Pedido</th>
-                          <th scope="col">Obra</th>
-                          <th scope="col">Estado</th>
-                          <th scope="col" class="numero">Total</th>
-                          <th scope="col" class="numero">Ya facturado</th>
-                          <th scope="col" class="numero">Falta por facturar</th>
-                        </tr>
-                      </thead>
+                      {% include "compras/_encabezado_de_pedidos_a_proveedor.html" %}
                       <tbody>{% for p, a_la_pestana in esperan_factura %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
                     </table>
                   </div>
@@ -233,16 +224,7 @@
                     <summary data-cuantos-plegados>{{ sin_nada_por_facturar|length }} pedido{{ sin_nada_por_facturar|pluralize }} sin nada por facturar</summary>
                     <div class="tabla tabla--apilada">
                       <table>
-                        <thead>
-                          <tr>
-                            <th>Pedido</th>
-                            <th>Obra</th>
-                            <th>Estado</th>
-                            <th class="numero">Total</th>
-                            <th class="numero">Ya facturado</th>
-                            <th class="numero">Falta por facturar</th>
-                          </tr>
-                        </thead>
+                        {% include "compras/_encabezado_de_pedidos_a_proveedor.html" %}
                         <tbody>{% for p, a_la_pestana in sin_nada_por_facturar %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
                       </table>
                     </div>

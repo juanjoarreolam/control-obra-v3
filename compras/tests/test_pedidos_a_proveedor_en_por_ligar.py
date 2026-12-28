@@ -34,6 +34,7 @@ pytestmark = pytest.mark.django_db
 
 ESPERAN = "[data-esperan-factura]"  # la tabla de arriba
 PLEGADOS = "[data-sin-nada-por-facturar]"  # el bloque plegado al final
+COLUMNAS = ["Pedido", "Obra", "Estado", "Total", "Ya facturado", "Falta por facturar"]
 SIN_PEDIDOS = "Sin pedidos de este proveedor en tus obras."
 
 
@@ -62,8 +63,9 @@ def _filas(html: str) -> list[str]:
     return elementos(_tabla(html), "[data-propuesto]")
 
 
-def _folios(html: str, donde: str) -> list[str]:
-    """Los folios de los pedidos que trae la parte `donde` de la tabla, en su orden."""
+def _folios(html: str, donde: str = "[data-pedidos-a-proveedor]") -> list[str]:
+    """Los folios de los pedidos que trae la parte `donde` de la tabla (sin ella, toda), en su
+    orden."""
     parte = elemento(_tabla(html), donde)
     return [texto(f).split()[0] for f in elementos(parte, "[data-propuesto]")]
 
@@ -113,7 +115,7 @@ def _enlace(html: str, folio: str) -> str:
 def test_va_por_el_numero_del_folio(client, e):
     html = _por_ligar(client, e)
 
-    assert [texto(f).split()[0] for f in _filas(html)] == ["PE-98", "PE-412", "PE-1003", "PE-415"]
+    assert _folios(html) == ["PE-98", "PE-412", "PE-1003", "PE-415"]
 
 
 def test_los_que_esperan_factura_van_en_la_tabla_y_el_pe415_plegado_despues(client, e):
@@ -246,24 +248,25 @@ def test_a_ines_sin_rol_en_ninguna_obra_no_le_sale_ningun_pedido_ni_el_bloque(cl
 
 
 def test_el_pe412_trae_su_total_lo_ya_facturado_y_lo_que_falta(client, e):
-    fila = _fila(_por_ligar(client, e), "PE-412")
+    html = _por_ligar(client, e)
 
-    assert texto(elemento(fila, "[data-total]")) == "$104,673.76"
-    assert texto(elemento(fila, "[data-ya-facturado]")) == "$1,403.60"
-    assert texto(elemento(fila, "[data-falta-facturar]")) == "$103,270.16"
+    assert _cifras(html, "PE-412") == ["$104,673.76", "$1,403.60", "$103,270.16"]
+
+
+@pytest.mark.parametrize("donde", [ESPERAN, PLEGADOS])
+def test_cada_cifra_va_en_su_columna_y_en_el_celular_con_su_etiqueta(client, e, donde):
+    parte = elemento(_tabla(_por_ligar(client, e)), donde)
+
+    assert columnas(parte) == COLUMNAS
+    filas = elementos(parte, "[data-propuesto]")
+    assert filas
+    for fila in filas:
+        assert re.findall(r'<td data-etiqueta="([^"]*)"', fila) == COLUMNAS[1:]
 
 
 def test_sin_con_esta_factura_ni_su_leyenda(client, e):
     tabla = _tabla(_por_ligar(client, e))
 
-    assert columnas(tabla) == [
-        "Pedido",
-        "Obra",
-        "Estado",
-        "Total",
-        "Ya facturado",
-        "Falta por facturar",
-    ]
     for palabra in ("Con esta factura", "igual", "parcial", "rebasa"):
         assert palabra not in texto(tabla), palabra
     assert "data-con-esta-factura" not in tabla
@@ -329,7 +332,7 @@ def test_el_filtro_que_llega_a_la_tabla_siempre_es_el_del_pedido(client, e):
     y dos proveedores no comparten RFC."""
     html = _por_ligar(client, e, proveedor=e.bajio.pk)
 
-    folios = [texto(f).split()[0] for f in _filas(html)]
+    folios = _folios(html)
     assert folios == ["PE-98", "PE-412", "PE-1003", "PE-415"]
     for folio in folios:
         assert e[folio].proveedor_id == e.bajio.pk, folio
@@ -340,7 +343,7 @@ def test_el_filtro_que_llega_a_la_tabla_siempre_es_el_del_pedido(client, e):
     html = _por_ligar(client, e, proveedor=e.norte.pk)
     elegida = texto(elemento(elemento(html, "[data-detalle]"), "#factura-elegida"))
     assert elegida.startswith("AN-55 ")
-    assert [texto(f).split()[0] for f in _filas(html)] == ["PE-500"]
+    assert _folios(html) == ["PE-500"]
     assert parse_qs(urlsplit(_enlace(html, "PE-500")).query)["proveedor"] == [str(e.norte.pk)]
     # Y no cabe otro proveedor con el RFC de Materiales del Bajío: lo impide su restricción.
     with pytest.raises(IntegrityError, match="proveedor_unico_por_rfc"), transaction.atomic():
@@ -404,7 +407,7 @@ def test_desde_un_plegado_se_liga_bv2001(client, e, folio, rebasa):
 def test_para_tomas_no_sale_el_pe600_de_bosque_sur(client, e):
     html = _por_ligar(client, e)
 
-    folios = [texto(f).split()[0] for f in _filas(html)]
+    folios = _folios(html)
     assert "PE-600" not in folios
     assert {"PE-98", "PE-412", "PE-1003"} <= set(folios)  # control: los tres de Torre Arce
     assert texto(elemento(_tabla(html), "[data-otros-pedidos]")) == (
