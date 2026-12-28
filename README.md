@@ -1230,6 +1230,10 @@ amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
   su empresa y sus días de crédito antes de autorizarse) lo autoriza o lo rechaza con motivo, con lo que vuelve a
   borrador y les llega un aviso con el motivo a quien lo capturó y a quien lo envió esa vez.
   Al autorizarse, cada partida × lote guarda su **paso base** (el validado ese día) y su fecha.
+  El formulario de autorizar lleva la huella con clave de lo que se autoriza (tipo, contratista,
+  alcance con sus precios y su avance base, IVA, retenciones, empresa, días de crédito, anticipos y
+  saldos a la fecha de alta; la referencia de Opus no): si cambió desde que se abrió la página, no
+  se autoriza y pide revisarlo; reenviado idéntico, sí. Rechazar no la lleva.
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
   IVA, retenciones, anticipos) son **cambios al contrato** con descripción, que dirección autoriza
   o rechaza (nadie autoriza el que propuso, salvo dirección; el rechazo le avisa, con su motivo,

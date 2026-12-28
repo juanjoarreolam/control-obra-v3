@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from avance.tests.utiles import el_maistro
+from compras.models import Empresa
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas, vigente
 from presupuesto.tests.utiles import (
@@ -162,6 +163,33 @@ def con_la_tercera(obra, control, residente, direccion, muros, archivos_en_memor
     a_mediodia(time_machine, 9)
     capturar("Muro PB", 1, 50)
     estimaciones.agregar_deduccion(control, elegido, texto="Material", monto=Decimal("7800"))
+    return elegido
+
+
+@pytest.fixture
+def c1_por_autorizar(obra, control, residente, direccion, muros, archivos_en_memoria):
+    """El C-1 por autorizar del ticket #195, por $82,000.00: «Muro PB» a $40,000.00 por lote en el
+    Lote 1 (25 %: cuenta $30,000.00) y el Lote 2 (0 %: cuenta $40,000.00) y $12,000.00 ya
+    estimados. IVA de 16 %, «Fondo de garantía» de 5 % con $3,000.00 retenidos al alta, empresa
+    «Constructora Encinal», 30 días de crédito y un anticipo de $20,000.00 del 5 oct. Lo capturó
+    y lo envió control de obra."""
+    muro = muros["Muro PB"]
+    maistro = el_maistro(obra)
+    capturar_con_foto(archivos_en_memoria, residente, obra, en_lotes(muro, 1), 25, maistro=maistro)
+    encinal = Empresa.objects.create(nombre="Constructora Encinal", clave="CE", rfc="CEN010101AB1")
+    elegido = contrato(
+        obra,
+        control,
+        retenciones=[contratos.RetencionDelAlta(FONDO, Decimal("5"), Decimal("3000"))],
+        empresa=encinal,
+        dias_de_credito=30,
+        ya_estimado=Decimal("12000"),
+    )
+    con_alcance(elegido, muro, Decimal("40000"), 1, 2)
+    anticipo = contratos.Anticipo(Decimal("20000"), datetime.date(2026, 10, 5))
+    contratos.editar(control, elegido, anticipo)
+    contratos.enviar(control, elegido)
+    elegido.refresh_from_db()
     return elegido
 
 

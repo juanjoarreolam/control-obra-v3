@@ -40,6 +40,7 @@ from subcontratos import contratos as subcontratos
 from subcontratos.models import EstadoDeCambio, EstadoDeContrato
 from subcontratos.tests.utiles import empresa, en_lotes
 from tests.elementos import elemento
+from tests.envio import como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -321,11 +322,17 @@ def test_quien_solo_autoriza_contratos_con_contratistas_los_abre_y_autoriza_los_
     assert reverse("subcontratos:autorizar", args=[suyo.pk]) not in contenido
     assert client.post(reverse("subcontratos:autorizar", args=[suyo.pk])).status_code == 403
 
-    for autorizar in (
-        reverse("subcontratos:autorizar", args=[por_autorizar.pk]),
-        reverse("subcontratos:autorizar_cambio", args=[cambio.pk]),
+    # Cada formulario manda lo que pinta la página de su contrato.
+    del_contrato = _contenido(client.get(contrato.url))
+    envio = como_datos(lo_que_manda(del_contrato, "[data-autorizar-contrato]"))
+    del_que_cambia = _contenido(client.get(del_cambio.url.partition("#")[0]))
+    su_cambio = elemento(del_que_cambia, f"#cambio-{cambio.pk}")
+    envio_del_cambio = como_datos(lo_que_manda(su_cambio, "[data-autorizar-cambio]"))
+    for autorizar, datos in (
+        (reverse("subcontratos:autorizar", args=[por_autorizar.pk]), envio),
+        (reverse("subcontratos:autorizar_cambio", args=[cambio.pk]), envio_del_cambio),
     ):
-        assert client.post(autorizar).status_code == 302
+        assert client.post(autorizar, datos).status_code == 302
     por_autorizar.refresh_from_db()
     cambio.refresh_from_db()
     assert por_autorizar.estado == EstadoDeContrato.AUTORIZADO
