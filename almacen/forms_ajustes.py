@@ -59,9 +59,9 @@ class UnidadesDelConteo(forms.Form):
     """Los selectores de unidad de la captura del conteo, uno por renglón (`u-<pk>`, vacía = la
     de Opus), para `almacen/_selector_de_unidad.html`: la de Opus, las que le aplican a su insumo
     y, en un renglón ya contado, la suya si dejó de aplicar (`selector_al_reabrir`); arranca en la
-    de `elegidas`. Si la elegida dejó de aplicar y ya no es la del renglón (otra persona lo cambió
-    mientras se capturaba), también se ofrece, rotulada: sin ella, lo escrito quedaría en la de
-    Opus. Lo capturado lo lee la vista (`c-<pk>` y `u-<pk>`)."""
+    de `elegidas`. Si la elegida dejó de aplicar y no es la del renglón (otra persona lo cambió
+    mientras se capturaba, o estaba sin contar), también se ofrece, rotulada: sin ella, lo escrito
+    quedaría en la de Opus. Lo capturado lo lee la vista (`c-<pk>` y `u-<pk>`)."""
 
     def __init__(self, *, renglones, unidades: dict[int, list[UnidadDeCompra]], elegidas):
         """`unidades`: {insumo_pk: las que le aplican}; `elegidas`: {renglón_pk: la unidad con
