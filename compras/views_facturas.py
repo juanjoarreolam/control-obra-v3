@@ -190,8 +190,13 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
         contexto["propuestos"] = propuestos
         if propuestos is not None:
             # Cada uno enlaza a la pestaña de pedidos, con él elegido y esta factura a la vista.
-            contexto["a_la_pestana"] = [
+            # Los que ya no tienen nada por facturar van aparte, plegados.
+            enlazados = [
                 (p, con_la_factura(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
+            ]
+            contexto["esperan_factura"] = [par for par in enlazados if par[0].espera_factura]
+            contexto["sin_nada_por_facturar"] = [
+                par for par in enlazados if not par[0].espera_factura
             ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
         # La que dice sustituir a una ligada y no se ligó sola, con la razón.
