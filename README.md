@@ -1095,7 +1095,8 @@ otra unidad de Opus, el envío se rechaza.
 ### Salidas, devoluciones y entregas directas
 
 En **Inicio → Salidas** (`almacen:salidas`) el almacenista (`EDITAR_ALMACEN`) da salida desde el
-celular, por pasos: qué insumo (de lo que hay en existencia) y, si llegó con requisiciones, cuánto
+celular, por pasos: qué insumo (de todo lo que hay en el almacén, también lo que compró otra obra
+que él surte) y, si llegó con requisiciones, cuánto
 va a cada **partida de control y lote** de esas requisiciones, en un solo envío (una salida por
 partida, con una sola unidad y un solo «quién recibe», todo o nada), con «le toca» al lado como
 guía (lo recibido ahí menos lo que ya salió ahí y no regresó por devolución al almacén; no es un
@@ -1106,6 +1107,13 @@ persona», con su nombre escrito; el selector abre en «Elige quién recibe» (`
 Con una cantidad ya escrita, «Agregar otra partida» pregunta antes de irse: lo escrito aún no se
 registra.
 
+- **En un almacén que surte a varias obras**, la salida es siempre de la obra que usa el material: va
+  a una partida suya, cuenta en su consumo al costo promedio común y propone solo las partidas de sus
+  requisiciones. La clave que la obra no tiene se ofrece con la nota «No está en los presupuestos
+  de…»; al sacarla se da de alta en ella (`almacen.claves`, el mismo lugar que usa el traspaso)
+  dentro de la transacción de la salida, así que un rechazo no la deja, y la salida va marcada
+  «fuera de explosión». Si otra obra del almacén tiene la clave en otra unidad de Opus, la salida se
+  rechaza y dice las dos. En uno de una sola obra no cambia nada.
 - Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
   campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
   También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.

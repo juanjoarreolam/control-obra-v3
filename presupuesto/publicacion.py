@@ -135,8 +135,10 @@ class ChoqueEntreObras:
     # La unidad de Opus del almacén, si la clave llegaría en otra; vacía si solo cambia la
     # descripción.
     unidad: str = ""
-    en_otra_unidad: list[Insumo] = field(default_factory=list)  # Los de las demás obras,
-    con_otra_descripcion: list[Insumo] = field(default_factory=list)  # por nombre de la obra.
+    # Los insumos de las demás obras, por el nombre de la obra. En otra unidad puede no haber
+    # ninguno: lo que ya se movió fija la unidad aunque solo esta obra tenga la clave.
+    en_otra_unidad: list[Insumo] = field(default_factory=list)
+    con_otra_descripcion: list[Insumo] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

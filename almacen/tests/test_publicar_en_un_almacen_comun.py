@@ -246,9 +246,12 @@ def test_la_clave_de_una_obra_de_otro_almacen_no_cuenta(abre, sube, etapa_2):
 
     _sin_nada_que_decir(abre(sube(etapa_2)))
 
-    # Control: la misma obra, en el mismo almacén, sí.
-    compartir(etapa_2, fresnos)
-    assert elementos(abre(sube(etapa_2)), "[data-conflicto-con-el-almacen=MAT-CEM]")
+    # Control: a una obra que surte el almacén de Los Fresnos sí le sale.
+    alameda = crear_obra("Alameda")
+    compartir(fresnos, alameda)
+    pagina = abre(sube(alameda))
+    assert "Conservar la del almacén (KG)" in elemento(pagina, "[data-publicar]")
+    assert elementos(pagina, "[data-conflicto-con-el-almacen=MAT-CEM]")
 
 
 def test_la_unidad_del_almacen_es_la_de_lo_que_ya_se_movio(sube, etapa_1, etapa_2):
@@ -263,6 +266,26 @@ def test_la_unidad_del_almacen_es_la_de_lo_que_ya_se_movio(sube, etapa_1, etapa_
     assert revisar(sube(etapa_2)).conflictos == []
     [conflicto] = revisar(sube(etapa_2, cemento=EN_SACO)).conflictos
     assert list(conflicto.opciones) == [CONSERVAR_EL_BULTO]
+
+
+def test_lo_que_ya_se_movio_fija_la_unidad_aunque_ninguna_otra_obra_tenga_la_clave(
+    abre, sube, etapa_1, etapa_2
+):
+    """Etapa 2 ve y saca ese cemento por el almacén común, sin tenerlo en su presupuesto: tomar la
+    del archivo cambiaría cómo se lee la existencia de las dos."""
+    archivo = sube(etapa_1, cemento=EN_SACO)
+    assert revisar(archivo).conflictos == []  # sin moverlo, es una modificación en Opus
+
+    _entra(_insumo(etapa_1))
+
+    pagina = abre(archivo)
+    (fila,) = elementos(pagina, "[data-conflicto-con-el-almacen]")
+    assert [texto(e) for e in elementos(fila, "[data-en-la-obra]")] == [
+        "Cemento gris (bulto) $200.00 / bulto Cumbres Etapa 1"
+    ]
+    formulario = elemento(pagina, "[data-publicar]")
+    assert "Conservar la del almacén (bulto)" in formulario
+    assert "Tomar la de este archivo" not in formulario
 
 
 def _con_quien(archivo) -> tuple:

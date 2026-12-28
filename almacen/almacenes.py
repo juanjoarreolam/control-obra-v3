@@ -60,7 +60,8 @@ cosas, solo de lo que se almacena (`_que_se_almacenan`). El almacén que se qued
 
 **Publicar** un presupuesto en una obra que comparte almacén compara sus claves con las de las demás
 obras con la misma regla (`choques`, que `almacen.apps` registra en `presupuesto.publicacion`): otra
-unidad es un conflicto que solo se resuelve conservando la del almacén; otra descripción se avisa.
+unidad es un conflicto que solo se resuelve conservando la del almacén (la de lo que ya se movió,
+aunque ninguna otra obra tenga la clave); otra descripción se avisa.
 
 Todo se revisa **con los candados tomados** (ADR 0010, enmienda del 2026-12-28): la liga de la obra
 que se mueve y luego los almacenes que participan, por pk, `FOR UPDATE`. Quien mueve material, pide
@@ -447,50 +448,53 @@ def bloquear_para_publicar(obra) -> bool:
 
 def choques(obra: Obra, insumos: list[Insumo]) -> list[ChoqueEntreObras]:
     """Las claves de `insumos` (sin guardar, como quedarían en la obra al publicar) que se almacenan
-    y no dicen lo mismo en las demás obras de su almacén, con la regla de conectar; cada una con
-    todas las obras donde es distinta, por nombre. Ninguna si no comparte almacén. No bloquea.
+    y no dicen lo que en el almacén que comparte, con la regla de conectar; cada una con todas las
+    demás obras donde es distinta, por nombre. Ninguna si no comparte almacén. No bloquea.
 
-    La unidad del almacén es la del último movimiento de la clave o, si no se ha movido, la de las
-    demás obras: en la que se publica en esa misma no choca, aunque a otra que no la almacena le
-    haya quedado distinta."""
+    La unidad del almacén es la de lo que ya se movió (la del insumo del último movimiento, aunque
+    sea de esta obra y ninguna otra tenga la clave: cambiarla cambiaría cómo se lee la existencia
+    común) o, si la clave no se ha movido, la de las demás obras."""
     if (almacen := comun(obra)) is None:
         return []
     claves = {insumo.clave for insumo in insumos}
-    movidas = _movidas(almacen).filter(clave__in=claves)
-    se_movieron = set(movidas)
-    de_aqui = [i for i in insumos if se_compra(i) or i.clave in se_movieron]
+    unidades_movidas = _unidades_del_ultimo_movimiento(almacen, claves)
+    de_aqui = [i for i in insumos if se_compra(i) or i.clave in unidades_movidas]
     otras = Insumo.objects.filter(
         obra__in=almacen.ligas.exclude(obra=obra).values("obra"), clave__in=claves
     )
     de_alla = list(
-        _que_se_almacenan(otras, movidas).select_related("obra").order_by("obra__nombre")
+        _que_se_almacenan(otras, _movidas(almacen)).select_related("obra").order_by("obra__nombre")
     )
-    de_unidad = _distintas(de_aqui, de_alla, "unidad", unidad_de_opus.normalizada)
-    unidades = {d.clave: d.alla.unidad for d in reversed(de_unidad)}  # la primera, por nombre
-    unidades |= _unidades_del_ultimo_movimiento(almacen, unidades)
-    otra_unidad: dict[str, dict[int, Insumo]] = {}
-    for d in de_unidad:
-        if not unidad_de_opus.misma(d.aqui.unidad, unidades[d.clave]):
-            otra_unidad.setdefault(d.clave, {})[d.alla.pk] = d.alla
-    otra_descripcion: dict[str, dict[int, Insumo]] = {}
-    for d in _distintas(de_aqui, de_alla, "descripcion", _descripcion):
-        otra_descripcion.setdefault(d.clave, {})[d.alla.pk] = d.alla
+    unidades = {i.clave: i.unidad for i in reversed(de_alla)} | unidades_movidas
+    chocan = {
+        i.clave
+        for i in de_aqui
+        if i.clave in unidades and not unidad_de_opus.misma(i.unidad, unidades[i.clave])
+    }
+    otra_unidad = _por_clave(_distintas(de_aqui, de_alla, "unidad", unidad_de_opus.normalizada))
+    otra_descripcion = _por_clave(_distintas(de_aqui, de_alla, "descripcion", _descripcion))
     return [
         ChoqueEntreObras(
             clave,
-            unidad=unidades[clave] if clave in otra_unidad else "",
-            en_otra_unidad=list(otra_unidad.get(clave, {}).values()),
-            con_otra_descripcion=list(otra_descripcion.get(clave, {}).values()),
+            unidad=unidades[clave] if clave in chocan else "",
+            en_otra_unidad=otra_unidad.get(clave, []) if clave in chocan else [],
+            con_otra_descripcion=otra_descripcion.get(clave, []),
         )
-        for clave in sorted(otra_unidad.keys() | otra_descripcion.keys())
+        for clave in sorted(chocan | otra_descripcion.keys())
     ]
+
+
+def _por_clave(diferencias: list[Diferencia]) -> dict[str, list[Insumo]]:
+    """Los insumos de las otras obras de `diferencias`, por clave y sin repetir."""
+    por_clave: dict[str, dict[int, Insumo]] = {}
+    for d in diferencias:
+        por_clave.setdefault(d.clave, {})[d.alla.pk] = d.alla
+    return {clave: list(insumos.values()) for clave, insumos in por_clave.items()}
 
 
 def _unidades_del_ultimo_movimiento(almacen: Almacen, claves: Iterable[str]) -> dict[str, str]:
     """{clave: unidad de Opus del insumo de su último movimiento en el almacén}, de las `claves` que
     ya se movieron."""
-    if not claves:
-        return {}
     ultimo = Movimiento.objects.filter(existencia=OuterRef("pk")).order_by("-pk")
     return dict(
         Existencia.objects.filter(almacen=almacen, clave__in=claves)
