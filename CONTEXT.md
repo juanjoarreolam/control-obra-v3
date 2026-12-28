@@ -470,7 +470,7 @@ _Avoid_: Aviso, alerta, discrepancia
 ### Almacén
 
 **Almacén**:
-La bodega en sitio, con su nombre, que surte a una obra o a varias; los pedidos se entregan directo en ella y abastece a todos los presupuestos de sus obras. Nace con su obra y con su nombre. Las obras que surte un mismo almacén comparten sus existencias y su costo promedio, y cada una conserva sus recepciones, sus salidas y su consumo.
+La bodega en sitio, con su nombre, que surte a una obra o a varias; los pedidos se entregan directo en ella y abastece a todos los presupuestos de sus obras. Nace con su obra y con su nombre. Las obras que surte un mismo almacén comparten sus existencias y su costo promedio, y cada una conserva sus recepciones, sus salidas y su consumo. Quien administra obras **conecta** una obra al almacén de otra, o la **separa** y le vuelve a tocar el suyo, solo mientras la obra no tenga historia en su almacén; el almacén que se queda sin obras desaparece.
 _Avoid_: Almacén central (el almacén está en sitio: uno común es el de las obras que comparten la bodega)
 
 **Existencia**:

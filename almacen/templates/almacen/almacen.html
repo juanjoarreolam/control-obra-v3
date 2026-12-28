@@ -48,8 +48,10 @@
         {% csrf_token %}
         <input type="hidden" name="obra" value="{{ por_confirmar.pk }}">
         <input type="hidden" name="confirmado" value="{{ huella }}">
-        <button type="submit" class="boton">Son el mismo: conectar {{ por_confirmar.nombre }}</button>
-        <a class="boton boton--secundario" href="{% url 'almacen:almacen' almacen.pk %}">No conectar</a>
+        <div class="acciones">
+          <button type="submit" class="boton">Son el mismo: conectar {{ por_confirmar.nombre }}</button>
+          <a class="boton boton--secundario" href="{% url 'almacen:almacen' almacen.pk %}">No conectar</a>
+        </div>
       </form>
     </section>
   {% endif %}
@@ -108,19 +110,35 @@
       {% else %}
         <p class="vacio">No hay otra obra que se pueda conectar.</p>
       {% endif %}
-      {% if no_se_conectan %}
-        <h3>No se pueden conectar</h3>
-        <ul data-no-se-conectan>
-          {% for movible in no_se_conectan %}
-            {% for impedimento in movible.impedimentos %}<li data-impedimento="{{ movible.obra.nombre }}">{{ impedimento }}</li>{% endfor %}
-          {% endfor %}
-        </ul>
-      {% endif %}
     </section>
+
+    {% if no_se_conectan %}
+      <section class="seccion" aria-labelledby="no-se-conectan">
+        <div class="seccion__cab"><h2 id="no-se-conectan">No se pueden conectar <span class="seccion__cuenta">{{ no_se_conectan|length }}</span></h2></div>
+        <div class="tabla tabla--apilada" data-no-se-conectan>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Obra</th>
+                <th scope="col">Por qué</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for movible in no_se_conectan %}
+                <tr>
+                  <td>{{ movible.obra.nombre }}</td>
+                  <td data-etiqueta="Por qué">{% for impedimento in movible.impedimentos %}<span class="tenue" data-impedimento>{{ impedimento }}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endif %}
   {% endif %}
 
   <section class="seccion formulario--angosto" aria-labelledby="nombre" data-nombre-del-almacen>
-    <div class="seccion__cab"><h2 id="nombre">Nombre</h2></div>
+    <div class="seccion__cab"><h2 id="nombre">Cambiar el nombre</h2></div>
     {% include "_formulario.html" with boton="Guardar" secundario=True %}
   </section>
 {% endblock %}

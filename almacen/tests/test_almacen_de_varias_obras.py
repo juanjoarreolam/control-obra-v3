@@ -1,6 +1,6 @@
 """La existencia y el costo son de una clave en un almacén (ADR 0038): la misma clave en dos
-almacenes son dos existencias, y dos obras que surte el mismo almacén comparten una. Todavía no hay
-pantalla para conectar obras: aquí se mueve la liga a mano (`almacen_comun.compartir`)."""
+almacenes son dos existencias, y dos obras que surte el mismo almacén comparten una. Aquí la
+liga se mueve a mano (`almacen_comun.compartir`); conectarlas, en `test_catalogo_de_almacenes`."""
 
 import datetime
 from decimal import Decimal as D

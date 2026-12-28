@@ -10,7 +10,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from almacen import almacenes, libro
+from almacen import almacenes, conteos, libro
 from almacen.models import Existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -72,6 +72,53 @@ def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenis
     )
     assert de_insumos.endswith("ORDER BY i.id FOR SHARE OF i")
     assert "almacen_almacen" not in candado  # sin arrastrar el almacén
+
+
+@pytest.mark.django_db
+def test_la_unidad_comparte_la_liga_de_cada_obra_y_el_almacen_solo_si_da_de_alta(almacenista):
+    """La liga, para que la obra no cambie de almacén; el almacén, para que no entre otra mientras
+    se compara la unidad de la clave nueva. Siempre en una consulta."""
+    arboleda, alameda = crear_obra(), crear_obra("Alameda")
+    (cemento,) = _con_existencia(arboleda, almacenista, "MAT-CEM")
+
+    with (
+        CaptureQueriesContext(connection) as sin_altas,
+        libro.unidad_de_trabajo([cemento], obras=[alameda]) as trabajo,
+        pytest.raises(RuntimeError, match="dar de alta un insumo"),
+    ):
+        trabajo.exigir([cemento], altas_en=[alameda])
+    with (
+        CaptureQueriesContext(connection) as con_altas,
+        libro.unidad_de_trabajo([cemento], altas_en=[alameda]) as trabajo,
+    ):
+        trabajo.exigir([cemento], altas_en=[alameda])
+
+    (candado,), (con_su_almacen,) = _candados(sin_altas), _candados(con_altas)
+    for sql in (candado, con_su_almacen):
+        assert re.search(
+            r'^\s*WITH ligas .*?FROM "almacen_obradelalmacen"[^)]*\)[^)]*FOR SHARE\s*\)', sql, re.S
+        )
+    assert "almacen_almacen" not in candado
+    compartidos = re.search(r'FROM "almacen_almacen".*?ORDER BY id FOR SHARE', con_su_almacen, re.S)
+    # Después de las ligas y antes de las existencias (ADR 0010).
+    assert con_su_almacen.index("FOR SHARE") < compartidos.start()
+    assert compartidos.end() < con_su_almacen.index("FOR NO KEY UPDATE")
+
+
+@pytest.mark.django_db
+def test_capturar_un_conteo_hace_13_consultas_por_renglon(almacenista):
+    """Abre una unidad por renglón: lo que se le agregue a la unidad se paga por cada uno."""
+    arboleda = crear_obra()
+    _con_existencia(arboleda, almacenista, "MAT-CEM", "MAT-ARE", "MAT-MAL")
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    renglones = list(conteo.renglones.select_related("insumo"))
+
+    def consultas(suyos) -> int:
+        with CaptureQueriesContext(connection) as hechas:
+            conteos.capturar(almacenista, conteo, {r: (D("9"), None) for r in suyos})
+        return len(hechas)
+
+    assert consultas(renglones[:2]) - consultas(renglones[2:]) == 13
 
 
 @pytest.mark.django_db
