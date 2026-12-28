@@ -160,6 +160,11 @@ class ConLoMostrado:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._poner_los_ocultos()
+
+    def _poner_los_ocultos(self) -> None:
+        """Marca cada campo que manda lo que mostraba. El formulario que agrega sus campos después
+        de `super().__init__` la llama otra vez cuando ya están todos."""
         for nombre, campo in self.fields.items():
             if isinstance(campo, forms.MultipleChoiceField):
                 campo.hidden_widget = _ListaOculta

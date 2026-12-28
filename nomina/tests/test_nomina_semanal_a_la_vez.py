@@ -9,8 +9,9 @@ alta en el índice único. Es una excepción a la regla de `tests/hilos.py`, que
 funciones públicas de un module colaborador: `semanal.guardar` no llama a ninguna entre leer lo
 guardado y guardar, y la alta es lo único que los dos envíos se disputan.
 
-Los montos distintos y el vacío que borra se prueban por la operación (`semanal.guardar`): lo que
-dice el aviso sale de lo que ella contesta; lo demás, por la pantalla.
+Los montos distintos y el vacío que no se tocó, que no borra lo del primero, se prueban por la
+operación (`semanal.guardar`), que contesta lo que dice el aviso; lo demás, y otra vez los vacíos
+(el que no se tocó y el que sí), por la pantalla.
 
 Hoy es el martes 20 de octubre de 2026 a las 9 h (`conftest._martes`): la semana en curso es la
 del lunes 19/10."""
@@ -20,6 +21,7 @@ from decimal import Decimal as D
 
 import pytest
 from django.db import IntegrityError
+from django.test import Client
 from django.urls import reverse
 
 from nomina import semanal
@@ -29,6 +31,7 @@ from obras.tests.utiles import asignar, crear_maistro, crear_obra, crear_usuario
 from programa import semanas
 from tests import hilos
 from tests.elementos import mensajes
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -41,11 +44,25 @@ def arboleda():
     return crear_obra("Bosques Arboleda")
 
 
+def _de_recursos_humanos(nombre, obra):
+    usuario = crear_usuario(nombre)
+    asignar(usuario, "recursos-humanos", obra)
+    return usuario
+
+
 @pytest.fixture
 def rh(arboleda):
-    usuario = crear_usuario("rh")
-    asignar(usuario, "recursos-humanos", arboleda)
-    return usuario
+    return _de_recursos_humanos("rh", arboleda)
+
+
+@pytest.fixture
+def rosa(arboleda):
+    return _de_recursos_humanos("rosa", arboleda)
+
+
+@pytest.fixture
+def lupe(arboleda):
+    return _de_recursos_humanos("lupe", arboleda)
 
 
 @pytest.fixture
@@ -109,7 +126,7 @@ def test_el_mismo_contenido_a_la_vez_no_da_error_y_el_segundo_dice_sin_cambios(
     ]
 
 
-def test_con_montos_distintos_queda_lo_del_que_choca_y_repite_el_vacio_incluido(
+def test_con_montos_distintos_queda_lo_del_que_choca_y_el_vacio_que_no_toco_no_borra(
     primera_detenida, arboleda, rh, chuy, pedro
 ):
     semana = semanas.de(arboleda, EN_CURSO)
@@ -117,14 +134,76 @@ def test_con_montos_distintos_queda_lo_del_que_choca_y_repite_el_vacio_incluido(
     primera, segunda = hilos.la_segunda_espera(
         primera_detenida,
         lambda: semanal.guardar(rh, arboleda, semana, {chuy: D("4500"), pedro: D("3800.50")}),
-        lambda: semanal.guardar(rh, arboleda, semana, {chuy: D("4700"), pedro: None}),
+        lambda: semanal.guardar(
+            rh,
+            arboleda,
+            semana,
+            {chuy: D("4700"), pedro: None},
+            mostrado={chuy: None, pedro: None},
+        ),
     )
 
     guardado = primera.resultado()
     assert ([n.maistro for n in guardado.guardadas], guardado.borradas) == ([chuy, pedro], 0)
     guardado = segunda.resultado()
-    assert ([n.maistro for n in guardado.guardadas], guardado.borradas) == ([chuy], 1)
-    assert _guardadas(arboleda) == [("Chuy Ibarra", D("4700.00"), "rh")]
+    assert ([n.maistro for n in guardado.guardadas], guardado.borradas) == ([chuy], 0)
+    assert _guardadas(arboleda) == [
+        ("Chuy Ibarra", D("4700.00"), "rh"),
+        ("Pedro Soto", D("3800.50"), "rh"),
+    ]
+
+
+def _abre(usuario, obra) -> tuple[Client, dict]:
+    """El navegador de `usuario` y lo que manda la nómina que acaba de abrir."""
+    cliente = Client()
+    cliente.force_login(usuario)
+    return cliente, envio_al_abrir(cliente, _semanal(obra), "[data-nomina-de-la-semana]")
+
+
+def test_por_la_pantalla_el_que_choca_no_borra_al_maistro_que_no_toco(
+    primera_detenida, arboleda, lupe, rosa, chuy, pedro
+):
+    de_lupe, abierta_de_lupe = _abre(lupe, arboleda)
+    de_rosa, abierta_de_rosa = _abre(rosa, arboleda)
+
+    primera, segunda = hilos.la_segunda_espera(
+        primera_detenida,
+        lambda: de_lupe.post(
+            _semanal(arboleda),
+            {**abierta_de_lupe, f"monto-{chuy.pk}": "4500.00", f"monto-{pedro.pk}": "2800.00"},
+        ),
+        lambda: de_rosa.post(
+            _semanal(arboleda), {**abierta_de_rosa, f"monto-{chuy.pk}": "4700.00"}
+        ),
+    )
+
+    assert [r.status_code for r in (primera.resultado(), segunda.resultado())] == [302, 302]
+    assert _guardadas(arboleda) == [
+        ("Chuy Ibarra", D("4700.00"), "rosa"),
+        ("Pedro Soto", D("2800.00"), "lupe"),
+    ]
+
+
+def test_por_la_pantalla_el_que_choca_borra_el_monto_que_si_vacio(
+    primera_detenida, arboleda, lupe, rosa, chuy, pedro
+):
+    semanal.guardar(lupe, arboleda, semanas.de(arboleda, EN_CURSO), {pedro: D("3800.50")})
+    de_lupe, abierta_de_lupe = _abre(lupe, arboleda)
+    de_rosa, abierta_de_rosa = _abre(rosa, arboleda)
+
+    primera, segunda = hilos.la_segunda_espera(
+        primera_detenida,
+        lambda: de_lupe.post(
+            _semanal(arboleda), {**abierta_de_lupe, f"monto-{chuy.pk}": "4500.00"}
+        ),
+        lambda: de_rosa.post(
+            _semanal(arboleda),
+            {**abierta_de_rosa, f"monto-{chuy.pk}": "4700.00", f"monto-{pedro.pk}": ""},
+        ),
+    )
+
+    assert [r.status_code for r in (primera.resultado(), segunda.resultado())] == [302, 302]
+    assert _guardadas(arboleda) == [("Chuy Ibarra", D("4700.00"), "rosa")]
 
 
 def test_si_choca_y_no_aparece_la_nomina_del_otro_el_error_sale_tal_cual(
