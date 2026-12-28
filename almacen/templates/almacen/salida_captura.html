@@ -7,7 +7,8 @@
   {% include "almacen/_pasos_de_salida.html" with paso="3 de 3" %}
   <div class="titulo">
     <h1>{{ insumo.descripcion }}</h1>
-    <p class="titulo__meta"><span>{{ partida }}</span><a href="{{ otra_partida }}">Otra partida</a></p>
+    <p class="titulo__meta"><span>{{ partida }}</span><a href="{{ otra_partida }}">Otra partida</a></p>{% if fuera_de_presupuestos %}
+    <p class="tenue" data-fuera-de-presupuestos>No está en los presupuestos de {{ obra.nombre }}: la salida queda marcada «fuera de explosión».</p>{% endif %}
   </div>
 
   {% comment %}Mejora progresiva (static/js/capturas.js): con JavaScript, la existencia y el máx siguen a la unidad elegida y lo escrito se convierte al cambiarla, sin pasar de la existencia; «Otra unidad…» da de alta una en la ventana sin perder lo escrito (static/js/otra-unidad.js, con el molde de la existencia en ella). Sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
@@ -25,7 +26,7 @@
               {% endfor %}
               {% include "almacen/_molde_de_unidad.html" with rebasa="Rebasa la existencia:" %}
             </ul>
-            <span class="salida__almacen">Almacén de {{ obra.nombre }}</span>
+            <span class="salida__almacen" data-almacen>{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span>
           </dd>
           <dt>Ya cargado</dt><dd>{{ cargado|cifra }} {{ insumo.unidad }}</dd>
           {% if explosion is not None %}<dt>Explosión de la partida</dt><dd>{{ explosion|cifra }} {{ insumo.unidad }}</dd>{% endif %}
