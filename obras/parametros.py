@@ -12,6 +12,9 @@ renglón diga lo que de verdad había, y con ella tomada vuelve a preguntar si y
 corte: quien la empieza a usar (la carga y la captura de compras previas, el saldo inicial de
 avance) también toma la obra. Si la usa, `ValidationError` en `fecha_de_corte` y nada cambia.
 
+Si cambió el nombre, manda la señal `renombrada`, dentro de la transacción, para que el almacén que
+surte solo a la obra se renombre con ella (`obras` no conoce el almacén).
+
 Con lo `mostrado` en la pantalla, guarda solo lo que cambió quien la envía, comparado con la obra ya
 tomada (`cuentas.lo_mostrado`): `Cambiaron`, sin cambiar nada, si otro cambió lo mismo.
 
@@ -24,12 +27,18 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.dispatch import Signal
 
 from cuentas import historial
 from cuentas.historial import Dato
 from cuentas.lo_mostrado import lo_que_queda
 from obras import asignaciones, avisos, ficha
 from obras.models import Obra
+
+# Se envía dentro de la transacción de `cambiar`, con la obra todavía tomada, cuando cambió su
+# nombre: `obra`, `antes` y `ahora` (los nombres). Quien la recibe no toma otro candado aquí: lo
+# suyo lo hace al confirmarse el cambio (ADR 0010).
+renombrada = Signal()
 
 
 @transaction.atomic
@@ -62,6 +71,8 @@ def cambiar(
     historial.registrar_cambio(
         quien, f"Cambió la obra «{tomada}»", antes, despues, detalle={"obra": obra.pk}
     )
+    if obra.nombre != tomada.nombre:
+        renombrada.send(sender=cambiar, obra=obra, antes=tomada.nombre, ahora=obra.nombre)
     if obra.umbral_de_autorizacion != tomada.umbral_de_autorizacion:
         avisos.avisar(
             obra,

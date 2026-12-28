@@ -1,6 +1,6 @@
 """Libro de movimientos del almacén: el único lugar que escribe y calcula existencias y costos.
 
-    with unidad_de_trabajo(insumos) as trabajo:    # los bloquea de entrada y por pk
+    with unidad_de_trabajo(insumos, obras=()) as trabajo:  # bloquea sus existencias de entrada
         trabajo.entrada(insumo, cantidad, *, costo_unitario, origen, quien, partida=None, lote=…)
         trabajo.salida(insumo, cantidad, *, origen, quien, partida=None, lote=…)  # al promedio
         trabajo.entrega_directa(insumo, cantidad, *, costo_unitario, partida, lote=…, origen, quien)
@@ -17,10 +17,10 @@
                                                    # atajos de un insumo, en su unidad (pruebas)
     MovimientoRechazado(insumo, causa)             # el único rechazo: `.insumo`, `.causa`
     existencia(insumo) -> Decimal                  # en unidad de Opus
-    existencias(obra) -> {insumo_pk: Decimal}      # solo los insumos con existencia distinta de 0
-                                                   # (un residuo de redondeo se lee 0: no cuenta)
+    existencias(obra) -> {insumo_pk: Decimal}      # de todo su almacén, una por clave; solo las
+                                                   # distintas de 0 (un residuo se lee 0)
     costo_promedio(insumo) -> Decimal | None       # por unidad de Opus; None si nunca entró nada
-    costos_promedio(obra) -> {insumo_pk: Decimal}  # de los que alguna vez tuvieron existencia
+    costos_promedio(obra) -> {insumo_pk: Decimal}  # de todo su almacén, lo que alguna vez entró
     costos_promedio_de(insumos) -> {insumo_pk: Decimal}
     del_origen(origen) -> QuerySet[Movimiento]     # lo que registró un origen (una recepción…)
     de_los_origenes(origenes) -> QuerySet[Movimiento]  # de varios del mismo modelo
@@ -30,7 +30,8 @@
                                                    # faltante del inventario inicial
     consumo_por_dia(obra, *, al) -> ConsumoPorDia  # con partida por día local; el faltante
                                                    # del inventario inicial, aparte
-    cuadre(obra, al) -> Cuadre                     # comprado, traspasos, ajustes y en almacén
+    cuadre(obra, al) -> Cuadre                     # de su almacén: comprado, traspasos, ajustes
+                                                   # y en almacén
     IMPORTE                                        # el campo de cantidad × costo sin redondear,
                                                    # para sumar importes en una consulta
 
@@ -40,23 +41,34 @@ en su unidad (`almacen.unidades.Cantidad`) y la convierten ellos: lo que guarda 
 libro no pueden discrepar; quien ya tiene la cantidad en unidad de Opus manda
 `unidades.Cantidad(en_opus)`. El costo es por unidad de
 Opus y sin IVA. `origen` es cualquier instancia de modelo: el almacén guarda la referencia sin
-conocer su app (la recepción de compras, una salida, un traspaso, un ajuste…). La obra es la
-del insumo (los insumos son por obra).
+conocer su app (la recepción de compras, una salida, un traspaso, un ajuste…).
 
-**Imputación**: `partida` (una `PartidaDeControl`) y `lote` (un `Lote`, None en urbanización),
-los dos en el movimiento y fijados el día del registro: no cambian si una versión mueve la
-partida a otro lote. El lote lo manda quien registra (el de hoy de la partida en una salida, el
-de la salida en su devolución, el de la requisición en una entrega directa): el libro no lo
-deduce ni comprueba que sea del presupuesto de la partida (eso lo hacen los llamadores con
-`vigente.admite_cargos`). Con partida, `lote=` se escribe siempre (olvidarlo es un error de
-programación, `RuntimeError`, como `exigir`); sin partida no se admite. Una salida con partida
-se carga a ella; una entrada con partida (la devolución al almacén) le resta. Sin partida, el
-movimiento es de la obra (recepciones, traspasos, ajustes, el consumo previo del inventario
-inicial). `consumo` es el importe (cantidad × costo del movimiento) de las salidas con partida
+**Por almacén y clave** (ADR 0038). La existencia, el saldo y el costo promedio son de una clave en
+un almacén, que puede surtir a varias obras (`almacen.almacenes`). Los insumos son por obra: el
+cemento de dos obras del mismo almacén son dos insumos y una sola existencia (`models.Existencia`),
+y `existencia` y `costo_promedio` leen lo mismo con cualquiera de los dos. `existencias` y
+`costos_promedio` dan un renglón por clave, con el insumo que la representa ante la obra
+(`almacenes.representante`): el suyo, o el de otra obra del almacén si ella no lo tiene.
+
+**De quién es un movimiento**: el de una recepción, una devolución a proveedor, una salida, una
+devolución al almacén o una entrega directa es de la obra de su insumo; el de un traspaso o un
+ajuste (también el de un conteo) es del almacén y no lleva obra. Lo deduce el libro del `origen`.
+
+**Imputación**: `partida` (una `PartidaDeControl`) y `lote` (un `Lote`, None en urbanización), los
+dos en el movimiento y fijados el día del registro: no cambian si una versión mueve la partida a
+otro lote. El lote lo manda quien registra (el de hoy de la partida en una salida, el de la salida
+en su devolución, el de la requisición en una entrega directa): el libro no lo deduce ni comprueba
+que sea del presupuesto de la partida (eso lo hacen los llamadores con `vigente.admite_cargos`).
+Con partida, `lote=` se escribe siempre (olvidarlo es un error de programación, `RuntimeError`,
+como `exigir`); sin partida no se admite. Una salida con partida se carga a ella; una entrada con
+partida (la devolución al almacén) le resta. Sin partida, el movimiento no se carga a ninguna
+(recepciones, traspasos, ajustes, el consumo previo del inventario inicial). `consumo` es, de los
+movimientos de la obra, el importe (cantidad × costo del movimiento) de las salidas con partida
 menos las entradas con partida, por (partida, lote), más, en `(None, None)`, el faltante del
-inventario inicial (las salidas sin partida cuyo origen es un ajuste de un conteo `inicial`);
-los traspasos enviados y los ajustes en menos no son consumo. `al` corta por fecha local de
-`registrado_en`, inclusiva.
+inventario inicial (las salidas sin partida cuyo origen es un ajuste de un conteo `inicial`), que
+es de la obra mientras su almacén surta solo a ella: en uno compartido no es de ninguna y queda en
+los ajustes del cuadre; los traspasos enviados y los ajustes en menos no son consumo. `al` corta
+por fecha local de `registrado_en`, inclusiva.
 
 **La salida en otra unidad** (`trabajo.lo_que_sale`, con la regla de `unidades.lo_que_sale`):
 la que va en una unidad de factor distinto de 1 y difiere de la existencia en menos de 0.00005, en
@@ -82,34 +94,40 @@ un residuo de redondeo (`unidades.es_residuo`: menos de una milmillonésima), va
 promedio es el último que hubo y la siguiente entrada fija el nuevo. Un promedio recalculado
 nunca sale negativo ni fuera de los costos que entraron: si pasa (un valor que no cuadra), se
 conserva el anterior.
-Cada movimiento guarda cómo deja al insumo (`saldo`, `valor`, `promedio`): el siguiente parte
-del último, con el insumo bloqueado para que dos movimientos a la vez se formen en fila.
+Cada movimiento guarda cómo deja la existencia (`saldo`, `valor`, `promedio`): el siguiente parte
+del último, con ella bloqueada para que dos movimientos a la vez se formen en fila.
 
-**Unidad de trabajo**: toda operación que mueve el almacén la abre con todos los insumos que va
-a tocar (`unidad_de_trabajo`), que los bloquea (FOR NO KEY UPDATE, solo su fila) hasta el fin
-de la transacción, de una vez y siempre por pk: dos operaciones con los mismos insumos en
-distinto orden se forman en fila en vez de quedar en deadlock (ADR 0010: el documento antes, los
-orígenes del pedido después). Es el único que bloquea insumos. Dentro, los movimientos y las
-lecturas de saldo ya no bloquean; las reglas del llamador que necesitan la fila (fuera de
-explosión, lo devuelto de una salida, un solo ajuste pendiente, lo contado) corren dentro. Es
-reentrante: dentro de otra que ya cubre los insumos, se une a ella sin SQL (así un atajo de un
-insumo sirve dentro de una operación más grande); pedir uno que no cubre es un error de
-programación. Los candados son por hilo, como la conexión. Las operaciones del almacén y de
-compras abren la suya; los atajos de un insumo son para preparar pruebas.
+**Unidad de trabajo**: toda operación que mueve el almacén la abre con todos los insumos que va a
+tocar (`unidad_de_trabajo`), que bloquea sus existencias (FOR NO KEY UPDATE, solo su fila) hasta el
+fin de la transacción, de una vez y siempre por pk: dos operaciones con el mismo material en
+distinto orden, desde la misma obra o desde dos que comparten almacén, se forman en fila en vez de
+quedar en deadlock (ADR 0010: el documento antes, los orígenes del pedido después). La existencia
+que falte se crea antes de bloquear, por almacén y clave. Después toma los insumos FOR SHARE: así
+mover el almacén espera a la publicación que les está cambiando la unidad de Opus, y al revés, sin
+formar en fila a dos obras entre sí. Es el único que bloquea existencias e insumos. `obras` son las
+que la operación toca además de las de sus insumos (el destino de un traspaso). Cubre a un insumo
+si entró su obra y la existencia de su clave: con el cemento de una obra y otra obra de su mismo
+almacén, cubre también el cemento de esa otra. Dentro, los movimientos y las lecturas de saldo ya
+no bloquean; las reglas del llamador que necesitan la fila (fuera de explosión, lo devuelto de una
+salida, un solo ajuste pendiente, lo contado) corren dentro. Es reentrante: dentro de otra que ya
+cubre los insumos, se une a ella sin SQL (así un atajo de un insumo sirve dentro de una operación
+más grande); pedir uno que no cubre es un error de programación. Los candados son por hilo, como la
+conexión. Las operaciones del almacén y de compras abren la suya; los atajos de un insumo son para
+preparar pruebas.
 
-**Cuadre** (el reporte de costo, ADR 0016): las cifras del almacén de la obra con lo registrado
-hasta el día `al` inclusive, valuado con la cantidad y el costo de cada movimiento, sin IVA. Lo
-consumido no es una de ellas: es el **consumo** a la misma fecha (`consumo(obra, al=al)`, todas
-sus imputaciones y el faltante del inventario inicial). **Comprado** es lo que entró de fuera del
-almacén (las recepciones) menos lo que salió hacia fuera sin imputación (las devoluciones a
-proveedor); lo que llegó directo al frente entra a comprado y su salida es consumo.
-**Traspasos**, recibidos menos enviados; **ajustes**, en más menos en menos, sin el faltante del
-inventario inicial, que es consumo (el sobrante sí cuenta). **En almacén** es la suma con signo
-de todos los movimientos. Así comprado + traspasos + ajustes - en almacén = consumido, exacto, y
-es una prueba: el cuadre y el consumo se calculan por separado, y un movimiento que una regla deje
-fuera de los dos, o en los dos, lo descuadra. En almacén difiere de la existencia × el costo
-promedio solo por el residuo de salir a un promedio redondeado (diez decimales), que queda a la
-vista en vez de esconderse.
+**Cuadre** (el reporte de costo, ADR 0016): las cifras del almacén de la obra, con los movimientos
+de todas las que surte, con lo registrado hasta el día `al` inclusive, valuado con la cantidad y el
+costo de cada movimiento, sin IVA. Lo consumido no es una de ellas: es el **consumo** a la misma
+fecha (`consumo(obra, al=al)`, todas sus imputaciones y el faltante del inventario inicial; el de
+todas sus obras si surte a varias). **Comprado** es lo que entró de fuera del almacén (las
+recepciones) menos lo que salió hacia fuera sin imputación (las devoluciones a proveedor); lo que
+llegó directo al frente entra a comprado y su salida es consumo. **Traspasos**, recibidos menos
+enviados; **ajustes**, en más menos en menos, sin el faltante del inventario inicial, que es
+consumo (el sobrante sí cuenta). **En almacén** es la suma con signo de todos los movimientos. Así
+comprado + traspasos + ajustes - en almacén = consumido, exacto, y es una prueba: el cuadre y el
+consumo se calculan por separado, y un movimiento que una regla deje fuera de los dos, o en los
+dos, lo descuadra. En almacén difiere de la existencia × el costo promedio solo por el residuo de
+salir a un promedio redondeado (diez decimales), que queda a la vista en vez de esconderse.
 
 Quien llama no traduce `MovimientoRechazado` a su propio error: le llega a la vista, que lo
 atrapa junto con el suyo y muestra `str(error)`: el mismo texto (insumo y causa) en todas las
@@ -124,23 +142,26 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import (
     Case,
     DecimalField,
     F,
+    OuterRef,
     Q,
     QuerySet,
+    Subquery,
     Sum,
     When,
 )
 from django.db.models.functions import TruncDate
 
-from almacen import unidades
+from almacen import almacenes, unidades
 from almacen.cifras import exacta
 from almacen.models import (
     Ajuste,
     DevolucionAlAlmacen,
+    Existencia,
     Movimiento,
     Salida,
     Sentido,
@@ -166,17 +187,28 @@ class MovimientoRechazado(Exception):
 
 
 class UnidadDeTrabajo:
-    """Los insumos que una operación ya tiene bloqueados; dentro se mueven y se leen sus saldos.
-    Se obtiene con `unidad_de_trabajo(insumos)`; pedirle un insumo que no cubre es un error de
-    programación (`RuntimeError`): bloquearlo tarde rompería el orden."""
+    """Los insumos cuya existencia una operación ya tiene bloqueada; dentro se mueven y se leen sus
+    saldos. Se obtiene con `unidad_de_trabajo(insumos)`; pedirle un insumo que no cubre es un error
+    de programación (`RuntimeError`): bloquearlo tarde rompería el orden."""
 
-    def __init__(self, pks: frozenset[int]):
-        self._pks = pks
+    def __init__(self, almacenes_de: dict[int, int], existencias: dict[tuple[int, str], int]):
+        self._almacenes = almacenes_de  # {obra_pk: almacen_pk}, las obras que entraron
+        self._existencias = existencias  # {(almacen_pk, clave): existencia_pk}, las bloqueadas
 
-    def exigir(self, insumos) -> None:
-        """Truena si alguno de `insumos` (None se ignora) no está en la unidad; para las reglas
-        del llamador que necesitan su fila bloqueada."""
-        fuera = [i for i in insumos if i is not None and i.pk not in self._pks]
+    def _existencia_de(self, insumo) -> int | None:
+        """La existencia (pk) del insumo si la unidad lo cubre: entró su obra y su clave."""
+        return self._existencias.get((self._almacenes.get(insumo.obra_id), insumo.clave))
+
+    def exigir(self, insumos, obras=()) -> None:
+        """Truena si alguno de `insumos` (None se ignora) o de `obras` no está en la unidad; para
+        las reglas del llamador que necesitan su fila bloqueada."""
+        otras = [str(obra) for obra in obras if obra.pk not in self._almacenes]
+        if otras:
+            raise RuntimeError(
+                f"{', '.join(otras)}: no está en la unidad de trabajo del almacén; ábrela de "
+                "entrada con todas las obras que va a tocar."
+            )
+        fuera = [i for i in insumos if i is not None and self._existencia_de(i) is None]
         if fuera:
             nombres = ", ".join(f"{i.clave} ({i.descripcion})" for i in fuera)
             raise RuntimeError(
@@ -185,14 +217,16 @@ class UnidadDeTrabajo:
             )
 
     def existencia(self, insumo) -> Decimal:
-        """En unidad de Opus, leída con el insumo ya bloqueado; un residuo de redondeo es 0
+        """En unidad de Opus, leída con su fila ya bloqueada; un residuo de redondeo es 0
         (`existencia`)."""
-        self.exigir([insumo])
-        return _sin_residuo(_ultimo_saldo(insumo).cantidad)
+        return _sin_residuo(self._saldo(insumo).cantidad)
 
     def costo_promedio(self, insumo) -> Decimal | None:
+        return self._saldo(insumo).promedio
+
+    def _saldo(self, insumo) -> "_Saldo":
         self.exigir([insumo])
-        return _ultimo_saldo(insumo).promedio
+        return _ultimo_saldo(self._existencia_de(insumo))
 
     def lo_que_sale(self, insumo, cantidad: unidades.Cantidad) -> Decimal:
         """Lo que `salida` sacaría con `cantidad` del insumo, en unidad de Opus (la salida en
@@ -200,12 +234,12 @@ class UnidadDeTrabajo:
         return self.en_fila(insumo).lo_que_sale(cantidad)
 
     def cargado(self, partida, insumo) -> Decimal:
-        """Lo cargado del insumo a la partida (`cargado`), con el insumo ya bloqueado."""
+        """Lo cargado del insumo a la partida (`cargado`), con su existencia ya bloqueada."""
         return self.cargado_a([partida], insumo)[partida.pk]
 
     def cargado_a(self, partidas, insumo) -> dict[int, Decimal]:
         """Lo cargado del insumo a cada una de `partidas` (`cargado`): {partida_pk: Decimal},
-        cero en las que no tienen nada, con el insumo ya bloqueado. Una consulta."""
+        cero en las que no tienen nada, con su existencia ya bloqueada. Una consulta."""
         self.exigir([insumo])
         cargados = cargado(partidas, [insumo])
         return {p.pk: cargados.get((p.pk, insumo.pk), CERO) for p in partidas}
@@ -213,8 +247,8 @@ class UnidadDeTrabajo:
     def en_fila(self, insumo) -> "SalidasEnFila":
         """Para sacar el insumo varias veces seguidas (el envío a varias partidas) leyendo su
         saldo una sola vez: cada salida de la fila parte de lo que dejó la anterior."""
-        self.exigir([insumo])
-        return SalidasEnFila(insumo, _ultimo_saldo(insumo))
+        saldo = self._saldo(insumo)
+        return SalidasEnFila(insumo, self._existencia_de(insumo), saldo)
 
     def entrada(
         self,
@@ -227,8 +261,8 @@ class UnidadDeTrabajo:
         partida=None,
         lote=_SIN_LOTE,
     ) -> Movimiento:
-        """Entra `cantidad` (> 0) del insumo al almacén de su obra, valuada a `costo_unitario`
-        (por unidad de Opus, sin IVA)."""
+        """Entra `cantidad` (> 0) del insumo al almacén que surte a su obra, valuada a
+        `costo_unitario` (por unidad de Opus, sin IVA)."""
         self.exigir([insumo])
         lote = _lote(insumo, partida, lote)
         cantidad = cantidad.en_opus
@@ -238,6 +272,7 @@ class UnidadDeTrabajo:
             raise MovimientoRechazado(insumo, "El costo no puede ser negativo.")
         return _escribir(
             insumo,
+            self._existencia_de(insumo),
             Sentido.ENTRADA,
             cantidad,
             _diez_decimales(costo_unitario),
@@ -281,6 +316,7 @@ class UnidadDeTrabajo:
         )
         salida = _escribir(
             insumo,
+            entrada.existencia_id,
             Sentido.SALIDA,
             entrada.cantidad,
             entrada.costo_unitario,
@@ -298,8 +334,9 @@ class SalidasEnFila:
     `UnidadDeTrabajo.salida` (que es una fila de una). Por salida queda solo el INSERT de su
     movimiento."""
 
-    def __init__(self, insumo, saldo: "_Saldo"):
+    def __init__(self, insumo, existencia_pk: int, saldo: "_Saldo"):
         self._insumo = insumo
+        self._existencia_pk = existencia_pk
         self._saldo = saldo
 
     @property
@@ -335,6 +372,7 @@ class SalidasEnFila:
         sale = self.revisar(cantidad)
         return _escribir(
             insumo,
+            self._existencia_pk,
             Sentido.SALIDA,
             sale,
             self._saldo.promedio,
@@ -350,23 +388,22 @@ _abiertas = threading.local()  # `pila`: las unidades abiertas en este hilo (y s
 
 
 @contextmanager
-def unidad_de_trabajo(insumos) -> Iterator[UnidadDeTrabajo]:
+def unidad_de_trabajo(insumos, obras=()) -> Iterator[UnidadDeTrabajo]:
     """Abre la unidad de trabajo con todos los `insumos` que la operación va a tocar (None se
-    ignora): los bloquea de entrada, en una sola consulta y por pk, hasta el fin de la
-    transacción. Si ya hay una abierta en este hilo que los cubre, se une a ella sin volver a
-    bloquear; si la abierta no los cubre, es un error de programación (`RuntimeError`). No
-    está atada a la transacción: al salir deja de cubrirlos (los candados siguen hasta el
-    COMMIT)."""
-    insumos = list(insumos)
+    ignora) y las `obras` que toca además de las de ellos: bloquea sus existencias de entrada, en
+    una sola consulta y por pk, hasta el fin de la transacción. Si ya hay una abierta en este hilo
+    que los cubre, se une a ella sin volver a bloquear; si la abierta no los cubre, es un error de
+    programación (`RuntimeError`). No está atada a la transacción: al salir deja de cubrirlos (los
+    candados siguen hasta el COMMIT)."""
+    insumos = [insumo for insumo in insumos if insumo is not None]
+    obras = list(obras)
     pila = _pila()
     with transaction.atomic():
         if pila:
-            pila[-1].exigir(insumos)
+            pila[-1].exigir(insumos, obras)
             yield pila[-1]
             return
-        pks = _pks_de(insumos)
-        _tomar(pks)
-        pila.append(UnidadDeTrabajo(frozenset(pks)))
+        pila.append(_tomar(insumos, obras))
         try:
             yield pila[-1]
         finally:
@@ -436,29 +473,34 @@ def existencia(insumo) -> Decimal:
     """En unidad de Opus. Un residuo de redondeo (`unidades.es_residuo`, el umbral con que el
     libro ya lo valúa en cero) no es existencia: se lee 0. El libro guarda el saldo tal cual y
     la siguiente entrada parte de él."""
-    return _sin_residuo(_saldos(Movimiento.objects.filter(insumo=insumo)).get(insumo.pk, CERO))
+    return _sin_residuo(_del_ultimo(insumo, "saldo") or CERO)
 
 
 def existencias(obra) -> dict[int, Decimal]:
-    """Los insumos de la obra con existencia (`existencia`): sin los que solo tienen un resto."""
-    return {
-        pk: saldo
-        for pk, saldo in _saldos(Movimiento.objects.filter(insumo__obra=obra)).items()
-        if _sin_residuo(saldo)
-    }
+    """Lo que hay en el almacén de la obra (`existencia`), una por clave, con el insumo que la
+    representa ante ella: sin las que solo tienen un resto."""
+    return {pk: saldo for pk, saldo in _los_ultimos(obra, "saldo").items() if _sin_residuo(saldo)}
 
 
 def costo_promedio(insumo) -> Decimal | None:
     """Costo ponderado por unidad de Opus de lo que hay del insumo; None si nunca entró nada."""
-    return _ultimos(Movimiento.objects.filter(insumo=insumo)).get(insumo.pk)
+    return _del_ultimo(insumo, "promedio")
 
 
 def costos_promedio(obra) -> dict[int, Decimal]:
-    return _ultimos(Movimiento.objects.filter(insumo__obra=obra))
+    """El `costo_promedio` de cada clave del almacén de la obra, con las llaves de `existencias`."""
+    return _los_ultimos(obra, "promedio")
 
 
 def costos_promedio_de(insumos) -> dict[int, Decimal]:
-    return _ultimos(Movimiento.objects.filter(insumo__in=insumos))
+    """El `costo_promedio` de cada uno de `insumos` (o sus pks) de lo que alguna vez entró."""
+    # Dos veces hacia afuera: del insumo al movimiento y del movimiento a su existencia.
+    su_obra, su_clave = OuterRef(OuterRef("obra")), OuterRef(OuterRef("clave"))
+    promedio = _ultimo_de(su_obra, su_clave).values("promedio")
+    pks = [getattr(insumo, "pk", insumo) for insumo in insumos]
+    filas = Insumo.objects.filter(pk__in=pks).annotate(promedio=Subquery(promedio[:1]))
+    pares = filas.order_by().values_list("pk", "promedio")
+    return {pk: promedio for pk, promedio in pares if promedio is not None}
 
 
 def del_origen(origen) -> QuerySet[Movimiento]:
@@ -495,13 +537,13 @@ def consumo(obra, *, al=None) -> dict[tuple[int | None, int | None], Decimal]:
     el importe (cantidad × costo con que salió: el promedio, o el del pedido en una entrega
     directa; sin IVA) de las salidas con partida menos el de las entradas con partida
     (devoluciones al almacén); en `(None, None)`, el faltante del inventario inicial (las
-    salidas sin partida de un ajuste de un conteo `inicial`). Los traspasos enviados y los
-    ajustes en menos no son consumo; las compras previas no pasan por el libro y las suma quien
-    reporta. `al` es una fecha local inclusiva sobre `registrado_en`. Solo las imputaciones con
-    movimientos, aunque sumen cero. Una consulta."""
+    salidas sin partida de un ajuste de un conteo `inicial`), si su almacén surte solo a ella. Los
+    traspasos enviados y los ajustes en menos no son consumo; las compras previas no pasan por el
+    libro y las suma quien reporta. `al` es una fecha local inclusiva sobre `registrado_en`. Solo
+    las imputaciones con movimientos, aunque sumen cero. Una consulta."""
     filas = (
         _registrados(obra, al=al)
-        .filter(Q(partida__isnull=False) | _faltante_inicial(obra))
+        .filter(_con_partida(obra) | _faltante_inicial(obra))
         .order_by()
         .values("partida", "lote")
         .annotate(total=Sum(_consumido()))
@@ -522,7 +564,7 @@ def consumo_por_dia(obra, *, al: datetime.date) -> ConsumoPorDia:
     """El `consumo` de la obra hasta `al` inclusive, con partida por día local de registro (sin
     separar imputaciones) y el faltante del inventario inicial aparte: la vista por semana del
     reporte de costo lo reparte en sus semanas. Una consulta."""
-    con_partida = Q(partida__isnull=False)
+    con_partida = _con_partida(obra)
     filas = (
         _registrados(obra, al=al)
         .filter(con_partida | _faltante_inicial(obra))
@@ -563,8 +605,9 @@ class Cuadre:
 
 
 def cuadre(obra, al: datetime.date) -> Cuadre:
-    """Las cifras del cuadre del almacén de la obra con lo registrado hasta `al` inclusive; lo
-    consumido es `consumo(obra, al=al)`, que no se lee aquí. Una consulta."""
+    """Las cifras del cuadre del almacén de la obra, con los movimientos de todas las que surte
+    registrados hasta `al` inclusive; lo consumido es la suma de `consumo(obra, al=al)` de esas
+    obras, que no se lee aquí. Una consulta."""
     tipo = ContentType.objects.get_for_model
     traspaso, ajuste = tipo(Traspaso), tipo(Ajuste)
     propios = [traspaso, ajuste, tipo(Salida), tipo(DevolucionAlAlmacen)]
@@ -586,32 +629,35 @@ def cuadre(obra, al: datetime.date) -> Cuadre:
 
 
 def _registrados(obra, *, al=None) -> QuerySet[Movimiento]:
-    """Los movimientos de la obra registrados hasta `al`, fecha local inclusiva."""
-    movimientos = Movimiento.objects.filter(insumo__obra=obra)
+    """Los movimientos del almacén de la obra registrados hasta `al`, fecha local inclusiva."""
+    movimientos = _del_almacen(obra)
     if al is not None:
         movimientos = movimientos.filter(registrado_en__date__lte=al)
     return movimientos
 
 
+def _del_almacen(obra) -> QuerySet[Movimiento]:
+    """Los movimientos del almacén que surte a la obra: los suyos, los de las demás y los que no son
+    de ninguna."""
+    return Movimiento.objects.filter(existencia__almacen__ligas__obra=obra)
+
+
+def _con_partida(obra) -> Q:
+    """Los movimientos de la obra cargados a una partida."""
+    return Q(obra=obra, partida__isnull=False)
+
+
 def _faltante_inicial(obra) -> Q:
     """El faltante del inventario inicial de la obra: las salidas sin partida de los ajustes de
-    un conteo `inicial`. Es consumo, no ajuste."""
+    un conteo `inicial`. Es consumo, no ajuste. Solo si el almacén surte solo a ella: en uno
+    compartido no es consumo de ninguna y se queda en los ajustes, para que el cuadre cierre."""
     return Q(
         partida__isnull=True,
         sentido=Sentido.SALIDA,
         origen_tipo=ContentType.objects.get_for_model(Ajuste),
-        origen_id__in=Ajuste.objects.filter(insumo__obra=obra, conteo__inicial=True).values("pk"),
+        origen_id__in=Ajuste.objects.filter(conteo__inicial=True).values("pk"),
+        existencia__almacen__in=almacenes.solo_de(obra).order_by().values("pk"),
     )
-
-
-def _saldos(movimientos) -> dict[int, Decimal]:
-    signo = Case(
-        When(sentido=Sentido.SALIDA, then=-F("cantidad")),
-        default=F("cantidad"),
-        output_field=DecimalField(max_digits=24, decimal_places=10),
-    )
-    filas = movimientos.order_by().values("insumo").annotate(saldo=Sum(signo))
-    return {fila["insumo"]: fila["saldo"] for fila in filas}
 
 
 def _sin_residuo(saldo: Decimal) -> Decimal:
@@ -619,15 +665,34 @@ def _sin_residuo(saldo: Decimal) -> Decimal:
     return CERO if unidades.es_residuo(saldo) else saldo
 
 
-def _ultimos(movimientos) -> dict[int, Decimal]:
-    """El costo promedio que dejó el último movimiento de cada insumo."""
-    filas = movimientos.order_by("insumo", "-pk").distinct("insumo")
-    return dict(filas.values_list("insumo", "promedio"))
+def _ultimo_de(obra, clave) -> QuerySet[Movimiento]:
+    """Los movimientos de una clave en el almacén de una obra, el último primero. La existencia va
+    en una subconsulta para que se lean por su índice, del último hacia atrás."""
+    suya = Existencia.objects.filter(almacen__ligas__obra=obra, clave=clave).order_by()
+    return Movimiento.objects.filter(existencia=Subquery(suya.values("pk")[:1])).order_by("-pk")
+
+
+def _del_ultimo(insumo, campo: str) -> Decimal | None:
+    """Cómo dejó `campo` (saldo, promedio) el último movimiento de la existencia del insumo; None
+    si no tiene ninguno."""
+    return _ultimo_de(insumo.obra_id, insumo.clave).values_list(campo, flat=True).first()
+
+
+def _los_ultimos(obra, campo: str) -> dict[int, Decimal]:
+    """Cómo dejó `campo` el último movimiento de cada existencia del almacén de la obra, con el
+    insumo que representa a su clave ante ella. Una consulta."""
+    ultimos = (
+        _del_almacen(obra)
+        .order_by("existencia_id", "-pk")
+        .distinct("existencia_id")
+        .annotate(ante_la_obra=almacenes.representante(obra, "existencia__clave", "insumo"))
+    )
+    return dict(ultimos.values_list("ante_la_obra", campo))
 
 
 @dataclass
 class _Saldo:
-    """Lo que hay de un insumo y lo que vale tras un movimiento."""
+    """Lo que hay de una existencia y lo que vale tras un movimiento."""
 
     cantidad: Decimal = CERO
     valor: Decimal = CERO
@@ -665,22 +730,61 @@ def _creible(promedio, anterior, costo_unitario, *, entrada) -> bool:
     return min(anterior, costo_unitario) <= promedio <= max(anterior, costo_unitario)
 
 
-def _pks_de(insumos) -> set[int]:
-    return {insumo.pk for insumo in insumos if insumo is not None}
+def _tomar(insumos, obras) -> UnidadDeTrabajo:
+    """La unidad con los candados de `insumos` y `obras` ya tomados, en el orden del ADR 0010:
+    los almacenes de las obras, las existencias (por pk) y los insumos (por pk)."""
+    pks_de_obras = {obra.pk for obra in obras} | {insumo.obra_id for insumo in insumos}
+    if not pks_de_obras:
+        return UnidadDeTrabajo({}, {})
+    almacenes_de = almacenes.ligas(pks_de_obras)
+    if sin := pks_de_obras - almacenes_de.keys():
+        raise RuntimeError(f"Obras sin almacén (pk): {sorted(sin)}; nace con ellas (`almacenes`).")
+    pares = {(almacenes_de[insumo.obra_id], insumo.clave) for insumo in insumos}
+    existencias = _tomar_existencias(pares) if pares else {}
+    _compartir_insumos({insumo.pk for insumo in insumos})
+    return UnidadDeTrabajo(almacenes_de, existencias)
 
 
-def _tomar(pks) -> None:
-    """Bloquea los insumos en orden de pk (el único orden en que se bloquean insumos). FOR NO
-    KEY UPDATE: forma en fila a quien mueve o ajusta el insumo sin detener a quien solo inserta
-    algo que lo referencia. Solo su fila (`of`) y con su propio orden: el de `Insumo` pasa por
-    la obra."""
-    if pks:
-        en_orden = (
-            Insumo.objects.select_for_update(no_key=True, of=("self",))
-            .filter(pk__in=pks)
-            .order_by("pk")
+def _tomar_existencias(pares: set[tuple[int, str]]) -> dict[tuple[int, str], int]:
+    """Bloquea las existencias de `pares` (almacén, clave) en orden de pk, el único en que se
+    bloquean. FOR NO KEY UPDATE: forma en fila a quien mueve o ajusta la existencia sin detener a
+    quien solo inserta algo que la referencia. Las que falten se crean antes, por almacén y clave:
+    quien crea la misma espera aquí, cuando todavía no tiene bloqueada ninguna."""
+    cuales = _las_que_hay(pares)
+    if faltan := pares - cuales.keys():
+        Existencia.objects.bulk_create(
+            [Existencia(almacen_id=almacen, clave=clave) for almacen, clave in sorted(faltan)],
+            ignore_conflicts=True,
         )
-        list(en_orden.values_list("pk", flat=True))
+        cuales = _las_que_hay(pares)
+    en_orden = (
+        Existencia.objects.select_for_update(no_key=True, of=("self",))
+        .filter(pk__in=cuales.values())
+        .order_by("pk")
+    )
+    list(en_orden.values_list("pk", flat=True))
+    return cuales
+
+
+def _las_que_hay(pares: set[tuple[int, str]]) -> dict[tuple[int, str], int]:
+    """La existencia (pk) de cada (almacén, clave) de `pares` que ya la tiene."""
+    filas = Existencia.objects.filter(
+        almacen__in={almacen for almacen, _ in pares}, clave__in={clave for _, clave in pares}
+    )
+    hay = {(e.almacen_id, e.clave): e.pk for e in filas.order_by()}
+    return {par: hay[par] for par in pares & hay.keys()}
+
+
+def _compartir_insumos(pks: set[int]) -> None:
+    """Toma los insumos FOR SHARE, por pk: nadie les cambia la unidad de Opus mientras se mueven, y
+    quien ya se la está cambiando (publicar) termina primero. SQL directo: Django no lo trae."""
+    if pks:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f'SELECT "id" FROM "{Insumo._meta.db_table}" WHERE "id" = ANY(%s) ORDER BY "id" '
+                "FOR SHARE",
+                [sorted(pks)],
+            )
 
 
 def _pila() -> list[UnidadDeTrabajo]:
@@ -689,10 +793,11 @@ def _pila() -> list[UnidadDeTrabajo]:
     return _abiertas.pila
 
 
-def _ultimo_saldo(insumo) -> _Saldo:
-    """Cómo dejó al insumo su último movimiento; la unidad de trabajo ya lo tiene bloqueado."""
+def _ultimo_saldo(existencia_pk: int) -> _Saldo:
+    """Cómo dejó a la existencia su último movimiento; la unidad de trabajo ya la tiene
+    bloqueada."""
     ultimo = (
-        Movimiento.objects.filter(insumo=insumo)
+        Movimiento.objects.filter(existencia=existencia_pk)
         .order_by("-pk")
         .values_list("saldo", "valor", "promedio")
         .first()
@@ -717,13 +822,26 @@ def _lote(insumo, partida, lote):
 
 
 def _escribir(
-    insumo, sentido, cantidad, costo_unitario, *, partida, lote, origen, quien, saldo=None
+    insumo,
+    existencia_pk,
+    sentido,
+    cantidad,
+    costo_unitario,
+    *,
+    partida,
+    lote,
+    origen,
+    quien,
+    saldo=None,
 ) -> Movimiento:
-    """Registra el movimiento con cómo deja al insumo (ya bloqueado por la unidad de trabajo);
-    `saldo`, si quien llama ya lo leyó."""
-    saldo = saldo or _ultimo_saldo(insumo)
+    """Registra el movimiento con cómo deja la existencia (ya bloqueada por la unidad de trabajo);
+    `saldo`, si quien llama ya lo leyó. El de un traspaso o un ajuste es del almacén; los demás, de
+    la obra del insumo."""
+    saldo = saldo or _ultimo_saldo(existencia_pk)
     saldo.mover(sentido, cantidad, costo_unitario)
     return Movimiento.objects.create(
+        existencia_id=existencia_pk,
+        obra_id=None if isinstance(origen, Traspaso | Ajuste) else insumo.obra_id,
         insumo=insumo,
         sentido=sentido,
         cantidad=cantidad,

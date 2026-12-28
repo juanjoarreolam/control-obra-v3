@@ -1,6 +1,10 @@
-"""Modelos del almacén de cada obra.
+"""Modelos del almacén.
 
-- `Movimiento`: el libro de movimientos. Se escribe y se lee con `almacen.libro`.
+- `Almacen` y `ObraDelAlmacen` (la **liga**): qué almacén surte a cada obra; uno puede surtir a
+  varias (ADR 0038). Se crean y se leen con `almacen.almacenes`. La liga vive aquí y no en `Obra`
+  porque `obras` no conoce el almacén.
+- `Existencia`: una clave de insumo en un almacén, la fila que bloquea quien lo mueve. `Movimiento`:
+  el libro de movimientos. Las dos se escriben y se leen con `almacen.libro`.
 - `Ajuste` (ajuste de inventario), `Conteo` y `RenglonDeConteo` (conteo físico): se solicitan,
   capturan y resuelven con `almacen.ajustes` y `almacen.conteos`.
 - `NombreDeUnidad` (el catálogo de unidades), `UnidadDeCompra` y su historial
@@ -35,12 +39,77 @@ class Sentido(models.TextChoices):
     SALIDA = "salida", "Salida"
 
 
-class Movimiento(models.Model):
-    """Una entrada o salida de un insumo en el almacén de su obra, en unidad de Opus y valuada
-    por unidad de Opus sin IVA. `origen` es el registro que la causó (una recepción, una salida,
-    un traspaso…): el almacén no sabe de qué app viene. `partida` y `lote` son su imputación,
-    fijada el día del registro (vacía: de la obra). No se edita ni se borra."""
+class Almacen(models.Model):
+    """La bodega en sitio que surte a una obra o a varias (`ObraDelAlmacen`). Nace con su obra y
+    con su nombre (`almacen.almacenes`)."""
 
+    # El de la obra lleva hasta 120: cabe el sufijo « (2)» del que ya está tomado.
+    nombre = models.CharField(max_length=140, unique=True)
+
+    class Meta:
+        ordering = ["nombre"]
+        verbose_name = "almacén"
+        verbose_name_plural = "almacenes"
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
+class ObraDelAlmacen(models.Model):
+    """La liga: el almacén que surte a la obra. Cada obra tiene una y solo una."""
+
+    obra = models.OneToOneField(Obra, on_delete=models.CASCADE, related_name="+")
+    almacen = models.ForeignKey(Almacen, on_delete=models.PROTECT, related_name="ligas")
+
+    class Meta:
+        ordering = ["obra"]
+        verbose_name = "obra del almacén"
+        verbose_name_plural = "obras del almacén"
+
+    def __str__(self) -> str:
+        return f"{self.almacen} surte a {self.obra}"
+
+
+class Existencia(models.Model):
+    """Una clave de insumo en un almacén: la comparten los insumos de esa clave de todas las obras
+    que surte. Es la fila que `almacen.libro` bloquea para mover el material; no guarda cuánto hay,
+    que es el `saldo` de su último movimiento."""
+
+    almacen = models.ForeignKey(Almacen, on_delete=models.CASCADE, related_name="+")
+    clave = models.CharField("clave del insumo", max_length=100)
+
+    class Meta:
+        ordering = ["almacen", "clave"]
+        verbose_name = "existencia"
+        verbose_name_plural = "existencias"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["almacen", "clave"], name="una_existencia_por_almacen_y_clave"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.clave} en {self.almacen}"
+
+
+class Movimiento(models.Model):
+    """Una entrada o salida de una existencia (una clave en un almacén), en unidad de Opus y valuada
+    por unidad de Opus sin IVA. `insumo` es el de la obra desde la que se registró. `obra` es de
+    quién es: la del insumo en una recepción, una devolución a proveedor, una salida, una devolución
+    al almacén o una entrega directa; vacía en un traspaso, un ajuste o un conteo, que son del
+    almacén. `origen` es el registro que la causó (una recepción, una salida, un traspaso…): el
+    almacén no sabe de qué app viene. `partida` y `lote` son su imputación, fijada el día del
+    registro. No se edita ni se borra."""
+
+    existencia = models.ForeignKey(Existencia, on_delete=models.PROTECT, related_name="+")
+    obra = models.ForeignKey(
+        Obra,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="De qué obra es. Vacía: del almacén (traspasos, ajustes y conteos).",
+    )
     insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
     sentido = models.CharField(max_length=10, choices=Sentido.choices)
     cantidad = models.DecimalField(
@@ -56,7 +125,7 @@ class Movimiento(models.Model):
         blank=True,
         related_name="+",
         help_text="Imputación: la salida se carga a la partida de control y a su lote; una "
-        "entrada con partida (devolución al almacén) le resta. Vacía: a la obra, sin partida.",
+        "entrada con partida (devolución al almacén) le resta. Vacía: sin partida.",
     )
     lote = models.ForeignKey(
         Lote,
@@ -75,8 +144,9 @@ class Movimiento(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     registrado_en = models.DateTimeField(auto_now_add=True)
-    # Cómo queda el insumo tras el movimiento (los escribe `almacen.libro`, en orden de pk con el
-    # insumo bloqueado): la salida y el costo promedio parten del último y no recorren la historia.
+    # Cómo queda la existencia tras el movimiento (los escribe `almacen.libro`, en orden de pk con
+    # la existencia bloqueada): la salida y el costo promedio parten del último y no recorren la
+    # historia.
     saldo = models.DecimalField(
         max_digits=24, decimal_places=10, help_text="Existencia tras el movimiento."
     )
@@ -93,7 +163,7 @@ class Movimiento(models.Model):
         verbose_name_plural = "movimientos de almacén"
         indexes = [
             models.Index(fields=["origen_tipo", "origen_id"]),
-            models.Index(fields=["insumo", "id"], name="movimiento_por_insumo"),
+            models.Index(fields=["existencia", "id"], name="movimiento_por_existencia"),
         ]
         constraints = [
             models.CheckConstraint(
