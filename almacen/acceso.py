@@ -11,11 +11,12 @@ INVENTARIO_INICIAL  # el inventario inicial: lo ve quien abre el almacén o los 
                     # a autorizar quien edita el almacén
 DAN_DE_ALTA_UNIDADES  # la regla única para dar de alta una unidad de compra (o un nombre del
                       # catálogo), desde cualquier pantalla: quien edita requisiciones, pedidos
-                      # o almacén en la obra del insumo
+                      # o almacén en alguna obra del almacén de la del insumo
 CONVIERTEN_UNIDADES   # convertir lo escrito al cambiar de unidad en el selector: quien abre
-                      # una captura con él en la obra del insumo (las de requisiciones, pedidos
-                      # y almacén, que capturan quienes dan de alta unidades, y el ajuste y el
-                      # conteo físico, que captura quien solicita ajustes)
+                      # una captura con él en alguna obra del almacén de la del insumo (las de
+                      # requisiciones, pedidos y almacén, que capturan quienes dan de alta
+                      # unidades, y el ajuste y el conteo físico, que captura quien solicita
+                      # ajustes)
 ADMINISTRAN_UNIDADES  # la facultad del administrador (fuera de los roles): autorizar, rechazar
                       # y corregir directo un factor, revisar unidades y nombres nuevos y
                       # renombrar o borrar nombres del catálogo
@@ -23,14 +24,22 @@ CATALOGO_DE_UNIDADES  # su página (General): la abre quien da de alta unidades 
                       # el administrador; agrega un nombre quien da de alta unidades
 
 ve_almacen(usuario, obra) -> bool          # ALMACEN.abre
-da_de_alta_unidades(usuario, obra) -> bool # DAN_DE_ALTA_UNIDADES en la obra del insumo
+en_su_almacen(regla, usuario, obra) -> bool  # ¿la cumple en alguna obra del almacén de `obra`?
+da_de_alta_unidades(usuario, obra) -> bool # DAN_DE_ALTA_UNIDADES en el almacén de la del insumo
+donde_da_de_alta_unidades(usuario, obra) -> Obra | None  # desde qué obra: la del insumo si puede
+                                              # ahí; si no, la primera, por nombre, de su almacén
 donde_agrega_nombres(usuario) -> Obra | None  # desde qué obra agrega un nombre al catálogo: la
                                               # primera, por nombre, donde da de alta unidades
-convierte_unidades(usuario, obra) -> bool  # CONVIERTEN_UNIDADES en la obra del insumo
+convierte_unidades(usuario, obra) -> bool  # CONVIERTEN_UNIDADES en el almacén de la del insumo
 exigir_ver_almacen(usuario, obra) -> bool  # ALMACEN.exigir: 403 si no lo ve; ¿lo edita?
 del_conteo(conteo) -> Familia              # la de su clase: INVENTARIO_INICIAL o AJUSTES
 conteos_que_captura(usuario) -> Q          # los `Conteo` de cada clase en las obras donde el
                                            # usuario edita su familia (Pendientes)
+
+**Las unidades de un insumo de otra obra.** En un almacén que surte a varias, una obra puede ver
+una clave que no tiene con el insumo de otra (`almacenes.representante`). Por eso convertir y dar
+de alta unidades se pide en alguna de las obras de ese almacén, no solo en la del insumo. En uno
+de una sola obra es lo mismo.
 
 La pantalla del conteo la ve quien abre su familia, la captura quien la edita y regresa a la
 pantalla de su familia (del inventario inicial, a Ajustes para quien no abre el almacén). Aquí,
@@ -41,10 +50,11 @@ son de la familia: `conteos`, con `puede(..., autor=...)`.
 from functools import reduce
 from operator import or_
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
+from almacen import almacenes
 from cuentas.acciones import Accion
-from obras.familias import Con, Facultad, Familia
+from obras.familias import Con, Facultad, Familia, Regla
 from obras.models import Obra
 
 ALMACEN = Familia(
@@ -88,10 +98,29 @@ def ve_almacen(usuario, obra) -> bool:
     return ALMACEN.abre(usuario, obra)
 
 
+def en_su_almacen(regla: Regla, usuario, obra) -> bool:
+    """¿`usuario` cumple `regla` en `obra` o en otra de las que surte su mismo almacén? Las demás se
+    leen, en una consulta, solo si en `obra` no la cumple."""
+    return regla.en(usuario, obra) or _en_las_de_su_almacen(regla, usuario, obra).exists()
+
+
+def _en_las_de_su_almacen(regla: Regla, usuario, obra) -> QuerySet[Obra]:
+    return regla.obras(usuario).filter(pk__in=almacenes.obras_del_de(obra).values("pk"))
+
+
 def da_de_alta_unidades(usuario, obra) -> bool:
     """¿Da de alta unidades de compra para los insumos de `obra`? Una unidad compartida pesa en
     todas las obras con su clave, pero dar de alta sigue abierto a quien captura (ADR 0019)."""
-    return DAN_DE_ALTA_UNIDADES.en(usuario, obra)
+    return en_su_almacen(DAN_DE_ALTA_UNIDADES, usuario, obra)
+
+
+def donde_da_de_alta_unidades(usuario, obra: Obra) -> Obra | None:
+    """La obra desde la que `usuario` da de alta una unidad para un insumo de `obra`, que es la que
+    queda en el historial: `obra` si puede ahí; si no, la primera, por nombre, de las de su almacén
+    donde pueda. None si en ninguna."""
+    if DAN_DE_ALTA_UNIDADES.en(usuario, obra):
+        return obra
+    return _en_las_de_su_almacen(DAN_DE_ALTA_UNIDADES, usuario, obra).order_by("nombre").first()
 
 
 def donde_agrega_nombres(usuario) -> Obra | None:
@@ -103,7 +132,7 @@ def donde_agrega_nombres(usuario) -> Obra | None:
 def convierte_unidades(usuario, obra) -> bool:
     """¿Le pide al almacén la conversión de lo escrito al cambiar de unidad en una captura de
     `obra`? Convertir no da de alta nada: también quien no da de alta unidades."""
-    return CONVIERTEN_UNIDADES.en(usuario, obra)
+    return en_su_almacen(CONVIERTEN_UNIDADES, usuario, obra)
 
 
 def exigir_ver_almacen(usuario, obra) -> bool:

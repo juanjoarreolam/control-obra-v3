@@ -760,10 +760,14 @@ def borrar(guardado: NombreDeUnidad) -> None:
 
 
 @transaction.atomic
-def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeCompra:
-    """Da de alta la unidad `nombre` para la clave y la unidad de Opus de `insumo`, desde su
-    obra: la ven todas las obras cuyo insumo tiene esa clave y esa unidad de Opus. Si la clave
-    ya la tiene, `YaExiste` (con la unidad)."""
+def definir(
+    quien, insumo: Insumo, nombre: str, factor: Decimal, *, desde: Obra | None = None
+) -> UnidadDeCompra:
+    """Da de alta la unidad `nombre` para la clave y la unidad de Opus de `insumo`, desde su obra
+    (o `desde` otra de su almacén, la de quien ve ahí la clave con ese insumo): la ven todas las
+    obras cuyo insumo tiene esa clave y esa unidad de Opus. Si la clave ya la tiene, `YaExiste`
+    (con la unidad)."""
+    obra = desde or insumo.obra
     nombre = _para_dar_de_alta(insumo, nombre, factor)
     del_catalogo = _en_el_catalogo(nombre)
     existente = (
@@ -779,10 +783,10 @@ def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeComp
         unidad_de_opus=insumo.unidad,
         unidad_de_opus_normalizada=normalizado(insumo.unidad),
         factor=factor,
-        obra=insumo.obra,
+        obra=obra,
         dada_de_alta_por=quien,
     )
-    _registrar(quien, unidad, insumo.obra, f"Dio de alta {unidad}.")
+    _registrar(quien, unidad, obra, f"Dio de alta {unidad}.")
     return unidad
 
 

@@ -33,16 +33,18 @@
                      # se lo dice a `proveedores.cambiar` (`puede_cambiar_el_rfc`)
     UNIDADES         # la página de unidades de una clave: la abre quien ve o edita
                      # requisiciones, pedidos o almacén, o da de alta unidades, en alguna obra
-                     # que la comparte, y el administrador; da de alta quien da de alta
-                     # unidades en la obra del insumo (`almacen.acceso.DAN_DE_ALTA_UNIDADES`)
+                     # que la comparte o del almacén de la del insumo, y el administrador; da de
+                     # alta quien da de alta unidades en alguna obra de ese almacén
+                     # (`almacen.acceso.da_de_alta_unidades`)
     PROPONEN_CORRECCIONES  # proponer otro factor: quien edita pedidos en alguna obra que
                            # comparte la unidad. Lo autoriza, lo rechaza o lo corrige directo
                            # el administrador (`almacen.acceso.ADMINISTRAN_UNIDADES`)
 
     exigir_unidades(usuario, insumo, *, envia=False) -> bool  # la página de la clave de
                                                     # `insumo`: 403 si no la abre en ninguna
-                                                    # obra que la comparte, o si da de alta sin
-                                                    # poder en la del insumo; ¿da de alta?
+                                                    # obra que la comparte ni del almacén de la
+                                                    # del insumo, o si da de alta sin poder en
+                                                    # ese almacén; ¿da de alta?
     donde_propone(usuario, insumo) -> Obra | None   # desde qué obra propone: la del insumo si
                                                     # edita pedidos ahí; si no, otra que la
                                                     # comparte (por nombre)
@@ -68,7 +70,13 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
 
 from almacen import unidades
-from almacen.acceso import ADMINISTRAN_UNIDADES, ALMACEN, DAN_DE_ALTA_UNIDADES
+from almacen.acceso import (
+    ADMINISTRAN_UNIDADES,
+    ALMACEN,
+    DAN_DE_ALTA_UNIDADES,
+    da_de_alta_unidades,
+    en_su_almacen,
+)
 from cuentas.acciones import Accion
 from obras.familias import Con, Facultad, Familia, Regla
 from obras.models import Obra
@@ -195,11 +203,16 @@ def exigir_que_suba_facturas(usuario) -> None:
 
 def exigir_unidades(usuario, insumo, *, envia: bool = False) -> bool:
     """La página de unidades es de la clave de `insumo` (y su unidad de Opus): 403 si no la abre
-    en ninguna obra que la comparte, o si envía un alta sin darla de alta en la obra del insumo;
-    si la abre, devuelve si da de alta ahí."""
-    if not _en_las_que_comparten(UNIDADES.quien_abre, usuario, insumo).exists():
+    en ninguna obra que la comparte ni en ninguna del almacén de la del insumo (la que no tiene la
+    clave la ve con ese insumo), o si envía un alta sin dar de alta unidades en ese almacén; si la
+    abre, devuelve si da de alta."""
+    abre = UNIDADES.quien_abre
+    if not (
+        _en_las_que_comparten(abre, usuario, insumo).exists()
+        or en_su_almacen(abre, usuario, insumo.obra)
+    ):
         raise PermissionDenied
-    da_de_alta = UNIDADES.edita(usuario, insumo.obra)
+    da_de_alta = da_de_alta_unidades(usuario, insumo.obra)
     if envia and not da_de_alta:
         raise PermissionDenied
     return da_de_alta
