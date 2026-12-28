@@ -10,16 +10,16 @@ de las marcadas que cae en una línea, también en un grupo, en un empate o en e
 desglose (en cada una de sus líneas), agrupados por línea: solo las líneas que tocan las marcadas,
 en su orden, y en cada una sus conceptos en el orden en que entraron (los del empate al final). La
 línea dice lo que sigue pedido, su precio (solo con `ve_costos`), lo recibido, lo ya facturado con
-los folios de las ligadas que la cubren y cómo quedaría con estas; el par, el veredicto con su
-texto y sus casillas (`ConceptoComparado.casillas`), la regla que lo emparejó y la nota «IVA a otra
-tasa»; sin casillas (el empate y el concepto sin desglose), el texto de su marca. Aparte van los
-anticipos, que no se comparan por línea; los conceptos que no están en el pedido, con su suma sin
-IVA y con su IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta
-factura (con lo que les queda, o por cuánto las rebasaron las ligadas), si no se sabe cuánto les
-queda o, la que las ligadas ya cubrieron, que quedó facturada completa; sin ningún concepto que
-se compare (solo facturas en otra moneda o solo anticipos), no van (decisión 6 de #163). Las
-cifras en pesos llegan solo con `ve_costos`; los conceptos de la factura, a todos, como en la
-bandeja de facturas.
+los folios de las ligadas que la cubren y cómo quedaría con estas (cuánto queda, o por qué no se
+sabe, lo contesta la comparación: aquí no se decide); el par, el veredicto con su texto y sus
+casillas (`ConceptoComparado.casillas`), la regla que lo emparejó y la nota «IVA a otra tasa»; sin
+casillas (el empate y el concepto sin desglose), el texto de su marca. Aparte van los anticipos,
+que no se comparan por línea; los conceptos que no están en el pedido, con su suma sin IVA y con su
+IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta factura (con
+lo que les queda, o por cuánto las rebasaron las ligadas), si no se sabe cuánto les queda o, la que
+las ligadas ya cubrieron, que quedó facturada completa; sin ningún concepto que se compare (solo
+facturas en otra moneda o solo anticipos), no van (decisión 6 de #163). Las cifras en pesos llegan
+solo con `ve_costos`; los conceptos de la factura, a todos, como en la bandeja de facturas.
 
 A quien no ve costos, la comparación solo empareja por SKU y por cantidad (enmienda del 2026-12-21
 del ADR 0034), así que decir que un concepto no está en el pedido podría ser falso: se le dice lo
@@ -46,6 +46,7 @@ from compras.comparacion_por_linea import (
     Casillas,
     Comparacion,
     ConceptoComparado,
+    CuantoQueda,
     Estado,
     LineaComparada,
     Marca,
@@ -115,11 +116,12 @@ class LineaDeLaBarra:
     """Una línea del pedido en la barra: su número (desde 1), lo que sigue pedido en su unidad, su
     precio (None a quien no ve costos), lo recibido neto, lo ya facturado (`ya`, con lo que llegó
     en otras unidades, que no se suma) y los folios de las ligadas que la cubren, lo que le traen
-    estas (`con_estas`, igual) y lo que queda (None si no se sabe: un empate de una ligada o dos
-    cantidades; negativo si rebasa). `pares`: los conceptos de las marcadas que caen en ella;
-    vacío en una que no tocan, que dice si no viene en esta factura (`no_viene`: si no, y se sabe
-    cuánto le queda, es que las ligadas la dejaron facturada completa). `clave`, la del insumo del
-    pedido (`InsumoDelPedido.clave`)."""
+    estas (`con_estas`, igual) y lo que queda con ellas, como lo contesta la comparación
+    (`LineaComparada.cuanto_queda`: la cantidad, o por qué no se sabe). `pares`: los conceptos de
+    las marcadas que caen en ella; vacío en una que no tocan, que dice si es de un empate de una
+    ligada (`en_empate`) o si no viene en esta factura (`no_viene`); si ninguna, es que las
+    ligadas la dejaron facturada completa. `clave`, la del insumo del pedido
+    (`InsumoDelPedido.clave`)."""
 
     numero: int
     clave: str
@@ -134,15 +136,10 @@ class LineaDeLaBarra:
     ya_de: tuple[str, ...]
     con_estas: Decimal
     con_estas_en_otras: tuple[tuple[Decimal, str], ...]
-    queda: Decimal | None
-    no_se_sabe: bool
+    cuanto_queda: CuantoQueda
+    en_empate: bool
     no_viene: bool
     pares: tuple[Par, ...]
-
-    @property
-    def rebasa(self) -> Decimal | None:
-        """Por cuánto rebasa con estas lo que sigue pedido, o None si no lo rebasa."""
-        return -self.queda if self.queda is not None and self.queda < 0 else None
 
 
 @dataclass(frozen=True)
@@ -310,10 +307,8 @@ def _linea_de_la_barra(
         ya_de=linea.folios_de_las_ligadas,
         con_estas=esta.cantidad,
         con_estas_en_otras=esta.otras,
-        queda=None
-        if linea.no_se_sabe_cuanto_queda or ya.otras or esta.otras
-        else linea.queda.cantidad,
-        no_se_sabe=linea.no_se_sabe_cuanto_queda,
+        cuanto_queda=linea.cuanto_queda,
+        en_empate=linea.no_se_sabe_cuanto_queda,
         no_viene=linea.no_viene_en_esta_factura,
         pares=tuple(_par(c, en=linea, ve_costos=ve_costos) for c in conceptos),
     )
