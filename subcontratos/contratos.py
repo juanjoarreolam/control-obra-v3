@@ -44,7 +44,8 @@ autorizar no avisa.
     rechazar(quien, contrato, motivo)                 # rechazado vuelve a borrador
     huella(contrato, filas, base, retenciones, anticipos) -> str
                                                       # de lo que se autoriza, con clave
-    autorizar_cambio(quien, cambio) / rechazar_cambio(quien, cambio, motivo)
+    autorizar_cambio(quien, cambio, *, huella_vista=None) / rechazar_cambio(quien, cambio, motivo)
+    huella_del_cambio(cambio, plan) -> str            # de lo que su plan aplicaría, con clave
     autorizable(usuario, contrato_o_cambio) -> bool   # ¿está por autorizar y le toca?
     le_toca_autorizar(usuario, contrato) -> bool      # sin mirar el estado: ninguno de sus
                                                       # autores, salvo dirección
@@ -158,6 +159,12 @@ rechazaría, el plan dice por qué, con el mensaje de la autorización: primero 
 revisión y, si no, el saldo inicial de avance abierto cuando el cambio mete partidas. Quién puede
 autorizarlo no entra: lo dice `autorizable`, por persona.
 
+**Autorizar un cambio vale para lo que se vio** (spec #186). El formulario lleva la
+`huella_del_cambio`: lo que su plan aplicaría, con el precio y el avance de hoy, o la razón por la
+que hoy se rechazaría. Al autorizar sale del mismo plan que se aplica, con el contrato ya bloqueado
+y después de las demás reglas: si ya es otra, porque otro cambio o una captura lo movió, no se
+autoriza y se pide revisarlo. Rechazar no la lleva.
+
 **Quién es su autor** (ADR 0002). Quien lo creó, quien lo envió y quien lo llenó en cualquier
 momento: ni un rechazo ni un reenvío lo borran (`intervinieron`). Llenar es cambiar sus datos o
 su alcance, precios, retenciones o anticipos en borrador (`cambiar_datos`, `editar`), o su
@@ -216,6 +223,7 @@ CERO = Decimal("0.00")
 CIEN = Decimal(100)
 
 _SAL_DE_LA_HUELLA = "subcontratos.contratos"
+_SAL_DE_LA_HUELLA_DEL_CAMBIO = "subcontratos.contratos.cambio"
 
 SALDO_ABIERTO = (
     "La obra tiene abierto su saldo inicial de avance: el avance base de cada lote aún no se "
@@ -775,16 +783,25 @@ def rechazar(quien, contrato: ContratoConContratista, motivo: str) -> None:
 
 
 @transaction.atomic
-def autorizar_cambio(quien, cambio: CambioAlContrato) -> None:
+def autorizar_cambio(quien, cambio: CambioAlContrato, *, huella_vista: str | None = None) -> None:
     """Dirección autoriza el cambio y se aplica hoy: lo que entra toma su paso base, lo que sale
     queda quitado con lo validado hasta hoy. Se revisa otra vez (todo o nada), con la revisión que
     lo pinta (`_revisar`, `plan_del_cambio`); si mete partidas, no con el saldo inicial de
-    avance de la obra abierto (`SALDO_ABIERTO`). Queda en el historial de cambios."""
+    avance de la obra abierto (`SALDO_ABIERTO`). Queda en el historial de cambios. `huella_vista`
+    es la `huella_del_cambio` que traía la pantalla (vacía si no la traía): si no es la de ahora, no
+    se autoriza. None es una llamada sin pantalla y no compara."""
     contrato = bloquear(cambio.contrato)
     cambio = CambioAlContrato.objects.get(pk=cambio.pk)
     _exigir_que_autorice(quien, cambio)
     hoy = timezone.localdate()
     plan = _revisar(contrato, cambio, hoy, saldo_inicial.abierto)
+    if huella_vista is not None and huella_vista != huella_del_cambio(
+        cambio, _lo_que_aplicaria(contrato, plan, alcance)
+    ):
+        raise ContratoRechazado(
+            f"El cambio {cambio.numero} del {contrato.folio} cambió desde que abriste la pantalla: "
+            "revísalo y vuelve a autorizar."
+        )
     _aplicar(contrato, plan, hoy=hoy, cambio=cambio)
     for r in plan.retenciones:  # el % que reemplazó, aunque no sea el de cuando se propuso
         if r.que == QueCambia.RETENCION:
@@ -797,6 +814,36 @@ def autorizar_cambio(quien, cambio: CambioAlContrato) -> None:
         f"Autorizó el cambio {cambio.numero} al contrato {contrato} en {contrato.obra}: "
         f"{cambio.descripcion}",
         detalle={"cambio_al_contrato": cambio.pk, "contrato_con_contratista": contrato.pk},
+    )
+
+
+def huella_del_cambio(cambio: CambioAlContrato, plan: "PlanDelCambio") -> str:
+    """La huella con clave de lo que la autorización del cambio aplicaría hoy (`plan`, el suyo) o de
+    por qué hoy se rechazaría. Va por los datos y no por el pk de renglones, retenciones ni
+    anticipos. No entra lo que el cambio no aplica, como lo que falta por pagar del anticipo."""
+    entran = [(e.partida.pk, e.lote_id or 0, e.paso, e.precio) for e in plan.entran]
+    salen = [
+        (s.fila.partida_id, s.fila.lote_id or 0, s.fila.paso_base, s.paso, s.precio)
+        for s in plan.salen
+    ]
+    precios = [
+        (p.renglon.posicion_id, p.anterior, p.precio, p.lotes, p.monto_antes, p.monto_despues)
+        for p in plan.precios
+    ]
+    retenciones = [(r.que, r.nombre, r.anterior, r.porcentaje) for r in plan.retenciones]
+    return huellas.de(
+        _SAL_DE_LA_HUELLA_DEL_CAMBIO,
+        (
+            cambio.pk,
+            sorted(entran),
+            sorted(salen),
+            sorted(precios),
+            plan.iva,
+            sorted(retenciones, key=lambda r: r[:2]),
+            sorted((fecha, monto) for monto, fecha in plan.anticipos),
+            sorted((a.fecha, a.monto) for a in plan.sin_anticipos),
+            plan.rechazo,
+        ),
     )
 
 
@@ -1169,6 +1216,17 @@ def _plan_del_cambio(
         return PlanDelCambio(
             rechazo=str(rechazo), lo_detiene_el_saldo=isinstance(rechazo, _SaldoAbierto)
         )
+    return _lo_que_aplicaria(contrato, plan, el_alcance)
+
+
+def _lo_que_aplicaria(
+    contrato: ContratoConContratista,
+    plan: "_Plan",
+    el_alcance: Callable[[ContratoConContratista], list[RenglonEnElAlcance]],
+) -> PlanDelCambio:
+    """El plan ya revisado (`_revisar`), como lo dice la pantalla. Con él se pinta el cambio y con
+    él se compara al autorizarlo (`huella_del_cambio`). `el_alcance` solo se lee si cambia un
+    precio."""
     precios = {renglon.pk: precio for renglon, precio in plan.precios}
     entran = [
         QueEntra(partida, plan.pasos[(partida.pk, lote)], precio)

@@ -33,6 +33,7 @@ from subcontratos.tests.utiles import (
     contrato,
     empresa,
     en_lotes,
+    envio_del_cambio,
 )
 from tests.elementos import elemento, texto
 from tests.envio import envio_al_abrir
@@ -202,7 +203,7 @@ def test_autorizado_solo_cambia_con_un_cambio_que_direccion_autoriza(
     assert "Entra «Muro PB» en Entrega de Edificio 2" in detalle
 
     client.force_login(direccion)
-    client.post(_url("autorizar_cambio", cambio.pk))
+    client.post(_url("autorizar_cambio", cambio.pk), envio_del_cambio(client, cambio))
 
     cambio.refresh_from_db()
     assert cambio.estado == EstadoDeCambio.AUTORIZADO
@@ -593,7 +594,9 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
     assert client.post(_url("autorizar_cambio", dos.pk)).status_code == 403
     rechazar_el_suyo = client.post(_url("rechazar_cambio", dos.pk), {"motivo": NO_SE_JUSTIFICA})
     assert rechazar_el_suyo.status_code == 403
-    autorizo = client.post(_url("autorizar_cambio", uno.pk), follow=True)
+    autorizo = client.post(
+        _url("autorizar_cambio", uno.pk), envio_del_cambio(client, uno), follow=True
+    )
     rechazo = client.post(
         _url("rechazar_cambio", tres.pk), {"motivo": NO_SE_JUSTIFICA}, follow=True
     )
@@ -607,7 +610,7 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
     ]
 
     client.force_login(direccion)
-    client.post(_url("autorizar_cambio", dos.pk))
+    client.post(_url("autorizar_cambio", dos.pk), envio_del_cambio(client, dos))
     dos.refresh_from_db()
     assert dos.estado == EstadoDeCambio.AUTORIZADO
 

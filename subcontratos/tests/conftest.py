@@ -194,6 +194,26 @@ def c1_por_autorizar(obra, control, residente, direccion, muros, archivos_en_mem
 
 
 @pytest.fixture
+def c1_con_dos_cambios(obra, control, direccion, muros):
+    """El C-1 del ticket #196, autorizado: «Muro PB» a $40,000.00 por lote en los Lotes 1 y 2, en
+    0 %. Control de obra propuso dos cambios, por autorizar: el 1 sube el precio a $45,000.00 y el 2
+    mete los Lotes 3 y 4 (pide un `presupuesto` de cuatro edificios o más)."""
+    muro = muros["Muro PB"]
+    elegido = con_alcance(contrato(obra, control), muro, Decimal("40000"), 1, 2)
+    autorizado(elegido, control, direccion)
+    contratos.proponer_cambio(
+        control, elegido, "Sube el precio", contratos.Precio(muro.clave, Decimal("45000"))
+    )
+    contratos.proponer_cambio(
+        control,
+        elegido,
+        "Entran los Lotes 3 y 4",
+        contratos.Entra(muro.clave, en_lotes(muro, 3, 4)),
+    )
+    return elegido
+
+
+@pytest.fixture
 def otra_obra(direccion):
     """Una segunda obra, con su control de obra y un edificio, donde dirección también autoriza."""
     obra = crear_obra("Valle del Sur")

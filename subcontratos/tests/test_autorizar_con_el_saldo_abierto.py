@@ -30,7 +30,7 @@ from subcontratos.models import (
     EstadoDeContrato,
     PartidaDelAlcance,
 )
-from subcontratos.tests.utiles import BLOCK, HERRERIA, autorizado, contrato
+from subcontratos.tests.utiles import BLOCK, HERRERIA, autorizado, contrato, envio_del_cambio
 from tests.a_la_hora import a_las
 from tests.consultas import anotar_consultas, lecturas_de
 from tests.elementos import elemento, texto
@@ -284,7 +284,8 @@ def test_con_el_saldo_abierto_el_que_solo_saca_partidas_se_autoriza(client, caso
     assert "Autorizar cambio" in del_cambio
     assert AVISO not in del_cambio
 
-    client.post(reverse("subcontratos:autorizar_cambio", args=[cambio.pk]))
+    url = reverse("subcontratos:autorizar_cambio", args=[cambio.pk])
+    client.post(url, envio_del_cambio(client, cambio))
 
     cambio.refresh_from_db()
     assert cambio.estado == EstadoDeCambio.AUTORIZADO
