@@ -754,7 +754,8 @@ def facturado(pedidos) -> dict[int, Decimal]:
 def faltas_por_facturar(pedidos: Iterable[Pedido]) -> dict[int, Decimal]:
     """`Cuadre.falta_por_facturar` de cada uno de `pedidos`, por su pk, sin leer lo recibido ni lo
     pagado: sus renglones (si no los traen precargados) y las consultas de `facturado`, sean
-    cuantos sean."""
+    cuantos sean. Lee completos todos los que recibe: la bandeja le pasa solo los que la base no
+    descarta por ya facturados (`por_pagar.con_falta_por_facturar`)."""
     pedidos = list(pedidos)
     prefetch_related_objects(pedidos, "renglones")
     ya_facturado = facturado(pedidos)
