@@ -524,6 +524,30 @@ def test_con_el_saldo_cerrado_falta_lo_que_no_se_guardo_y_no_lo_que_se_elige_des
     )
 
 
+def test_con_el_saldo_cerrado_la_guardada_que_una_version_mueve_de_lote_no_quedo_en_0(
+    client, g, abierto, control
+):
+    """Los «Muros» del Edificio 1, sin réplicas, se guardaron y el saldo se cerró; después pasan al
+    2. Ahí no faltaron: se guardaron en el lote donde estaban."""
+    for opus_id in (11, 31):
+        partidas.quitar(control, partida_de_opus(opus_id))
+    lotes = _con_todo_guardado(g)
+    PasoDelSaldoInicial.objects.filter(lote=lotes[2]).delete()  # el Edificio 3, sin guardar
+    saldo_inicial.cerrar(control, g.obra)
+    client.force_login(control)
+
+    publicar_sintetico(g.obra, muros_del_edificio_1_al_2())
+
+    muros = partida_de_opus(21)
+    assert muros.lote == lotes[1]
+    assert vigente.pendientes([muros]) == set()
+    # Control: el Edificio 3, que nunca se guardó, sí quedó en 0.
+    assert _estados(client, g.presupuesto, lotes) == (
+        False,
+        ["guardado", "guardado", "quedó en 0"],
+    )
+
+
 def test_guardar_y_seguir_lleva_al_siguiente_lote(client, g, abierto, control):
     client.force_login(control)
 
