@@ -3,11 +3,12 @@ from decimal import Decimal
 from django import forms
 
 from almacen import unidades
-from almacen.models import UnidadDeCompra
+from almacen.models import Almacen, UnidadDeCompra
 from almacen.salidas import QUIEN_RECIBE
 from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, llego_menos
 from almacen.unidades import arranca_en
 from cuentas import doble_envio
+from cuentas.lo_mostrado import ConLoMostrado
 
 
 def opcion_de_opus(insumo) -> tuple[str, str]:
@@ -427,3 +428,13 @@ class FormularioDeDevolucion(doble_envio.ConToken):
 
 def _nombre(usuario) -> str:
     return usuario.get_full_name() or usuario.get_username()
+
+
+class FormularioDeAlmacen(ConLoMostrado, forms.Form):
+    """El nombre de un almacén; manda el que mostraba (`cuentas.lo_mostrado`)."""
+
+    nombre = forms.CharField(
+        max_length=Almacen._meta.get_field("nombre").max_length,
+        label="Nombre",
+        help_text="Con el que lo reconocen en obra. No se repite.",
+    )

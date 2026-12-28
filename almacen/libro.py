@@ -1,6 +1,6 @@
 """Libro de movimientos del almacén: el único lugar que escribe y calcula existencias y costos.
 
-    with unidad_de_trabajo(insumos, obras=()) as trabajo:  # bloquea sus existencias de entrada
+    with unidad_de_trabajo(insumos, obras=(), altas_en=()) as trabajo:  # bloquea de entrada
         trabajo.entrada(insumo, cantidad, *, costo_unitario, origen, quien, partida=None, lote=…)
         trabajo.salida(insumo, cantidad, *, origen, quien, partida=None, lote=…)  # al promedio
         trabajo.entrega_directa(insumo, cantidad, *, costo_unitario, partida, lote=…, origen, quien)
@@ -102,12 +102,16 @@ del último, con ella bloqueada para que dos movimientos a la vez se formen en f
 tocar (`unidad_de_trabajo`), que bloquea sus existencias (FOR NO KEY UPDATE, solo su fila) hasta el
 fin de la transacción, de una vez y siempre por pk: dos operaciones con el mismo material en
 distinto orden, desde la misma obra o desde dos que comparten almacén, se forman en fila en vez de
-quedar en deadlock (ADR 0010: el documento antes, los orígenes del pedido después). La existencia
-que falte se crea antes de bloquear, por almacén y clave. Después toma FOR SHARE los insumos que
-cubre: así mover el almacén espera a la publicación que les está cambiando la unidad de Opus, y al
-revés, sin formar en fila a dos obras entre sí. Todo va en una consulta (`_CANDADOS`). Es el único
-que bloquea existencias e insumos. `obras` son las que la operación toca además de las de sus
-insumos (el destino de un traspaso). Cubre a un insumo si entró su obra y la existencia de su clave:
+quedar en deadlock (ADR 0010: el documento antes, los orígenes del pedido después). Antes que ellas
+comparte (FOR SHARE) la liga de cada obra con su almacén: ninguna se conecta a otro ni se separa
+(`almacenes.conectar`) mientras se mueve su material; si ya se estaba moviendo de almacén, espera y
+todo queda en el nuevo. La existencia que falte se crea antes de bloquear, por almacén y clave.
+Después toma FOR SHARE los insumos que cubre: así mover el almacén espera a la publicación que les
+está cambiando la unidad de Opus, y al revés, sin formar en fila a dos obras entre sí. Todo va en
+una consulta (`_CANDADOS`). Es el único que bloquea existencias e insumos. `obras` son las que la
+operación toca además de las de sus insumos (el destino de un traspaso), y `altas_en`, las obras
+donde va a dar de alta un insumo, cuyo almacén comparte también: así ninguna obra entra mientras se
+compara la unidad de la clave nueva. Cubre a un insumo si entró su obra y la existencia de su clave:
 con el cemento de una obra y otra obra de su mismo almacén, cubre también el cemento de esa otra.
 Dentro, los movimientos y las lecturas de saldo ya no bloquean; las reglas del llamador que
 necesitan la fila (fuera de explosión, lo devuelto de una salida, un solo ajuste pendiente, lo
@@ -161,6 +165,7 @@ from almacen import almacenes, unidades
 from almacen.cifras import exacta
 from almacen.models import (
     Ajuste,
+    Almacen,
     DevolucionAlAlmacen,
     Existencia,
     Movimiento,
@@ -193,17 +198,30 @@ class UnidadDeTrabajo:
     saldos. Se obtiene con `unidad_de_trabajo(insumos)`; pedirle un insumo que no cubre es un error
     de programación (`RuntimeError`): bloquearlo tarde rompería el orden."""
 
-    def __init__(self, almacenes_de: dict[int, int], existencias: dict[tuple[int, str], int]):
+    def __init__(
+        self,
+        almacenes_de: dict[int, int],
+        existencias: dict[tuple[int, str], int],
+        altas: frozenset[int] = frozenset(),
+    ):
         self._almacenes = almacenes_de  # {obra_pk: almacen_pk}, las obras que entraron
         self._existencias = existencias  # {(almacen_pk, clave): existencia_pk}, las bloqueadas
+        self._altas = altas  # las obras (pk) donde puede dar de alta un insumo
 
     def _existencia_de(self, insumo) -> int | None:
         """La existencia (pk) del insumo si la unidad lo cubre: entró su obra y su clave."""
         return self._existencias.get((self._almacenes.get(insumo.obra_id), insumo.clave))
 
-    def exigir(self, insumos, obras=()) -> None:
-        """Truena si alguno de `insumos` (None se ignora) o de `obras` no está en la unidad; para
-        las reglas del llamador que necesitan su fila bloqueada."""
+    def exigir(self, insumos, obras=(), altas_en=()) -> None:
+        """Truena si alguno de `insumos` (None se ignora) o de `obras` no está en la unidad, o si
+        no se abrió para dar de alta un insumo en alguna de `altas_en`; para las reglas del
+        llamador que necesitan su fila bloqueada."""
+        sin_pedirla = [str(obra) for obra in altas_en if obra.pk not in self._altas]
+        if sin_pedirla:
+            raise RuntimeError(
+                f"{', '.join(sin_pedirla)}: la unidad de trabajo del almacén no se abrió para dar "
+                "de alta un insumo ahí; ábrela de entrada con `altas_en`."
+            )
         otras = [str(obra) for obra in obras if obra.pk not in self._almacenes]
         if otras:
             raise RuntimeError(
@@ -390,22 +408,24 @@ _abiertas = threading.local()  # `pila`: las unidades abiertas en este hilo (y s
 
 
 @contextmanager
-def unidad_de_trabajo(insumos, obras=()) -> Iterator[UnidadDeTrabajo]:
+def unidad_de_trabajo(insumos, obras=(), altas_en=()) -> Iterator[UnidadDeTrabajo]:
     """Abre la unidad de trabajo con todos los `insumos` que la operación va a tocar (None se
     ignora) y las `obras` que toca además de las de ellos: bloquea sus existencias de entrada, en
-    una sola consulta y por pk, hasta el fin de la transacción. Si ya hay una abierta en este hilo
-    que los cubre, se une a ella sin volver a bloquear; si la abierta no los cubre, es un error de
-    programación (`RuntimeError`). No está atada a la transacción: al salir deja de cubrirlos (los
-    candados siguen hasta el COMMIT)."""
+    una sola consulta y por pk, hasta el fin de la transacción. `altas_en`: las obras donde puede
+    dar de alta un insumo; ninguna otra entra ni sale de su almacén hasta entonces, así que quien
+    compara su unidad de Opus con la de las demás obras las ve a todas. Si ya hay una abierta en
+    este hilo que los cubre, se une a ella sin volver a bloquear; si la abierta no los cubre, es un
+    error de programación (`RuntimeError`). No está atada a la transacción: al salir deja de
+    cubrirlos (los candados siguen hasta el COMMIT)."""
     insumos = [insumo for insumo in insumos if insumo is not None]
-    obras = list(obras)
+    obras, altas_en = [*obras, *altas_en], list(altas_en)
     pila = _pila()
     with transaction.atomic():
         if pila:
-            pila[-1].exigir(insumos, obras)
+            pila[-1].exigir(insumos, obras, altas_en)
             yield pila[-1]
             return
-        pila.append(_tomar(insumos, obras))
+        pila.append(_tomar(insumos, obras, altas_en))
         try:
             yield pila[-1]
         finally:
@@ -739,20 +759,29 @@ def _creible(promedio, anterior, costo_unitario, *, entrada) -> bool:
 
 
 # Los candados de la unidad, en una sola consulta y en el orden del ADR 0010. Cada `WITH` se
-# completa antes de que el siguiente bloquee: primero los almacenes de las obras; luego las
-# existencias pedidas, por pk; al final, por pk, los insumos que la unidad va a cubrir (esas claves
-# en todas las obras que entraron). Si falta alguna existencia, o el almacén de una obra, no bloquea
-# nada ni devuelve ninguna. Lo que devuelve salió de `tomadas`: está bloqueado.
-_CANDADOS = f"""
+# completa antes de que el siguiente bloquee (contar las ligas obliga a tomarlas todas): primero las
+# ligas de las obras, compartidas; luego las existencias pedidas, por pk; al final, por pk, los
+# insumos que la unidad va a cubrir (esas claves en todas las obras que entraron). Si falta alguna
+# existencia, o el almacén de una obra, no bloquea existencias ni insumos ni devuelve nada; las
+# ligas sí quedan compartidas. Lo que devuelve salió de `tomadas`: está bloqueado.
+#
+# Si otro estaba cambiando la liga de una obra (`almacenes.conectar`), espera y lee la nueva, pero
+# lo demás lo ve como estaba al empezar: el almacén nuevo, o su existencia, puede no verse. Entonces
+# tampoco devuelve nada, y se vuelve a pedir ya con la liga quieta (`_tomar`).
+#
+# `_CANDADOS_CON_ALTAS`, además, entre las ligas y las existencias comparte los almacenes de las
+# obras donde se dará de alta un insumo.
+_MOLDE = f"""
 WITH ligas AS MATERIALIZED (
     SELECT obra_id, almacen_id FROM "{ObraDelAlmacen._meta.db_table}"
-    WHERE obra_id = ANY(%(obras)s) ORDER BY obra_id
-), pedidas AS MATERIALIZED (
+    WHERE obra_id = ANY(%(obras)s) ORDER BY obra_id FOR SHARE
+)<almacenes>, pedidas AS MATERIALIZED (
     SELECT e.id
     FROM unnest(%(de)s::bigint[], %(claves)s::text[]) AS p (obra_id, clave)
     LEFT JOIN ligas l ON l.obra_id = p.obra_id
     LEFT JOIN "{Existencia._meta.db_table}" e
         ON e.almacen_id = l.almacen_id AND e.clave = p.clave
+    WHERE (SELECT count(*) FROM ligas) = cardinality(%(obras)s)<todos>
 ), tomadas AS MATERIALIZED (
     SELECT id, almacen_id, clave FROM "{Existencia._meta.db_table}"
     WHERE id IN (SELECT id FROM pedidas)
@@ -765,25 +794,43 @@ JOIN ligas l ON l.almacen_id = t.almacen_id
 JOIN "{Insumo._meta.db_table}" i ON i.obra_id = l.obra_id AND i.clave = t.clave
 ORDER BY i.id FOR SHARE OF i
 """
+_CANDADOS = _MOLDE.replace("<almacenes>", "").replace("<todos>", "")
+_CANDADOS_CON_ALTAS = _MOLDE.replace(
+    "<almacenes>",
+    f""", almacenes AS MATERIALIZED (
+    SELECT id FROM "{Almacen._meta.db_table}"
+    WHERE id IN (SELECT almacen_id FROM ligas WHERE obra_id = ANY(%(altas)s))
+    ORDER BY id FOR SHARE
+)""",
+).replace(
+    "<todos>",
+    """
+        AND (SELECT count(*) FROM almacenes)
+            = (SELECT count(DISTINCT almacen_id) FROM ligas WHERE obra_id = ANY(%(altas)s))""",
+)
 
 
 def preparar_existencias(insumos) -> None:
     """Crea las existencias que falten de `insumos`, todas en una consulta. La unidad de trabajo lo
     hace sola; quien va a abrir una por insumo (la captura del conteo) lo pide antes, para que
-    ninguna tenga que crear la suya."""
+    ninguna tenga que crear la suya. En una transacción: las ligas siguen compartidas al crearlas, y
+    nadie borra el almacén de una obra que se conecta a otro (`almacenes.conectar`)."""
     if insumos:
-        _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
+        with transaction.atomic():
+            _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
 
 
-def _tomar(insumos, obras) -> UnidadDeTrabajo:
+def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:
     """La unidad con los candados de `insumos` y `obras` ya tomados (`_CANDADOS`). Si falta alguna
-    existencia, la crea sin tener bloqueada ninguna y los vuelve a pedir."""
+    existencia, la crea sin tener bloqueada ninguna y los vuelve a pedir; también si una obra cambió
+    de almacén mientras esperaba. A la segunda ya no puede pasar: tiene las ligas compartidas."""
     pares = {(insumo.obra_id, insumo.clave) for insumo in insumos}
     otras = {obra.pk for obra in obras} - {obra for obra, _ in pares}
-    unidad = _bloquear(pares, otras)
+    altas = frozenset(obra.pk for obra in altas_en)
+    unidad = _bloquear(pares, otras, altas)
     if unidad is None:
         _crear_las_que_falten(pares, otras)
-        unidad = _bloquear(pares, otras)
+        unidad = _bloquear(pares, otras, altas)
     if unidad is None:
         raise RuntimeError(
             f"No se pudo abrir la unidad de trabajo del almacén: {sorted(pares)}, {sorted(otras)}."
@@ -791,9 +838,12 @@ def _tomar(insumos, obras) -> UnidadDeTrabajo:
     return unidad
 
 
-def _bloquear(pares: set[tuple[int, str]], otras: set[int]) -> UnidadDeTrabajo | None:
+def _bloquear(
+    pares: set[tuple[int, str]], otras: set[int], altas: frozenset[int]
+) -> UnidadDeTrabajo | None:
     """Toma las existencias de `pares` (obra, clave) y comparte sus insumos, también los de esas
-    claves en las `otras` obras. None, sin bloquear nada, si alguna no existe todavía.
+    claves en las `otras` obras, y los almacenes de `altas` (ya entre esas obras). None, sin
+    bloquear ninguna existencia, si alguna no existe todavía.
 
     FOR NO KEY UPDATE en la existencia: forma en fila a quien la mueve o la ajusta sin detener a
     quien solo inserta algo que la referencia. FOR SHARE en el insumo: nadie le cambia la unidad de
@@ -805,7 +855,13 @@ def _bloquear(pares: set[tuple[int, str]], otras: set[int]) -> UnidadDeTrabajo |
         de, claves = zip(*sorted(pares), strict=True)
         with connection.cursor() as cursor:
             cursor.execute(
-                _CANDADOS, {"obras": sorted(obras), "de": list(de), "claves": list(claves)}
+                _CANDADOS_CON_ALTAS if altas else _CANDADOS,
+                {
+                    "obras": sorted(obras),
+                    "altas": sorted(altas),
+                    "de": list(de),
+                    "claves": list(claves),
+                },
             )
             for obra, almacen, clave, pk in cursor.fetchall():
                 almacenes_de[obra] = almacen
@@ -813,8 +869,12 @@ def _bloquear(pares: set[tuple[int, str]], otras: set[int]) -> UnidadDeTrabajo |
         if any((almacenes_de.get(obra), clave) not in existencias for obra, clave in pares):
             return None
     if sin_insumo := obras - almacenes_de.keys():  # solo una de `otras`: ninguna de esas claves
-        almacenes_de |= almacenes.ligas(sin_insumo)
-    return UnidadDeTrabajo(almacenes_de, existencias) if obras <= almacenes_de.keys() else None
+        almacenes_de |= almacenes.compartir(sin_insumo)
+    if not obras <= almacenes_de.keys():
+        return None
+    if altas and not pares:
+        almacenes.fijar(altas)
+    return UnidadDeTrabajo(almacenes_de, existencias, altas)
 
 
 def _crear_las_que_falten(pares: set[tuple[int, str]], otras: set[int]) -> None:
