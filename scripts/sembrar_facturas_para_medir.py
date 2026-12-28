@@ -4,8 +4,7 @@ base vacía y migrada cuyo nombre empieza con «medir_»:
 
     POSTGRES_DB=medir_187_1000 uv run python manage.py migrate
     POSTGRES_DB=medir_187_1000 uv run python scripts/sembrar_facturas_para_medir.py --facturas 1000
-    POSTGRES_DB=medir_187_1000 ALLOWED_HOSTS=localhost,127.0.0.1,testserver \\
-        uv run python scripts/medir_pantallas.py --usuario control \\
+    POSTGRES_DB=medir_187_1000 uv run python scripts/medir_pantallas.py --usuario control \\
         --ruta "/compras/facturas/?pestana=ligadas" \\
         --ruta "/compras/facturas/?pestana=no_son_de_pedido" \\
         --ruta "/compras/facturas/?pestana=egresos_y_pagos"
@@ -27,14 +26,17 @@ Se niega a correr si la base no es local, si su nombre no empieza con «medir_»
 
 import argparse
 import datetime
-import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal as D
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+
+from scripts.medir_pantallas import arrancar, no_es_local  # noqa: E402
+
 PREFIJO = "medir_"
 USUARIO = "control"
 POR_BLOQUE = 10  # facturas; los pedidos, la mitad
@@ -56,38 +58,29 @@ MATERIALES = (
 
 
 def main(argv=None) -> int:
-    for flujo in (sys.stdout, sys.stderr):  # Windows escribe con la página de códigos local
-        if hasattr(flujo, "reconfigure"):
-            flujo.reconfigure(encoding="utf-8")
     lector = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     lector.add_argument("--facturas", type=int, required=True)
-    cuantas = lector.parse_args(argv).facturas
-    sys.path.insert(0, str(RAIZ))
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-    import django
-    from django.conf import settings
-    from django.db import connection, transaction
-
-    django.setup()
-    if motivo := por_que_no(settings.DATABASES["default"], cuantas):
+    argumentos, base = arrancar(lector, argv)
+    cuantas = argumentos.facturas
+    if motivo := por_que_no(base, cuantas):
         print(motivo, file=sys.stderr)
         return 1
+    from django.db import connection, transaction
+
     with transaction.atomic():
         sembrar(cuantas)
     # Con las estadísticas al día, dos medidas de la misma base usan el mismo plan.
     with connection.cursor() as cursor:
         cursor.execute("ANALYZE")
-    print(f"{cuantas} facturas y {cuantas // 2} pedidos en {settings.DATABASES['default']['NAME']}")
+    print(f"{cuantas} facturas y {cuantas // 2} pedidos en {base['NAME']}")
     return 0
 
 
 def por_que_no(base: dict, cuantas: int) -> str:
     """Por qué no se siembran `cuantas` facturas en esa base (la de `settings.DATABASES`); vacío
     si se puede. Solo lee la base si es local y de medir."""
-    from scripts.medir_pantallas import LOCALES
-
-    if (servidor := base.get("HOST") or "") not in LOCALES:
-        return f"La base no es local (POSTGRES_HOST={servidor}): no siembro nada."
+    if motivo := no_es_local(base, "no siembro nada"):
+        return motivo
     if not base["NAME"].startswith(PREFIJO):
         return f"La base «{base['NAME']}» no empieza con «{PREFIJO}»: no siembro nada."
     if cuantas <= 0 or cuantas % POR_BLOQUE:
@@ -100,8 +93,9 @@ def por_que_no(base: dict, cuantas: int) -> str:
 
 
 @dataclass(frozen=True)
-class _Lote:
-    """Una línea: `cantidad` de un material a `precio` sin IVA."""
+class _LineaDelPedido:
+    """`cantidad` de un material a `precio` sin IVA: lo que se pide, o la parte de ello que cobra
+    una factura."""
 
     material: tuple[str, str, str]
     cantidad: int
@@ -116,24 +110,15 @@ class _Lote:
         return self.importe * 16 / 100
 
     @property
-    def mitad(self) -> "_Lote":
-        return _Lote(self.material, self.cantidad // 2, self.precio)
+    def mitad(self) -> "_LineaDelPedido":
+        return _LineaDelPedido(self.material, self.cantidad // 2, self.precio)
 
 
 def sembrar(facturas: int) -> None:
     """`facturas` facturas (un múltiplo de 10) y la mitad de pedidos, en la base de la conexión."""
     from django.contrib.auth import get_user_model
 
-    from compras.models import (
-        ArticuloDeLaBolsa,
-        Comprobante,
-        ConceptoDelComprobante,
-        Empresa,
-        ImpuestoDelConcepto,
-        Pedido,
-        Proveedor,
-        RenglonDePedido,
-    )
+    from compras.models import Empresa, Proveedor
     from obras.models import Obra
 
     control = get_user_model().objects.create_user(USUARIO, es_administrador=True)
@@ -158,57 +143,16 @@ def sembrar(facturas: int) -> None:
         )
         for n in range(PROVEEDORES)
     )
-    todo = _Todo([], [], [], [], [], [])
+    siembra = _Siembra(control, empresa, obras)
     for bloque in range(facturas // POR_BLOQUE):
-        _bloque(todo, bloque, control, empresa, obras, proveedores[bloque % PROVEEDORES])
-    for modelo, filas in (
-        (Pedido, todo.pedidos),
-        (ArticuloDeLaBolsa, todo.articulos),
-        (RenglonDePedido, todo.renglones),
-        (Comprobante, todo.facturas),
-        (ConceptoDelComprobante, todo.conceptos),
-        (ImpuestoDelConcepto, todo.impuestos),
-    ):
-        modelo.objects.bulk_create(filas, batch_size=2000)
+        siembra.bloque(bloque, proveedores[bloque % PROVEEDORES])
+    siembra.guardar()
 
 
-@dataclass(frozen=True)
-class _Todo:
-    pedidos: list
-    articulos: list
-    renglones: list
-    facturas: list
-    conceptos: list
-    impuestos: list
-
-
-def _bloque(todo: _Todo, bloque: int, control, empresa, obras, proveedor) -> None:
-    from compras.models import SituacionDeLaFactura
-
-    # Cada pedido con las partes de él que se facturan, y al final las que no llevan pedido.
-    lineas = [_lineas(bloque * POR_BLOQUE // 2 + n) for n in range(POR_BLOQUE // 2)]
-    mitades = [[linea.mitad for linea in suyas] for suyas in lineas]
-    con_pedido = [
-        (0, [mitades[0], mitades[0]]),
-        (1, [mitades[1], mitades[1]]),
-        (2, [lineas[2]]),
-        (3, [lineas[3]]),
-        (4, [mitades[4]]),
-    ]
-    dia = EMPIEZA + datetime.timedelta(hours=bloque)
-    for n, partes in con_pedido:
-        pedido = _pedido(todo, lineas[n], dia, control, empresa, obras[n % OBRAS], proveedor)
-        for parte in partes:
-            _factura(todo, parte, SituacionDeLaFactura.LIGADA, control, empresa, proveedor, pedido)
-    _factura(todo, mitades[3], SituacionDeLaFactura.NO_ES_DE_PEDIDO, control, empresa, proveedor)
-    for _ in range(2):
-        _factura(todo, mitades[4], SituacionDeLaFactura.POR_LIGAR, control, empresa, proveedor)
-
-
-def _lineas(numero: int) -> list[_Lote]:
+def _lineas(numero: int) -> list[_LineaDelPedido]:
     """Las del pedido `numero`: materiales, cantidades pares y precios que cambian de uno a otro."""
     return [
-        _Lote(
+        _LineaDelPedido(
             MATERIALES[(numero + n) % len(MATERIALES)],
             cantidad=2 * (1 + (numero + 3 * n) % 15),
             precio=25 * (1 + (7 * numero + 5 * n) % 23),
@@ -217,116 +161,173 @@ def _lineas(numero: int) -> list[_Lote]:
     ]
 
 
-def _pedido(todo: _Todo, lineas, dia, control, empresa, obra, proveedor):
-    from compras.models import ArticuloDeLaBolsa, EstadoDePedido, Pedido, RenglonDePedido
+@dataclass(frozen=True)
+class _Siembra:
+    """Lo que comparten todos los pedidos y las facturas (quién los captura, la empresa y las obras,
+    ya en la base) y las filas que se van juntando, para guardarlas juntas."""
 
-    pedido = Pedido(
-        obra=obra,
-        proveedor=proveedor,
-        empresa=empresa,
-        numero=len(todo.pedidos) + 1,
-        estado=EstadoDePedido.EMITIDO,
-        emitido_en=dia,
-        creado_por=control,
-    )
-    todo.pedidos.append(pedido)
-    for linea in lineas:
-        descripcion, unidad, _ = linea.material
-        articulo = ArticuloDeLaBolsa(
+    control: object
+    empresa: object
+    obras: list
+    pedidos: list = field(default_factory=list)
+    articulos: list = field(default_factory=list)
+    renglones: list = field(default_factory=list)
+    facturas: list = field(default_factory=list)
+    conceptos: list = field(default_factory=list)
+    impuestos: list = field(default_factory=list)
+
+    def bloque(self, bloque: int, proveedor) -> None:
+        """Junta las 10 facturas y los 5 pedidos del bloque número `bloque`, de `proveedor`."""
+        from compras.models import SituacionDeLaFactura
+
+        # Cada pedido con las partes de él que se facturan, y al final las que no llevan pedido.
+        lineas = [_lineas(bloque * POR_BLOQUE // 2 + n) for n in range(POR_BLOQUE // 2)]
+        mitades = [[linea.mitad for linea in suyas] for suyas in lineas]
+        con_pedido = [
+            (0, [mitades[0], mitades[0]]),
+            (1, [mitades[1], mitades[1]]),
+            (2, [lineas[2]]),
+            (3, [lineas[3]]),
+            (4, [mitades[4]]),
+        ]
+        dia = EMPIEZA + datetime.timedelta(hours=bloque)
+        for n, partes in con_pedido:
+            pedido = self._pedido(proveedor, self.obras[n % OBRAS], lineas[n], dia)
+            for parte in partes:
+                self._factura(proveedor, parte, SituacionDeLaFactura.LIGADA, pedido)
+        self._factura(proveedor, mitades[3], SituacionDeLaFactura.NO_ES_DE_PEDIDO)
+        for _ in range(2):
+            self._factura(proveedor, mitades[4], SituacionDeLaFactura.POR_LIGAR)
+
+    def _pedido(self, proveedor, obra, lineas: list[_LineaDelPedido], dia: datetime.datetime):
+        from compras.models import ArticuloDeLaBolsa, EstadoDePedido, Pedido, RenglonDePedido
+
+        pedido = Pedido(
             obra=obra,
-            numero=len(todo.articulos) + 1,
-            pedido_por=control,
-            descripcion=descripcion,
-            unidad=unidad,
-            cantidad=linea.cantidad,
-            cantidad_pedida=linea.cantidad,
+            proveedor=proveedor,
+            empresa=self.empresa,
+            numero=len(self.pedidos) + 1,
+            estado=EstadoDePedido.EMITIDO,
+            emitido_en=dia,
+            creado_por=self.control,
         )
-        todo.articulos.append(articulo)
-        todo.renglones.append(
-            RenglonDePedido(
-                pedido=pedido,
-                articulo=articulo,
+        self.pedidos.append(pedido)
+        for linea in lineas:
+            descripcion, unidad, _ = linea.material
+            articulo = ArticuloDeLaBolsa(
+                obra=obra,
+                numero=len(self.articulos) + 1,
+                pedido_por=self.control,
                 descripcion=descripcion,
                 unidad=unidad,
                 cantidad=linea.cantidad,
-                precio=linea.precio,
+                cantidad_pedida=linea.cantidad,
             )
+            self.articulos.append(articulo)
+            self.renglones.append(
+                RenglonDePedido(
+                    pedido=pedido,
+                    articulo=articulo,
+                    descripcion=descripcion,
+                    unidad=unidad,
+                    cantidad=linea.cantidad,
+                    precio=linea.precio,
+                )
+            )
+        return pedido
+
+    def _factura(self, proveedor, lineas: list[_LineaDelPedido], situacion, pedido=None) -> None:
+        from cfdi import estatus
+        from compras.models import (
+            Comprobante,
+            ConceptoDelComprobante,
+            ImpuestoDelConcepto,
+            SituacionDeLaFactura,
+            TipoDeComprobante,
         )
-    return pedido
 
-
-def _factura(todo: _Todo, lineas, situacion, control, empresa, proveedor, pedido=None) -> None:
-    from cfdi import estatus
-    from compras.models import (
-        Comprobante,
-        ConceptoDelComprobante,
-        ImpuestoDelConcepto,
-        SituacionDeLaFactura,
-        TipoDeComprobante,
-    )
-
-    numero = len(todo.facturas) + 1
-    emitida = EMPIEZA + datetime.timedelta(days=1, minutes=30 * numero)
-    decidida = situacion != SituacionDeLaFactura.POR_LIGAR
-    subtotal = sum((linea.importe for linea in lineas), D(0))
-    iva = sum((linea.iva for linea in lineas), D(0))
-    factura = Comprobante(
-        uuid=f"00000000-0000-4000-8000-{numero:012d}",
-        tipo=TipoDeComprobante.FACTURA,
-        empresa=empresa,
-        rfc_emisor=proveedor.rfc,
-        nombre_emisor=proveedor.nombre.upper(),
-        serie="A",
-        folio=str(numero),
-        fecha_emision=emitida,
-        fecha_timbrado=emitida,
-        metodo_pago="PPD",
-        forma_pago="99",
-        moneda="MXN",
-        subtotal=subtotal,
-        descuento=D(0),
-        trasladados=iva,
-        retenidos=D(0),
-        total=subtotal + iva,
-        sello="ABCD1234",
-        estado=estatus.VIGENTE,
-        codigo_estatus="S - Comprobante obtenido",
-        validacion_efos="200",
-        consultado_en=emitida,
-        xml=f"facturas/medir-{numero}.xml",
-        subido_por=control,
-        situacion=situacion,
-        pedido=pedido,
-        decidida_por=control if decidida else None,
-        decidida_en=emitida if decidida else None,
-    )
-    todo.facturas.append(factura)
-    for linea in lineas:
-        descripcion, unidad, clave_unidad = linea.material
-        concepto = ConceptoDelComprobante(
-            comprobante=factura,
-            clave_prod_serv="30111601",
-            cantidad=linea.cantidad,
-            clave_unidad=clave_unidad,
-            unidad=unidad,
-            descripcion=descripcion.upper(),
-            valor_unitario=linea.precio,
-            importe=linea.importe,
+        numero = len(self.facturas) + 1
+        emitida = EMPIEZA + datetime.timedelta(days=1, minutes=30 * numero)
+        decidida = situacion != SituacionDeLaFactura.POR_LIGAR
+        subtotal = sum((linea.importe for linea in lineas), D(0))
+        iva = sum((linea.iva for linea in lineas), D(0))
+        factura = Comprobante(
+            uuid=f"00000000-0000-4000-8000-{numero:012d}",
+            tipo=TipoDeComprobante.FACTURA,
+            empresa=self.empresa,
+            rfc_emisor=proveedor.rfc,
+            nombre_emisor=proveedor.nombre.upper(),
+            serie="A",
+            folio=str(numero),
+            fecha_emision=emitida,
+            fecha_timbrado=emitida,
+            metodo_pago="PPD",
+            forma_pago="99",
+            moneda="MXN",
+            subtotal=subtotal,
             descuento=D(0),
-            objeto_imp="02",
+            trasladados=iva,
+            retenidos=D(0),
+            total=subtotal + iva,
+            sello="ABCD1234",
+            estado=estatus.VIGENTE,
+            codigo_estatus="S - Comprobante obtenido",
+            validacion_efos="200",
+            consultado_en=emitida,
+            xml=f"facturas/medir-{numero}.xml",
+            subido_por=self.control,
+            situacion=situacion,
+            pedido=pedido,
+            decidida_por=self.control if decidida else None,
+            decidida_en=emitida if decidida else None,
         )
-        todo.conceptos.append(concepto)
-        todo.impuestos.append(
-            ImpuestoDelConcepto(
-                concepto=concepto,
-                es_retencion=False,
-                base=linea.importe,
-                impuesto="002",
-                tipo_factor="Tasa",
-                tasa_o_cuota=D("0.16"),
-                importe=linea.iva,
+        self.facturas.append(factura)
+        for linea in lineas:
+            descripcion, unidad, clave_unidad = linea.material
+            concepto = ConceptoDelComprobante(
+                comprobante=factura,
+                clave_prod_serv="30111601",
+                cantidad=linea.cantidad,
+                clave_unidad=clave_unidad,
+                unidad=unidad,
+                descripcion=descripcion.upper(),
+                valor_unitario=linea.precio,
+                importe=linea.importe,
+                descuento=D(0),
+                objeto_imp="02",
             )
+            self.conceptos.append(concepto)
+            self.impuestos.append(
+                ImpuestoDelConcepto(
+                    concepto=concepto,
+                    es_retencion=False,
+                    base=linea.importe,
+                    impuesto="002",
+                    tipo_factor="Tasa",
+                    tasa_o_cuota=D("0.16"),
+                    importe=linea.iva,
+                )
+            )
+
+    def guardar(self) -> None:
+        from compras.models import (
+            ArticuloDeLaBolsa,
+            Comprobante,
+            ConceptoDelComprobante,
+            ImpuestoDelConcepto,
+            Pedido,
+            RenglonDePedido,
         )
+
+        for modelo, filas in (
+            (Pedido, self.pedidos),
+            (ArticuloDeLaBolsa, self.articulos),
+            (RenglonDePedido, self.renglones),
+            (Comprobante, self.facturas),
+            (ConceptoDelComprobante, self.conceptos),
+            (ImpuestoDelConcepto, self.impuestos),
+        ):
+            modelo.objects.bulk_create(filas, batch_size=2000)
 
 
 if __name__ == "__main__":

@@ -491,6 +491,19 @@ def test_el_tiempo_en_la_base_es_la_suma_de_lo_que_tarda_cada_consulta(
     assert fila.mediana_ms == pytest.approx(fila.consultas * 0.2 + 0.1)
 
 
+def test_mide_como_dice_su_docstring_con_el_allowed_hosts_de_omision(
+    capsys, settings, archivos_en_memoria
+):
+    """El de `config.settings`, sin el `testserver` que pytest le suma y una corrida a mano no."""
+    settings.ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+    g = arboleda()
+    hoja = reverse("avance:lote", args=[g.presupuesto.pk, g.muros(1).lote_id])
+
+    salida = _correr(capsys, "--usuario", "residente", "--corridas", "1", "--ruta", hoja)
+
+    assert _filas_de_la_tabla(salida)[hoja][0] == "1"
+
+
 def test_contra_una_base_que_no_es_local_no_mide_nada():
     entorno = {**os.environ, "POSTGRES_HOST": "db.invalid", "PYTHONIOENCODING": "utf-8"}
 
@@ -514,6 +527,6 @@ def test_contra_una_base_que_no_es_local_no_mide_nada():
 
 def test_una_base_local_si_se_mide():
     script = _script()
-    assert script.no_es_local({"HOST": "127.0.0.1"}) == ""
-    assert script.no_es_local({"HOST": "localhost"}) == ""
-    assert "no es local" in script.no_es_local({"HOST": "servidor.render.com"})
+    assert script.no_es_local({"HOST": "127.0.0.1"}, "no mido nada") == ""
+    assert script.no_es_local({"HOST": "localhost"}, "no mido nada") == ""
+    assert "no es local" in script.no_es_local({"HOST": "servidor.render.com"}, "no mido nada")
