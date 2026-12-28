@@ -101,10 +101,16 @@ def test_sale_en_la_casa_de_cada_obra_donde_puede(c):
     assert len(_en_la_casa(c.rosa, c.etapa_2)) == 2
 
 
-def test_quien_autoriza_en_todas_lo_ve_una_vez(c):
-    conteo, tomas = _enviado(c), c.con("tomas", None, Accion.AUTORIZAR_AJUSTES)
+def test_quien_autoriza_en_todas_lo_ve_una_vez_en_la_obra_en_que_se_pidio(c):
+    tomas = c.con("tomas", None, Accion.AUTORIZAR_AJUSTES)
+    conteo = _enviado(c)
+    cal = _insumo(c.etapa_2.obra, "MAT-CAL", "ton")
+    ajuste = ajustes.solicitar(c.etapa_2.almacenista, cal, D("3"), en_mas=True, motivo="merma")
 
-    assert _de(tomas) == [("Conteo por autorizar", "Cumbres Etapa 1", _conteo(conteo))]
+    assert _de(tomas) == [
+        ("Conteo por autorizar", "Cumbres Etapa 1", _conteo(conteo)),
+        ("Ajuste por autorizar", "Cumbres Etapa 2", _ajuste(ajuste, c.etapa_2)),
+    ]
 
 
 def test_lo_suyo_no_le_espera_ni_con_permiso_en_otra_obra_salvo_con_direccion(c):

@@ -395,6 +395,14 @@ def test_ana_pide_un_ajuste_suelto_y_raul_y_rosa_reciben_un_aviso_cada_uno(c):
     assert avisos_de(c.rosa) == [(dice, f"{_bandeja(c.etapa_2)}#ajuste-{ajuste.pk}")]
 
 
+def test_el_aviso_cuelga_de_la_obra_donde_puede_y_no_de_otra_donde_solo_lo_ve(c):
+    con_rol(c.admin, c.rosa, c.etapa_1.obra, Accion.VER_AJUSTES)
+
+    conteo = _enviado(c)
+
+    assert [liga for _, liga in avisos_de(c.rosa)] == [_conteo(conteo, c.etapa_2)]
+
+
 def test_lo_que_resuelve_rosa_desde_etapa_2_le_llega_a_ana_en_la_suya(c):
     conteo = _enviado(c)
 
