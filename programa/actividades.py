@@ -42,7 +42,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar, los_que_otro_cambio
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Lote, PartidaDeControl
@@ -79,9 +79,9 @@ class Guardado:
     juicios: dict[tuple, Juicio] = field(default_factory=dict)  # de cada `Cambio.par`
 
     @property
-    def cambiaron(self) -> int:
-        """Cuántas partidas no se guardaron porque otra persona las cambió."""
-        return sum(juicio is Juicio.OTRO_LO_CAMBIO for juicio in self.juicios.values())
+    def cambiaron(self) -> list[tuple]:
+        """El `Cambio.par` de cada partida que no se guardó porque otra persona la cambió."""
+        return los_que_otro_cambio(self.juicios)
 
 
 def de_la_obra(obra, semanas=None) -> QuerySet[ActividadProgramada]:

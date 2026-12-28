@@ -296,7 +296,7 @@ def _como_se_mando(request, la_hoja: hoja.Hoja, mostrado: dict, juicios: dict) -
 def _avisar(request, guardado: actividades.Guardado) -> None:
     n, borradas = len(guardado.guardadas), guardado.borradas
     if guardado.cambiaron:
-        messages.warning(request, aviso_de_cambios(guardado.cambiaron, "partida"))
+        messages.warning(request, aviso_de_cambios(len(guardado.cambiaron), "partida"))
         if not n and not borradas:
             return
     if not n and not borradas:
