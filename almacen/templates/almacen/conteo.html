@@ -59,7 +59,7 @@
             {% endif %}
             <button type="submit" form="captura-del-conteo" name="accion" value="agregar" class="boton boton--secundario">Agregar insumo</button>
           </div>
-          {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura, con lo contado en data-cantidad): con JavaScript, lo escrito se convierte al cambiar de unidad. «Otra unidad…», para quien da de alta unidades, da de alta una en la ventana sin perder lo escrito sin guardar en los demás renglones (static/js/otra-unidad.js); sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
+          {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura, con lo contado en data-cantidad): con JavaScript, lo escrito se convierte al cambiar de unidad. «Otra unidad…», para quien da de alta unidades, da de alta una en la ventana sin perder lo escrito sin guardar en los demás renglones (static/js/otra-unidad.js); sin JavaScript, lleva a la página de unidades, que regresa aquí. Cada renglón manda además lo que mostraba (tenia-<pk>), para no reescribir lo que no se tocó; data-cambio marca el que otra persona cambió mientras se capturaba.{% endcomment %}
           <form method="post" class="formulario" id="captura-del-conteo" data-captura-del-conteo>
             {% csrf_token %}
             {% if renglones %}
@@ -80,10 +80,12 @@
                           <td class="celda--insumo">
                             <strong>{{ r.insumo.descripcion }}</strong>
                             <span class="tenue">{{ r.insumo.clave }}</span>
+                            {% if f.cambio %}<span class="errores" id="cambio-{{ r.pk }}" data-cambio>Cambió mientras capturabas: {{ f.cambio }}. Vuelve a revisarlo.</span>{% endif %}
                           </td>
                           <td class="celda--captura conteo__contado">
                             <label for="c-{{ r.pk }}">Contado</label>
-                            <input type="text" inputmode="decimal" name="c-{{ r.pk }}" id="c-{{ r.pk }}" value="{{ f.contado }}" autocomplete="off" data-cantidad>
+                            {% if f.tenia is not None %}<input type="hidden" name="tenia-{{ r.pk }}" value="{{ f.tenia }}" autocomplete="off">{% endif %}
+                            <input type="text" inputmode="decimal" name="c-{{ r.pk }}" id="c-{{ r.pk }}" value="{{ f.contado }}" autocomplete="off" data-cantidad{% if f.cambio %} aria-describedby="cambio-{{ r.pk }}"{% endif %}>
                           </td>
                           <td class="celda--captura conteo__unidad">
                             {% include "almacen/_selector_de_unidad.html" with campo=f.unidad insumo=r.insumo otra_unidad=f.otra_unidad decimales=decimales %}

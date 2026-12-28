@@ -7,6 +7,10 @@ mientras tanto: **lo que la persona no tocó nunca se reescribe** (spec #186).
         lo_mostrado() -> dict          # ya válido: lo que mostraba cada campo
         rechazar(cambiaron, porque="") # dice lo que dice ahora y vuelve a pintarse con eso
 
+    juzgar(mostrado, enviado, ahora, *, pedido=False) -> Juicio  # la regla, por renglón entero
+    NO_SE_SABE                         # lo mostrado de un renglón que no llegó o no se lee
+    aviso_de_cambios(n, que) -> str    # cuántos renglones o partidas no se guardaron
+
 El formulario manda, junto a cada campo, lo que mostraba al abrir (el `show_hidden_initial` de
 Django: `initial-<campo>`), también el que se abrió vacío. La vista le pasa `lo_mostrado()` a la
 operación, y la operación, **con la fila ya tomada**, pregunta `lo_que_queda`: antes de tomarla, dos
@@ -21,12 +25,18 @@ sin las que desmarcó, así que nunca choca. Tampoco una casilla sola: si los do
 dejaron igual. `juntos` es para los datos que solo valen juntos (la imagen de una firma, su nombre y
 su cargo): si ella tocó alguno, choca cualquiera que otro haya cambiado.
 
+En una captura de muchos renglones, el que otro cambió se rechaza solo y los demás se guardan: ahí
+la operación pregunta `juzgar` por cada renglón, también con lo leído bajo el candado, y decide qué
+hace con el `Juicio`. El renglón se compara entero (cantidad y unidad, las semanas de una partida).
+Cómo viaja lo mostrado, y el texto del renglón, son de cada pantalla.
+
 Lo que no trae lo que mostraba (una operación que se llama sin pantalla, o una página abierta antes
 de instalar esto) se guarda como llega. No conoce modelos: compara valores."""
 
 import datetime
 from collections.abc import Collection, Mapping
 from decimal import Decimal
+from enum import Enum, auto
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -86,6 +96,44 @@ def _comparable(valor):
     if isinstance(valor, str):
         return valor.replace("\r\n", "\n").strip()
     return set(valor) if _es_lista(valor) else valor
+
+
+NO_SE_SABE = object()  # lo mostrado no llegó o no se lee
+
+
+class Juicio(Enum):
+    """Qué pasa con un renglón que llega de una captura de muchos."""
+
+    SIN_TOCAR = auto()  # llega igual a lo mostrado: no se escribe
+    YA_LO_DICE = auto()  # llega igual a lo de ahora: no se escribe ni se avisa
+    OTRO_LO_CAMBIO = auto()  # lo tocó, y lo de ahora ya no es lo mostrado
+    SE_GUARDA = auto()
+
+
+def juzgar(mostrado, enviado, ahora, *, pedido: bool = False) -> Juicio:
+    """El juicio de un renglón entero, comparado con `==`: lo que mostraba la pantalla (o
+    `NO_SE_SABE`: se guarda como llega), lo que llega y lo que dice ahora, ya tomado. `pedido`: lo
+    puso un atajo de la pantalla, así que no hay «sin tocar» aunque coincida con lo mostrado."""
+    if not pedido and enviado == mostrado:
+        return Juicio.SIN_TOCAR
+    if enviado == ahora:
+        return Juicio.YA_LO_DICE
+    if mostrado is not NO_SE_SABE and ahora != mostrado:
+        return Juicio.OTRO_LO_CAMBIO
+    return Juicio.SE_GUARDA
+
+
+# De cada cosa que se cuenta en el aviso: su plural y cómo se le dice después.
+_EN_EL_AVISO = {"renglón": ("renglones", "lo"), "partida": ("partidas", "la")}
+
+
+def aviso_de_cambios(n: int, que: str) -> str:
+    """El aviso de arriba de los `n` que no se guardaron porque otra persona los cambió. `que`:
+    «renglón» o «partida»."""
+    plural, cual = _EN_EL_AVISO[que]
+    if n == 1:
+        return f"1 {que} cambió mientras capturabas: no se guardó. Vuelve a revisar{cual}."
+    return f"{n} {plural} cambiaron mientras capturabas: no se guardaron. Vuelve a revisar{cual}s."
 
 
 class _ListaOculta(forms.HiddenInput):

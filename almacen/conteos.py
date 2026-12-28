@@ -10,9 +10,11 @@ corrige las existencias; el **inventario inicial** las fija en una obra en curso
     abierto(obra) -> Conteo | None                   # el que se captura o espera autorización
     agregar(quien, conteo, insumo) -> RenglonDeConteo
     quitar(quien, renglon)
-    contar(quien, renglon, cantidad, *, unidad=None) # None vacía el renglón
-    capturar(quien, conteo, {renglon: (cantidad, unidad)}) -> list[str]  # solo lo que cambió;
-                                                     # errores
+    contar(quien, renglon, cantidad, *, unidad=None, mostrado=NO_SE_SABE) -> Juicio  # None vacía
+                                                     # el renglón
+    capturar(quien, conteo, {renglon: (cantidad, unidad)}, mostrado=None) -> Captura  # solo lo que
+                                                     # cambió: .errores, .juicios
+    lo_que_dice(cantidad, unidad) -> (cantidad, unidad) | None  # con lo que se compara un renglón
     terminar(quien, conteo) -> Conteo                # por autorizar o, sin diferencias, cerrado
     autorizar(quien, conteo) / rechazar(quien, conteo, motivo)
     le_toca_autorizar(usuario, conteo) -> bool       # sin mirar el estado: ninguno de sus autores,
@@ -39,6 +41,14 @@ ajustes sueltos. Se agrega solo el insumo que se almacena o ya tiene existencia
 (`ajustes.pasa_por_el_almacen`); el que ya está en el conteo se queda. Contar, agregar, quitar,
 descartar y terminar bloquean el conteo y lo vuelven a leer antes de revisar su estado: lo que
 llega mientras otro lo termina o lo descarta se rechaza.
+
+**Lo que mostraba la pantalla** (`mostrado`, spec #186): dos personas capturan el mismo conteo, cada
+una con su pantalla abierta desde antes. Contar relee el renglón con el conteo ya bloqueado y lo
+juzga (`cuentas.lo_mostrado.juzgar`) en cantidad y unidad juntas: lo que llega como se mostraba, o
+como ya está, no se escribe, no anota autor ni mueve lo registrado; si la persona lo cambió y otra
+también, no se guarda ese renglón y los demás sí. Un renglón sin contar no dice nada, tampoco su
+unidad: la pantalla lo abre en la última usada, no en la que guarda. Sin `mostrado` se guarda como
+llega.
 
 **Terminar** hace lo mismo con las dos clases y devuelve el conteo; su estado dice qué pasó: con
 diferencias, arma un ajuste por cada una sin aplicarlo y queda por autorizar, con aviso a quienes
@@ -106,9 +116,14 @@ from almacen.models import (
 from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar
 from cuentas.permisos import puede, tiene
 from obras import avisos
 from presupuesto.models import Insumo
+
+# Lo que dice un renglón: lo contado y el pk de su unidad de compra (None: la de Opus); None si está
+# sin contar.
+LoQueDice = tuple[Decimal, int | None] | None
 
 FuenteDePrecios = Callable[[object], dict[int, Decimal]]
 
@@ -117,6 +132,22 @@ _precios_previos: FuenteDePrecios | None = None
 
 class ConteoRechazado(AjusteRechazado):
     """El conteo no se puede crear, capturar o resolver; el mensaje es para quien lo intentó."""
+
+
+class Captura(NamedTuple):
+    """Cómo quedó lo capturado."""
+
+    errores: list[str]  # lo que no se pudo guardar, con el nombre del insumo al frente
+    juicios: dict[int, Juicio]  # pk del renglón -> su juicio; sin los que dieron error
+
+    @property
+    def cambiaron(self) -> list[int]:
+        """Los renglones que no se guardaron porque otra persona los cambió."""
+        return [pk for pk, juicio in self.juicios.items() if juicio == Juicio.OTRO_LO_CAMBIO]
+
+    @property
+    def guardo(self) -> bool:
+        return Juicio.SE_GUARDA in self.juicios.values()
 
 
 class Importes(NamedTuple):
@@ -221,23 +252,40 @@ def quitar(quien, renglon: RenglonDeConteo) -> None:
     renglon.conteo.intervinieron.add(quien)
 
 
+def lo_que_dice(cantidad: Decimal | None, unidad: int | None) -> LoQueDice:
+    """Un renglón como se compara: lo contado en su `unidad` (el pk de la de compra; None, la de
+    Opus), o None si está sin contar, tenga la unidad que tenga."""
+    return None if cantidad is None else (cantidad, unidad)
+
+
 @transaction.atomic
-def contar(quien, renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=None) -> None:
+def contar(
+    quien, renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=None, mostrado=NO_SE_SABE
+) -> Juicio:
     """Captura lo contado (en `unidad`, o en la de Opus) y fija como registrado la existencia de
     ese momento. `None` vacía el renglón. `unidad` es una de las que le aplican al insumo o, por
     su pk, aquella en que el renglón ya está contado, aunque haya dejado de aplicar: esa conserva
-    el nombre y el factor guardados en él (ADR 0019). Si cambia lo contado o su unidad, `quien`
-    queda entre los autores del conteo."""
+    el nombre y el factor guardados en él (ADR 0019).
+
+    Con el conteo bloqueado, relee el renglón y lo juzga contra `mostrado`, lo que decía la
+    pantalla de `quien` (`lo_que_dice`; sin ella, `NO_SE_SABE`): solo si el juicio que devuelve es
+    `SE_GUARDA` escribe y deja a `quien` entre los autores del conteo."""
     _bloquear_capturando(renglon.conteo)
     if cantidad is not None and cantidad < 0:
         raise ConteoRechazado("Lo contado no puede ser negativo (0 si no hay).")
-    guardado = (
-        RenglonDeConteo.objects.filter(pk=renglon.pk)
-        .values_list("contado", "unidad_de_compra")
-        .first()
+    try:
+        renglon.refresh_from_db(fields=_LO_CONTADO)
+    except RenglonDeConteo.DoesNotExist as error:
+        # Guardarlo lo volvería a meter.
+        raise ConteoRechazado(f"{renglon.insumo.descripcion} ya no está en el conteo.") from error
+    juicio = juzgar(
+        mostrado,
+        lo_que_dice(cantidad, unidad.pk if unidad else None),
+        lo_que_dice(renglon.contado, renglon.unidad_de_compra_id),
     )
-    if guardado != (cantidad, unidad.pk if unidad else None):
-        renglon.conteo.intervinieron.add(quien)
+    if juicio != Juicio.SE_GUARDA:
+        return juicio
+    renglon.conteo.intervinieron.add(quien)
     try:
         en_su_unidad = unidades.al_reabrir(
             unidad, renglon.insumo, renglon if renglon.contado is not None else None
@@ -253,7 +301,7 @@ def contar(quien, renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=
     if cantidad is None:
         renglon.contado_en_opus = renglon.registrado = renglon.contado_en = None
         renglon.save()
-        return
+        return juicio
     with libro.unidad_de_trabajo([renglon.insumo]) as trabajo:
         # Lo contado ya refleja un ajuste pendiente: autorizarlo después lo contaría dos veces.
         ajustes.exigir_sin_pendientes(trabajo, [renglon.insumo])
@@ -262,36 +310,53 @@ def contar(quien, renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=
         renglon.contado_en = timezone.now()
         renglon.save()
         unidades.anotar(renglon.insumo, TipoDeDocumento.CONTEO, unidad)
+    return juicio
+
+
+# Lo que `contar` relee del renglón, ya bloqueado su conteo.
+_LO_CONTADO = [
+    "unidad_de_compra",
+    "unidad",
+    "factor",
+    "contado",
+    "contado_en_opus",
+    "registrado",
+    "contado_en",
+]
 
 
 def capturar(
     quien,
     conteo: Conteo,
     capturado: dict[RenglonDeConteo, tuple[Decimal | None, UnidadDeCompra | None]],
-) -> list[str]:
+    mostrado: dict[RenglonDeConteo, LoQueDice] | None = None,
+) -> Captura:
     """Captura varios renglones del conteo: `{renglon: (cantidad, unidad)}`, con la cantidad ya
-    en `Decimal` (`None` vacía el renglón) y la unidad de compra (`None`, la de Opus). Salta los
-    que no cambiaron de cantidad ni de unidad, para no mover lo registrado. Lo rechazado no
-    detiene a los demás: vuelve como mensaje, con el nombre del insumo al frente. Si un
-    renglón no es del conteo, no se guarda ninguno."""
+    en `Decimal` (`None` vacía el renglón) y la unidad de compra (`None`, la de Opus). `mostrado`:
+    lo que decía cada uno en la pantalla de `quien` (`lo_que_dice`), sin los que no se sabe. Cada
+    renglón se juzga y se guarda por su cuenta (`contar`), en su propia transacción: así los insumos
+    no se toman uno tras otro en el orden del conteo. Lo rechazado no detiene a los demás: vuelve
+    como mensaje, con el nombre del insumo al frente. Si un renglón no es del conteo, no se guarda
+    ninguno."""
     for renglon in capturado:
         if renglon.conteo_id != conteo.pk:
             raise ConteoRechazado(f"{renglon.insumo.descripcion} no es de este conteo.")
-    errores = []
+    mostrado = mostrado or {}
+    errores, juicios = [], {}
     for renglon, (cantidad, unidad) in capturado.items():
-        if (
-            cantidad == renglon.contado
-            and (unidad.pk if unidad else None) == renglon.unidad_de_compra_id
-        ):
+        mostraba = mostrado.get(renglon, NO_SE_SABE)
+        if mostraba == lo_que_dice(cantidad, unidad.pk if unidad else None):
+            # Sin tocar, diga lo que diga ahora: no hace falta bloquear el conteo para saberlo.
+            juicios[renglon.pk] = Juicio.SIN_TOCAR
             continue
         try:
-            contar(quien, renglon, cantidad, unidad=unidad)
+            juicios[renglon.pk] = contar(quien, renglon, cantidad, unidad=unidad, mostrado=mostraba)
         except AjusteRechazado as error:
             mensaje = str(error)
             if renglon.insumo.descripcion not in mensaje:
                 mensaje = f"{renglon.insumo.descripcion}: {mensaje}"
             errores.append(mensaje)
-    return errores
+    return Captura(errores, juicios)
 
 
 @transaction.atomic

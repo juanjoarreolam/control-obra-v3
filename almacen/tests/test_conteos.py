@@ -377,7 +377,7 @@ def test_capturar_de_nuevo_lo_mismo_conserva_lo_registrado_y_lo_que_cambio_toma_
         {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("8"), None)},
     )
 
-    assert primera == segunda == []
+    assert primera.errores == segunda.errores == []
     hechos = {
         r.insumo_id: (r.contado, r.unidad_de_compra_id, r.registrado)
         for r in conteo.renglones.all()
@@ -460,7 +460,7 @@ def test_un_renglon_rechazado_no_impide_capturar_el_otro_y_su_mensaje_lleva_el_i
         conteo.creado_por,
         conteo,
         {renglones[cemento.pk]: (cemento_contado, None), renglones[arena.pk]: (D("7"), None)},
-    )
+    ).errores
 
     assert len(errores) == 1 and errores[0].startswith(mensaje)
     hechos = {r.insumo_id: (r.contado, r.registrado) for r in conteo.renglones.all()}
@@ -480,7 +480,7 @@ def test_no_se_captura_un_renglon_de_otro_conteo(arboleda, almacenista):
     propio.refresh_from_db()
     assert propio.contado is None  # con uno ajeno no se guarda ninguno
 
-    assert conteos.capturar(conteo.creado_por, conteo, {propio: (D("9"), None)}) == []
+    assert conteos.capturar(conteo.creado_por, conteo, {propio: (D("9"), None)}).errores == []
     ajeno.refresh_from_db()
     propio.refresh_from_db()
     assert (ajeno.contado, propio.contado) == (None, D("9"))
