@@ -87,7 +87,7 @@ _REGISTROS = {
     "almacen:salida": (Salida, ["insumo__obra"]),
     "almacen:traspaso": (Traspaso, ["destino", "origen"]),
     "almacen:recibir_traspaso": (Traspaso, ["destino"]),
-    "almacen:conteo": (Conteo, ["obra"]),
+    "almacen:conteo": (Conteo, ["obra", "almacen__ligas__obra"]),
     **dict.fromkeys(
         [
             "presupuesto:presupuesto",
@@ -855,7 +855,8 @@ def _obra_de_la_ruta(request, visibles) -> Obra | None:
         return None
     modelo, rutas = registro
     for ruta in rutas:
-        obra_pk = modelo.objects.filter(pk=pk).values_list(ruta, flat=True).first()
-        if obra_pk and (obra := visibles.filter(pk=obra_pk).first()):
+        # Una ruta puede dar varias obras (las del almacén): la primera que ve.
+        suyas = modelo.objects.filter(pk=pk).order_by().values(ruta)
+        if obra := visibles.filter(pk__in=suyas).first():
             return obra
     return None

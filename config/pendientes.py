@@ -17,12 +17,13 @@ que no es de ninguna obra lo dice):
 - Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
 - Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo el
   ajuste que solicitó o el conteo que abrió, contó o envió (dirección sí). Los ajustes de un
-  conteo se autorizan con él: no van sueltos.
+  conteo se autorizan con él: no van sueltos. Son del almacén: basta el permiso en alguna de las
+  obras que surte, y el pendiente es uno solo (abajo).
 - Lo por pedir de la obra (renglones de requisiciones enviadas y artículos de la bolsa), uno por
   obra: `EDITAR_PEDIDOS`.
 - Su requisición en borrador: `EDITAR_REQUISICIONES`.
 - El conteo físico (o inventario inicial) que abrió y sigue en captura, si aún edita la familia
-  de su clase (`almacen.acceso.conteos_que_captura`).
+  de su clase en alguna obra de su almacén (`almacen.acceso.conteos_que_captura`).
 - Lo por pagar de la obra, uno por obra: `REGISTRAR_PAGOS` y además `VER_COSTOS`, como Pagos
   (spec #35). Los pedidos emitidos o cerrados con algo que se puede pagar ya (`compras.por_pagar`:
   lo que cobran sus facturas más lo por facturar, menos lo pagado y menos lo facturado de más que
@@ -53,6 +54,10 @@ que no es de ninguna obra lo dice):
 Cada pendiente liga a una pantalla que su destinatario abre (lo vigila la prueba genérica,
 `config/tests/test_la_navegacion_ofrece_lo_que_abre.py`).
 
+Lo que es del almacén (ajustes y conteos) sale una vez en la bandeja, en la obra en que se abrió o,
+si ahí el usuario no puede, en la primera donde sí; y en la casa de cada obra del almacén donde
+puede (`_Quien.sale_en`). Su liga lleva a esa obra.
+
 Cada fuente es una consulta con una fila por pendiente: `contar` las cuenta y `de` las arma, así
 que `contar(u) == len(de(u))`. Los permisos se preguntan a `cuentas.permisos` y, donde el
 pendiente pide abrir o editar una familia de pantallas, a su module de acceso
@@ -81,8 +86,9 @@ from django.db.models import (
 )
 from django.urls import reverse
 
-from almacen import conteos, unidades
-from almacen.acceso import ADMINISTRAN_UNIDADES, conteos_que_captura
+from almacen import acceso as de_almacen
+from almacen import ajustes, almacenes, conteos, unidades
+from almacen.acceso import ADMINISTRAN_UNIDADES, AUTORIZAN_AJUSTES, conteos_que_captura
 from almacen.cifras import cifra, exacta
 from almacen.models import (
     Ajuste,
@@ -93,6 +99,7 @@ from almacen.models import (
     EstadoDeConteo,
     EstadoDeCorreccion,
     NombreDeUnidad,
+    ObraDelAlmacen,
     RenglonDeTraspaso,
     Traspaso,
     UnidadDeCompra,
@@ -180,10 +187,13 @@ def contar(usuario) -> int:
 
 
 class _Quien:
-    """El usuario y sus obras por acción: una sola pregunta a `cuentas.permisos` por acción."""
+    """El usuario y sus obras por acción: una sola pregunta a `cuentas.permisos` por acción. `casa`:
+    la obra de la que se arman los pendientes, o None si son los de todas."""
 
-    def __init__(self, usuario):
+    def __init__(self, usuario, casa=None):
         self.usuario = usuario
+        self._casa = getattr(casa, "pk", casa)
+        self._del_almacen: dict[Regla, tuple[dict[int, Obra], dict[int, list[Obra]]]] = {}
         self._obras = {}
         self._abre = {}
         self._vale = {}
@@ -210,12 +220,37 @@ class _Quien:
             self._abre[familia] = familia.obras_donde_abre(self.usuario)
         return consulta.filter(**{f"{campo}__in": self._abre[familia]})
 
+    def _donde(self, regla: Regla) -> QuerySet[Obra]:
+        if regla not in self._vale:
+            self._vale[regla] = regla.obras(self.usuario)
+        return self._vale[regla]
+
     def donde_vale(self, regla: Regla, consulta: QuerySet, campo: str = "obra") -> QuerySet:
         """`consulta` en las obras donde vale `regla` para el usuario (una facultad del
         administrador vale en todas o en ninguna), con la pregunta hecha una sola vez."""
-        if regla not in self._vale:
-            self._vale[regla] = regla.obras(self.usuario)
-        return consulta.filter(**{f"{campo}__in": self._vale[regla]})
+        return consulta.filter(**{f"{campo}__in": self._donde(regla)})
+
+    def obras_que_llegan_al_almacen(self, regla: Regla) -> QuerySet[Obra]:
+        """Las obras donde vale `regla`; en la casa de una, solo ella. Desde ellas se ve lo de sus
+        almacenes: se filtra con `almacenes.los_que_surten` (o `obras_de_los_que_surten`), que es
+        una subconsulta y no repite filas."""
+        return _en(self._donde(regla), self._casa, "pk")
+
+    def sale_en(self, regla: Regla, obra: Obra, almacen: int) -> Obra:
+        """La obra en que sale un pendiente de `almacen` (pk) que se abrió en `obra`: la de la casa;
+        si no, `obra`, si ahí vale `regla`; si no, la primera del almacén, por nombre, donde vale.
+        Las obras del usuario se leen una vez por regla."""
+        if regla not in self._del_almacen:
+            por_pk, por_almacen = {}, defaultdict(list)
+            suyas = ObraDelAlmacen.objects.filter(obra__in=self.obras_que_llegan_al_almacen(regla))
+            for liga in suyas.select_related("obra").order_by("obra__nombre", "obra"):
+                por_pk[liga.obra_id] = liga.obra
+                por_almacen[liga.almacen_id].append(liga.obra)
+            self._del_almacen[regla] = (por_pk, por_almacen)
+        por_pk, por_almacen = self._del_almacen[regla]
+        if obra.pk in por_pk:
+            return por_pk[obra.pk]
+        return por_almacen[almacen][0]
 
     @cached_property
     def _con_costos(self) -> set[int]:
@@ -232,7 +267,7 @@ class _Fuente:
 
 
 def _pendientes(usuario, obra) -> list[Pendiente]:
-    quien = _Quien(usuario)
+    quien = _Quien(usuario, obra)
     todos = [p for f in _FUENTES for p in f.armar(f.consulta(quien, obra), quien)]
     return sorted(todos, key=_orden)
 
@@ -482,23 +517,40 @@ def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _ajustes_por_autorizar(quien: _Quien, obra) -> QuerySet[Ajuste]:
     accion = Accion.AUTORIZAR_AJUSTES
-    sueltos = Ajuste.objects.filter(estado=EstadoDeAjuste.POR_AUTORIZAR, conteo=None)
-    consulta = _en(quien.donde_puede(accion, sueltos, "insumo__obra"), obra, "insumo__obra")
+    desde = quien.obras_que_llegan_al_almacen(AUTORIZAN_AJUSTES)
+    consulta = Ajuste.objects.filter(
+        estado=EstadoDeAjuste.POR_AUTORIZAR,
+        conteo=None,
+        insumo__obra__in=almacenes.obras_de_los_que_surten(desde),
+    )
     suyo = Q(solicitado_por=quien.usuario.pk)
-    return _sin_lo_propio(quien, accion, consulta, suyo, obra="insumo__obra")
+    return _sin_lo_propio(
+        quien,
+        accion,
+        consulta,
+        suyo,
+        obra="insumo__obra",
+        autoriza=de_almacen.autoriza_en_su_almacen,
+    )
 
 
 def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    lista = list(consulta.select_related("insumo__obra", "solicitado_por"))
+    ligas = almacenes.ligas({a.insumo.obra_id for a in lista}) if lista else {}
+    sale_en = {
+        a.pk: quien.sale_en(AUTORIZAN_AJUSTES, a.insumo.obra, ligas[a.insumo.obra_id])
+        for a in lista
+    }
     return [
         Pendiente(
-            obra=ajuste.insumo.obra,
+            obra=sale_en[ajuste.pk],
             folio="",
             que="Ajuste por autorizar",
             titulo=ajuste.insumo.descripcion,
             detalle=f"{'En más' if ajuste.en_mas else 'En menos'} · {ajuste.get_motivo_display()}",
             cifra=cifra(ajuste.cantidad),
             unidad=ajuste.unidad,
-            url=f"{reverse('almacen:ajustes', args=[ajuste.insumo.obra_id])}#ajuste-{ajuste.pk}",
+            url=ajustes.enlace(ajuste, sale_en[ajuste.pk]),
             accion="Revisar ajuste",
             firmas=(
                 Firma("Solicitó", _nombre(ajuste.solicitado_por), ajuste.solicitado_en, False),
@@ -508,15 +560,18 @@ def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
             total=None,
             desde=ajuste.solicitado_en,
         )
-        for ajuste in consulta.select_related("insumo__obra", "solicitado_por")
+        for ajuste in lista
     ]
 
 
 def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
     accion = Accion.AUTORIZAR_AJUSTES
-    enviados = Conteo.objects.filter(estado=EstadoDeConteo.POR_AUTORIZAR)
-    consulta = _en(quien.donde_puede(accion, enviados), obra)
-    return _sin_lo_propio(quien, accion, consulta, conteos.donde_es_autor(quien.usuario))
+    desde = quien.obras_que_llegan_al_almacen(AUTORIZAN_AJUSTES)
+    enviados = Conteo.objects.filter(
+        estado=EstadoDeConteo.POR_AUTORIZAR, almacen__in=almacenes.los_que_surten(desde)
+    )
+    suyo = conteos.donde_es_autor(quien.usuario)
+    return _sin_lo_propio(quien, accion, enviados, suyo, autoriza=de_almacen.autoriza_en_su_almacen)
 
 
 def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -524,9 +579,10 @@ def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
     for conteo in consulta.select_related("obra", "enviado_por").annotate(
         diferencias=Count("ajustes", distinct=True), insumos=Count("renglones", distinct=True)
     ):
+        obra = quien.sale_en(AUTORIZAN_AJUSTES, conteo.obra, conteo.almacen_id)
         pendientes.append(
             Pendiente(
-                obra=conteo.obra,
+                obra=obra,
                 folio="",
                 que="Inventario inicial por autorizar"
                 if conteo.inicial
@@ -535,7 +591,7 @@ def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
                 detalle=f"{conteo.insumos} {_de(conteo.insumos, 'insumo', 'insumos')} contados",
                 cifra=str(conteo.diferencias),
                 unidad=_de(conteo.diferencias, "diferencia", "diferencias"),
-                url=reverse("almacen:conteo", args=[conteo.pk]),
+                url=conteos.enlace(conteo, obra),
                 accion="Revisar conteo",
                 firmas=(
                     Firma("Envió", _nombre(conteo.enviado_por), conteo.enviado_en, False),
@@ -684,10 +740,10 @@ def _armar_borradores(consulta, quien: _Quien) -> list[Pendiente]:
 
 
 def _conteos_en_captura(quien: _Quien, obra) -> QuerySet[Conteo]:
-    """Los que abrió y aún puede capturar: los de cada clase en las obras donde edita su familia
-    (`almacen.acceso.conteos_que_captura`)."""
+    """Los que abrió y aún puede capturar: los de cada clase en los almacenes de las obras donde
+    edita su familia (`almacen.acceso.conteos_que_captura`)."""
     propios = Conteo.objects.filter(estado=EstadoDeConteo.CAPTURANDO, creado_por=quien.usuario.pk)
-    return _en(propios.filter(conteos_que_captura(quien.usuario)), obra)
+    return propios.filter(conteos_que_captura(quien.usuario, obra))
 
 
 def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
@@ -697,16 +753,18 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
         contados=Count("renglones", filter=Q(renglones__contado__isnull=False)),
     ):
         por_contar = conteo.insumos - conteo.contados
+        familia = de_almacen.del_conteo(conteo)
+        obra = quien.sale_en(familia.quien_edita, conteo.obra, conteo.almacen_id)
         pendientes.append(
             Pendiente(
-                obra=conteo.obra,
+                obra=obra,
                 folio="",
                 que="Inventario inicial en captura" if conteo.inicial else "Conteo en captura",
                 titulo=_mayuscula(str(conteo)),
                 detalle=f"{conteo.contados} de {conteo.insumos} insumos contados",
                 cifra=str(por_contar),
                 unidad="por contar",
-                url=reverse("almacen:conteo", args=[conteo.pk]),
+                url=conteos.enlace(conteo, obra),
                 accion="Seguir capturando",
                 firmas=(_falta("Captura"),),
                 hecho=Decimal(conteo.contados) if conteo.insumos else None,
@@ -1162,15 +1220,24 @@ def _en(consulta: QuerySet, obra, campo: str = "obra") -> QuerySet:
     return consulta if obra is None else consulta.filter(**{campo: getattr(obra, "pk", obra)})
 
 
-def _sin_lo_propio(quien: _Quien, accion, consulta: QuerySet, suyo: Q, *, obra: str = "obra"):
+def _sin_lo_propio(
+    quien: _Quien,
+    accion,
+    consulta: QuerySet,
+    suyo: Q,
+    *,
+    obra: str = "obra",
+    autoriza: Callable[..., bool] = puede,
+):
     """Nadie autoriza lo que creó, salvo dirección: quita lo del usuario en las obras donde
     `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente).
+    `autoriza`: con qué se pregunta, si basta poder en otra obra del almacén.
     `suyo` dice de qué filas de `consulta` es autor: el campo de quien lo creó, lo solicitó o lo
     propuso o, donde también lo es quien lo llenó o lo envió (contratos, estimaciones y conteos),
     lo que diga su dominio (`donde_es_autor`), el mismo que lo exige al autorizar."""
     usuario = quien.usuario
     propias = set(consulta.filter(suyo).values_list(obra, flat=True))
-    vetadas = [o for o in propias if not puede(usuario, accion, o, autor=usuario)]
+    vetadas = [o for o in propias if not autoriza(usuario, accion, o, autor=usuario)]
     if not vetadas:
         return consulta
     return consulta.exclude(suyo & Q(**{f"{obra}__in": vetadas}))
