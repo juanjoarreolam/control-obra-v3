@@ -5,11 +5,12 @@ mientras está abierto, no captura avance."""
 import datetime
 import re
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 import pytest
 from django.urls import reverse
 
-from avance import saldo_inicial
+from avance import saldo_inicial, views_saldo
 from avance.models import CapturaDeAvance, PasoDelSaldoInicial
 from avance.tests.rejilla import en_porcentaje, se_captura
 from avance.tests.utiles import edificio_1_con_diez, el_maistro
@@ -354,6 +355,106 @@ def test_un_lote_guardado_vuelve_a_faltar_si_se_le_agrega_una_partida(client):
     )
 
 
+def _cierre(html: str) -> tuple[str, list[str]]:
+    """Con lotes por guardar, el botón que abre la ventana del cierre y lo que ella manda: su
+    pregunta y sus botones."""
+    abre = elemento(elemento(html, "[data-cierre]"), "[data-abrir-el-cierre]")
+    assert 'type="button"' in abre and 'popovertarget="cerrar-saldo"' in abre
+    ventana = elemento(html, "#cerrar-saldo")
+    assert " popover " in ventana
+    return texto(elemento(ventana, "[data-quedan-en-0]")), [
+        texto(boton) for boton in re.findall(r"<button.*?</button>", ventana, re.S)
+    ]
+
+
+def test_con_lotes_por_guardar_el_cierre_los_nombra_y_se_confirma(client, g, abierto, control):
+    saldo_inicial.guardar(g.presupuesto, g.muros(2).lote, {g.cimentacion(2): 0, g.muros(2): 0})
+    client.force_login(control)
+    url = reverse("avance:saldo", args=[g.obra.pk])
+
+    con_dos = client.get(url).content.decode()
+    saldo_inicial.guardar(g.presupuesto, g.muros(3).lote, {g.cimentacion(3): 100, g.muros(3): 0})
+    con_uno = client.get(url).content.decode()
+    saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.cimentacion(1): 50, g.muros(1): 0})
+    con_todo = client.get(url).content.decode()
+
+    assert _cierre(con_dos) == (
+        "Quedan en 0 y ya no se podrán guardar aquí: Entrega de Edificio 1 y Entrega de "
+        "Edificio 3. El saldo inicial se cierra una sola vez.",
+        ["Cerrar con 2 lotes en 0", "Volver"],
+    )
+    assert _cierre(con_uno) == (
+        "Queda en 0 y ya no se podrá guardar aquí: Entrega de Edificio 1. El saldo inicial se "
+        "cierra una sola vez.",
+        ["Cerrar con 1 lote en 0", "Volver"],
+    )
+    # Control: con todo guardado, el botón cierra sin preguntar.
+    cierre = elemento(con_todo, "[data-cierre]")
+    assert "popover" not in cierre
+    assert re.search(r'<button type="submit"[^>]*>Cerrar el saldo inicial</button>', cierre)
+
+
+def test_el_cierre_con_muchos_lotes_en_0_nombra_los_primeros():
+    def ubicacion(presupuesto, lote=None):
+        lote = lote and SimpleNamespace(nombre=lote)
+        return saldo_inicial.Ubicacion(SimpleNamespace(nombre=presupuesto), lote, 2, False)
+
+    def ubicaciones(cuantas):
+        return [ubicacion("Vivienda", f"Lote {n:02}") for n in range(1, cuantas + 1)]
+
+    accesos = ubicacion("Accesos")
+
+    assert views_saldo.lo_que_queda_en_0(ubicaciones(6)) == (
+        "Lote 01, Lote 02, Lote 03, Lote 04, Lote 05 y Lote 06"
+    )
+    assert views_saldo.lo_que_queda_en_0([*ubicaciones(16), accesos]) == (
+        "Lote 01, Lote 02, Lote 03, Lote 04, Lote 05 y 12 más"
+    )
+    assert views_saldo.lo_que_queda_en_0([accesos]) == "Accesos"
+
+
+def test_cerrado_dice_cuantos_lotes_quedaron_en_0(client, g, abierto, control):
+    saldo_inicial.guardar(g.presupuesto, g.muros(2).lote, {g.cimentacion(2): 0, g.muros(2): 25})
+    client.force_login(control)
+    lotes = [g.muros(n).lote for n in (1, 2, 3)]
+
+    html = client.post(
+        reverse("avance:cerrar_saldo", args=[g.obra.pk]), follow=True
+    ).content.decode()
+
+    assert texto(elemento(html, "[data-cuantos-faltan]")) == "2 de 3 lotes quedaron en 0."
+    assert _estados(client, g.presupuesto, lotes) == (
+        False,
+        ["quedó en 0", "guardado", "quedó en 0"],
+    )
+    assert "Faltan" not in elemento(html, "#contenido")
+
+
+def test_de_un_lote_guardado_en_parte_solo_queda_en_0_lo_que_falta(client):
+    control, presupuesto, lotes = _con_la_cimentacion_guardada()
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 21)])  # en los tres
+    for lote in lotes[1:]:
+        _, muros = saldo_inicial.filas(presupuesto, lote)
+        saldo_inicial.guardar(presupuesto, lote, {muros.partida: 0})
+    client.force_login(control)
+
+    abierto = client.get(reverse("avance:saldo", args=[presupuesto.obra_id])).content.decode()
+    cerrado = client.post(
+        reverse("avance:cerrar_saldo", args=[presupuesto.obra_id]), follow=True
+    ).content.decode()
+
+    assert _cierre(abierto)[0].startswith(
+        f"Queda en 0 y ya no se podrá guardar aquí: lo que falta de {lotes[0].nombre}."
+    )
+    assert texto(elemento(cerrado, "[data-cuantos-faltan]")) == (
+        "1 de 3 lotes quedó en 0, completo o en parte."
+    )
+    assert _estados(client, presupuesto, lotes) == (
+        False,
+        ["lo que faltó quedó en 0", "guardado", "guardado"],
+    )
+
+
 def _con_todo_guardado(g) -> list:
     """Los tres lotes de Arboleda con todas sus partidas guardadas al 50 %."""
     lotes = list(vigente.lotes(g.presupuesto))
@@ -417,7 +518,10 @@ def test_con_el_saldo_cerrado_falta_lo_que_no_se_guardo_y_no_lo_que_se_elige_des
 
     partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, 21)])
 
-    assert _estados(client, presupuesto, lotes) == (False, ["guardado", "guardado", "falta"])
+    assert _estados(client, presupuesto, lotes) == (
+        False,
+        ["guardado", "guardado", "quedó en 0"],
+    )
 
 
 def test_guardar_y_seguir_lleva_al_siguiente_lote(client, g, abierto, control):
