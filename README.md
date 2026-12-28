@@ -1139,7 +1139,11 @@ dirección (`almacen.ajustes`).
   o vació un renglón; guardar sin cambios no cuenta) y quien lo envió no lo autorizan ni lo
   rechazan, salvo dirección; la pantalla les dice por qué. En la captura, «Quitar» y «Agregar insumo» guardan
   antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
-  avisa y la acción sigue.
+  avisa y la acción sigue, salvo que otra persona haya cambiado lo mismo: «Quitar» deja el
+  renglón que otra contó después de abrir la pantalla y dice cuánto dice ahora; «Agregar
+  insumo» y «Enviar a autorizar» guardan lo demás y se quedan en la pantalla. El renglón que
+  otra ya quitó no se vuelve a meter: se dice que ya no está. Al oprimir otra vez, la acción
+  sigue.
 - **Lo que se mueve mientras esperan autorización** (salidas, traspasos enviados, devoluciones a
   proveedor): la diferencia queda fija al capturar o solicitar y se aplica sobre la existencia
   del momento de autorizar, así que esos movimientos no se pierden ni se cuentan dos veces. Si

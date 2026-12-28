@@ -38,7 +38,7 @@
 
   {% include "programa/_sugerencia.html" %}
 
-  <form method="post" class="programa__hoja">
+  <form method="post" class="programa__hoja" data-hoja-del-programa>
     {% csrf_token %}
     {% if errores %}<div class="errores" role="alert" data-rechazo>{% for error in errores %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
     {% if hoja.grupos %}

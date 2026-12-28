@@ -15,7 +15,9 @@ Las ve quien tiene «ver el programa»; capturan, además, quienes tienen «capt
                    hoja). Aparte, los lotes retirados con actividades, con el total de todas
                    las suyas
     lote        -> la hoja del lote: cada partida con la semana en curso en solo lectura y las 4
-                   siguientes por pasos; se guarda toda junta
+                   siguientes por pasos; se guarda toda junta, menos la partida que otra persona
+                   cambió mientras se capturaba: esa no se guarda, y la hoja vuelve con lo escrito
+                   y, junto a cada semana, lo que dice ahora
     en_masa     -> varias partidas de control, cada una a su paso, en la misma semana y en los
                    lotes que se marquen (`programa.varios_lotes`), con un solo guardado: «—» no
                    toca la partida y lo que se rechaza en un lote no detiene a los demás. Lo
@@ -30,7 +32,8 @@ Las dos listas cuentan como el aviso de obra sin programa (`actividades.que_cuen
 partidas pendientes, retiradas o movidas de lote ni las de lotes retirados (ADR 0013).
 """
 
-from collections import Counter
+import datetime
+from collections import Counter, defaultdict
 from typing import NamedTuple
 from urllib.parse import urlencode
 
@@ -41,6 +44,7 @@ from django.urls import reverse
 
 from avance import alcance
 from cuentas import enviados
+from cuentas.lo_mostrado import Juicio, aviso_de_cambios
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.models import Lote, Presupuesto
@@ -127,19 +131,25 @@ def _hoja(request, presupuesto: Presupuesto, lote: Lote | None):
     errores: list[str] = []
     if request.method == "POST":
         pantallas.exigir_que_lo_capture(request.user, obra)
+        mostrado = _mostrado(request, la_hoja)
         try:
-            guardado = actividades.guardar(request.user, obra, _cambios(request, la_hoja))
+            guardado = actividades.guardar(
+                request.user, obra, _cambios(request, la_hoja), mostrado=mostrado
+            )
         except ProgramaRechazado as rechazo:
             errores = rechazo.porques
-            _como_se_mando(request, la_hoja)
+            _como_se_mando(request, la_hoja, mostrado, {})
         else:
             _avisar(request, guardado)
-            aqui = (
-                reverse("programa:lote", args=[presupuesto.pk, lote.pk])
-                if lote
-                else reverse("programa:presupuesto", args=[presupuesto.pk])
-            )
-            return redirect(aqui)
+            if not guardado.cambiaron:
+                aqui = (
+                    reverse("programa:lote", args=[presupuesto.pk, lote.pk])
+                    if lote
+                    else reverse("programa:presupuesto", args=[presupuesto.pk])
+                )
+                return redirect(aqui)
+            la_hoja = hoja.de(presupuesto, lote)  # con lo que dice ahora
+            _como_se_mando(request, la_hoja, mostrado, guardado.juicios)
     contexto = {
         "obra": obra,
         "presupuesto": presupuesto,
@@ -218,10 +228,8 @@ def _cambios(request, la_hoja: hoja.Hoja) -> list[Cambio]:
     for campo, valor in request.POST.items():
         if not campo.startswith("paso-"):
             continue
-        partida, _, inicio = campo.removeprefix("paso-").partition("-")
-        pk = enviados.entero(partida)
+        pk, semana = _partida_y_semana(campo)
         fila = la_hoja.fila(pk) if pk is not None else None
-        semana = enviados.fecha(inicio)
         paso = enviados.entero(valor)  # vacío: None, sin actividad
         if semana is None or (valor and paso is None):
             raise ProgramaRechazado(["Elige el paso de cada semana: 25, 50, 75 o 100 %."])
@@ -231,16 +239,66 @@ def _cambios(request, la_hoja: hoja.Hoja) -> list[Cambio]:
     return cambios
 
 
-def _como_se_mando(request, la_hoja: hoja.Hoja) -> None:
-    """Deja en las celdas editables lo que se mandó, para volver a pintar la hoja con el error."""
-    for fila in la_hoja.filas:
+def _partida_y_semana(campo: str) -> tuple[int | None, datetime.date | None]:
+    """Las de una celda, del nombre de su campo (`paso-…` o `tenia-<partida>-<semana>`)."""
+    _, _, celda = campo.partition("-")
+    partida, _, inicio = celda.partition("-")
+    return enviados.entero(partida), enviados.fecha(inicio)
+
+
+def _mostrado(request, la_hoja: hoja.Hoja) -> dict[tuple, dict[datetime.date, int | None]]:
+    """Lo que mostraba al abrir cada semana de cada partida (`tenia-<partida>-<semana>`), como lo
+    pide `actividades.guardar`: vacío es sin actividad. Lo que no se lee no está: es como si no
+    hubiera llegado."""
+    lote_pk = la_hoja.lote.pk if la_hoja.lote else None
+    mostrado: dict[tuple, dict[datetime.date, int | None]] = defaultdict(dict)
+    for campo, valor in request.POST.items():
+        if not campo.startswith("tenia-"):
+            continue
+        pk, semana = _partida_y_semana(campo)
+        paso = enviados.entero(valor)
+        if pk is not None and semana is not None and (not valor or paso in reglas.PASOS):
+            mostrado[(pk, lote_pk)][semana] = paso
+    return mostrado
+
+
+def _como_se_mando(request, la_hoja: hoja.Hoja, mostrado: dict, juicios: dict) -> None:
+    """Deja en la hoja lo que se mandó, para volver a pintarla. `juicios`: los del guardado, con
+    `la_hoja` leída después de él; vacío si un error propio no dejó guardar nada.
+
+    - La que se guardó, o ya decía lo mismo, se queda como está ahora.
+    - La que otra persona cambió dice lo de ahora, que pasa a ser lo mostrado; vuelve con lo de
+      ahora en las semanas que la persona no cambió y con lo suyo en las que sí.
+    - Las demás vuelven con lo que se mandó y con lo mostrado tal como llegó: lo que no se tocó
+      sigue sin tocarse al reenviar."""
+    lote_pk = la_hoja.lote.pk if la_hoja.lote else None
+    for fila in la_hoja.filas + la_hoja.otras:
+        par = (fila.partida.pk, lote_pk)
+        juicio, visto = juicios.get(par), mostrado.get(par, {})
+        if juicio in (Juicio.SE_GUARDA, Juicio.YA_LO_DICE):
+            continue
         for celda in fila.siguientes:
-            if celda.editable and celda.campo in request.POST:
-                celda.paso = enviados.entero(request.POST[celda.campo])
+            llego, semana = celda.campo in request.POST, celda.semana.inicio
+            paso = enviados.entero(request.POST[celda.campo]) if llego else visto.get(semana)
+            if juicio is Juicio.OTRO_LO_CAMBIO:
+                celda.ahora = (
+                    "ahora sin actividad" if celda.paso is None else f"ahora dice {celda.paso} %"
+                )
+                cambia = llego and (semana not in visto or paso != visto[semana])
+            else:
+                cambia = llego or semana in visto
+                if cambia:
+                    celda.tenia = request.POST.get(celda.campo_de_lo_mostrado)
+            if cambia and celda.editable:
+                celda.paso = paso
 
 
 def _avisar(request, guardado: actividades.Guardado) -> None:
     n, borradas = len(guardado.guardadas), guardado.borradas
+    if guardado.cambiaron:
+        messages.warning(request, aviso_de_cambios(guardado.cambiaron, "partida"))
+        if not n and not borradas:
+            return
     if not n and not borradas:
         messages.info(request, "El programa ya estaba así: no cambió nada.")
         return
