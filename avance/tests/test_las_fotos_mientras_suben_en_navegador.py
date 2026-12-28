@@ -4,6 +4,11 @@ fallar y al minuto sin avanzar, y una respuesta que llega después de darse por 
 nada. De varias, si una se da por perdida, las que faltaban ya no se intentan. La remisión, en
 `compras`; un adjunto, en `cobro`.
 
+Y antes de registrar, cada miniatura lleva su «Quitar»: la que se quita no viaja y deja su lugar
+libre. El aviso de que faltan las fotos (rejilla-de-avance.js) se va al quedar lista la primera, sin
+llevarse lo demás que el envío pidió. Las que regresan de un envío con errores, en `almacen`
+(`test_fotos_de_la_salida_en_navegador.py`).
+
 El minuto se prueba con el reloj de la página en la mano de la prueba, sin esperar de verdad
 (`tests.bucket_en_el_navegador`). Datos: la hoja de treinta (`treinta`)."""
 
@@ -12,6 +17,7 @@ from playwright.sync_api import expect
 
 from avance.models import CapturaDeAvance
 from avance.tests.rejilla_en_navegador import abrir, escribir, mandar, paso, registrar, treinta
+from avance.tests.utiles import ya_en
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.bucket_en_el_navegador import (
     LA_FOTO_PERDIDA,
@@ -26,6 +32,7 @@ from tests.bucket_en_el_navegador import (
     esperar,
     fotos,
 )
+from tests.navegador import se_alcanza_con_el_dedo
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -49,13 +56,17 @@ def pagina(navegador, settings, h, archivos_en_memoria, subidas):
     return pagina
 
 
-@pytest.fixture
-def controles(pagina):
+def _controles(pagina) -> Controles:
     return Controles(
         selector=pagina.locator("[data-fotos]"),
         boton=registrar(pagina),
         estado=pagina.locator("[data-estado-fotos]"),
     )
+
+
+@pytest.fixture
+def controles(pagina):
+    return _controles(pagina)
 
 
 def _listas(pagina):
@@ -350,3 +361,113 @@ def test_el_boton_deshabilitado_por_otro_motivo_sigue_asi_al_terminar(pagina, co
     controles.dice("1 de 5 fotos listas.")
     expect(controles.selector).to_be_enabled()
     expect(controles.boton).to_be_disabled()
+
+
+# ───── Quitar una antes de registrar ─────
+
+
+@pytest.fixture
+def en_blanco(navegador, settings, h, archivos_en_memoria):
+    """La hoja sin nada escrito, con el dedo por puntero, C en 75 % y las fotos a la vista, con sus
+    controles."""
+    ya_en(h, h.c, 75, ("30", "40", "M2"))
+    admitir_el_bucket(settings)
+    pagina = abrir(navegador, h.residente, h, dedo=True)
+    con_el_bucket_en_memoria(pagina, archivos_en_memoria)
+    pagina.locator("[data-plegable=fotos] summary").click()
+    return pagina, _controles(pagina)
+
+
+def _quitar(pagina, foto: int):
+    return pagina.get_by_role("button", name=f"Quitar foto {foto}", exact=True)
+
+
+def _error(pagina):
+    return pagina.locator("[data-error-envio]")
+
+
+def test_la_foto_que_se_quita_no_viaja_y_las_demas_si(en_blanco, h, archivos_en_memoria):
+    pagina, controles = en_blanco
+    escribir(pagina, h.a, "18")
+    pagina.select_option("#maistro", str(h.maistro.pk))
+    controles.elegir(fotos(3))
+    controles.dice("3 de 5 fotos listas.")
+    assert se_alcanza_con_el_dedo(_quitar(pagina, 1))
+
+    _quitar(pagina, 2).click()
+
+    controles.dice("2 de 5 fotos listas.")
+    vistas = pagina.locator("[data-vistas] img")
+    assert [vista.get_attribute("alt") for vista in vistas.all()] == ["Foto 1", "Foto 2"]
+    expect(_quitar(pagina, 2)).to_be_focused()  # el de la que tomó su lugar
+
+    mandar(pagina)
+    captura = CapturaDeAvance.objects.filter(partida=h.a).latest("id")
+    primera, _, tercera = archivos_en_memoria.objetos
+    assert [foto.clave for foto in captura.fotos.order_by("pk")] == [primera, tercera]
+
+
+def test_la_que_se_quita_deja_su_lugar_a_otra(en_blanco):
+    pagina, controles = en_blanco
+    controles.elegir(fotos(5))
+    controles.dice("5 de 5 fotos listas.")
+
+    _quitar(pagina, 5).click()
+    expect(_quitar(pagina, 4)).to_be_focused()  # era la última: el de la anterior
+    controles.elegir(fotos(1, "nueva"))
+
+    controles.dice("5 de 5 fotos listas.")
+
+
+def test_al_quitar_la_unica_el_foco_vuelve_a_la_entrada(en_blanco):
+    pagina, controles = en_blanco
+    controles.elegir(fotos(1))
+    controles.dice("1 de 5 fotos listas.")
+
+    _quitar(pagina, 1).click()
+
+    controles.dice("0 de 5 fotos listas.")
+    expect(pagina.locator("[data-vistas] input[name=foto]")).to_have_count(0)
+    expect(controles.selector).to_be_focused()
+
+
+def test_el_aviso_de_que_faltan_las_fotos_se_va_con_la_primera(en_blanco, h):
+    pagina, controles = en_blanco
+    escribir(pagina, h.a, "18")
+    pagina.select_option("#maistro", str(h.maistro.pk))
+    registrar(pagina).click()
+    expect(_error(pagina)).to_have_text("Lo que sube pide de 1 a 5 fotos.")
+
+    controles.elegir(fotos(1))
+    controles.dice("1 de 5 fotos listas.")
+
+    expect(_error(pagina)).to_be_hidden()
+
+
+def test_con_la_primera_foto_lo_demas_que_falta_se_sigue_diciendo(en_blanco, h):
+    pagina, controles = en_blanco
+    escribir(pagina, h.a, "18")
+    escribir(pagina, h.c, "20")  # baja de 75 % a 50 %
+    pagina.select_option("#maistro", str(h.maistro.pk))
+    registrar(pagina).click()
+    expect(_error(pagina)).to_have_text(
+        "Lo que baja pide motivo y lo que sube pide de 1 a 5 fotos."
+    )
+
+    controles.elegir(fotos(1))
+    controles.dice("1 de 5 fotos listas.")
+
+    expect(_error(pagina)).to_be_visible()
+    expect(_error(pagina)).to_have_text("Lo que baja pide motivo.")
+
+
+def test_la_primera_foto_no_se_lleva_un_aviso_de_otra_cosa(en_blanco, h):
+    pagina, controles = en_blanco
+    escribir(pagina, h.a, "18")
+    registrar(pagina).click()
+    expect(_error(pagina)).to_have_text("Elige el maistro mayor que hizo el trabajo.")
+
+    controles.elegir(fotos(1))
+    controles.dice("1 de 5 fotos listas.")
+
+    expect(_error(pagina)).to_be_visible()
