@@ -49,7 +49,7 @@
         <input type="hidden" name="obra" value="{{ por_confirmar.pk }}">
         <input type="hidden" name="confirmado" value="{{ huella }}">
         <div class="acciones">
-          <button type="submit" class="boton">Son el mismo: conectar {{ por_confirmar.nombre }}</button>
+          <button type="submit" class="boton">Son el mismo: conectar<span class="solo-lector"> {{ por_confirmar.nombre }}</span></button>
           <a class="boton boton--secundario" href="{% url 'almacen:almacen' almacen.pk %}">No conectar</a>
         </div>
       </form>

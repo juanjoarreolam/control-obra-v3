@@ -813,9 +813,11 @@ _CANDADOS_CON_ALTAS = _MOLDE.replace(
 def preparar_existencias(insumos) -> None:
     """Crea las existencias que falten de `insumos`, todas en una consulta. La unidad de trabajo lo
     hace sola; quien va a abrir una por insumo (la captura del conteo) lo pide antes, para que
-    ninguna tenga que crear la suya."""
+    ninguna tenga que crear la suya. En una transacción: las ligas siguen compartidas al crearlas, y
+    nadie borra el almacén de una obra que se conecta a otro (`almacenes.conectar`)."""
     if insumos:
-        _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
+        with transaction.atomic():
+            _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
 
 
 def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:

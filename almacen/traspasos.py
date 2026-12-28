@@ -46,7 +46,9 @@ trabajo del almacén con las dos obras, los insumos del origen y los que ya exis
 todos de entrada (la unidad de Opus del destino se compara con su fila ya tomada: publicar no la
 cambia mientras tanto); las altas en el destino se crean al final, por clave, y su existencia no
 entra a la unidad (la crea recibir, que es quien la mueve), para que dos envíos que dan de alta las
-mismas claves no se esperen uno al otro. Recibir bloquea el traspaso y luego abre la unidad con los
+mismas claves no se esperen uno al otro. Por esas altas la unidad comparte también el almacén del
+destino (`altas_en`): ninguna obra que tenga la clave en otra unidad se conecta a él mientras tanto.
+Recibir bloquea el traspaso y luego abre la unidad con los
 insumos del destino que llegaron.
 """
 
@@ -104,7 +106,9 @@ def enviar(
     claves = [renglon.insumo.clave for renglon in renglones]
     ya_estan = list(Insumo.objects.filter(obra=destino, clave__in=claves))
     enviados = [renglon.insumo for renglon in renglones]
-    with libro.unidad_de_trabajo(enviados + ya_estan, obras=[origen, destino]) as trabajo:
+    with libro.unidad_de_trabajo(
+        enviados + ya_estan, obras=[origen], altas_en=[destino]
+    ) as trabajo:
         # Releídos ya bloqueados: la publicación del destino pudo cambiarlos mientras tanto.
         releidos = Insumo.objects.filter(pk__in=[insumo.pk for insumo in ya_estan])
         en_destino = {insumo.clave: insumo for insumo in releidos}
