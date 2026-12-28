@@ -25,6 +25,7 @@ Usuario = get_user_model()
 
 SIN_PERMISO = {"es_administrador": False}
 DESACTIVADO = {"is_active": False}
+SIN_SU_PERMISO = "Cambió a beto: Administrador: sí → no."
 SIN_ADMINISTRADOR = re.escape("Debe quedar al menos un administrador activo.")
 
 
@@ -66,7 +67,7 @@ def test_de_dos_cambios_a_la_vez_que_dejarian_cero_administradores_uno_se_rechaz
         segundo.resultado()
     assert activos() == ["ana"]
     (cambio,) = cambios()
-    assert cambio.startswith("Cambió a beto:")
+    assert cambio == ("Dio de baja a beto." if a_beto == DESACTIVADO else SIN_SU_PERMISO)
 
 
 def test_dos_cambios_a_la_vez_toman_los_candados_en_el_mismo_orden_y_los_dos_terminan():
@@ -147,7 +148,7 @@ def test_restablecer_una_contrasena_y_un_cambio_a_la_vez_no_se_traban(monkeypatc
     assert beto.debe_cambiar_contrasena
     assert Usuario.objects.get(pk=carla.pk).first_name == "Carla"
     assert sorted(cambios()) == [
-        "Cambió a carla: first_name:  → Carla.",
+        "Cambió a carla: Nombre: (vacío) → Carla.",
         "Restableció la contraseña de beto.",
     ]
 
@@ -177,7 +178,7 @@ def test_uno_por_uno_el_segundo_cambio_que_dejaria_cero_administradores_se_recha
 
     assert activos() == ["ana"]
     (cambio,) = cambios()
-    assert cambio.startswith("Cambió a beto:")
+    assert cambio == SIN_SU_PERMISO
 
 
 def test_quien_recibe_el_permiso_mientras_otro_cambio_espera_cuenta_como_administrador(

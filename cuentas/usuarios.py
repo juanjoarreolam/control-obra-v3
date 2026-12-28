@@ -8,13 +8,22 @@ emergencias técnicas (ADR 0004).
 Restablecer una contraseña, dar de baja a alguien y reactivarlo envían una señal
 (`contrasena_restablecida`, `dado_de_baja`, `reactivado`) para que `obras` avise a dirección
 (ADR 0002).
+
+Los roles se dan por obra, en una página de `obras`, más arriba en las capas: `cuentas` no nombra
+sus rutas, y `obras` registra al arrancar cómo se llega a ella.
+
+    registrar_pagina_de_roles(pagina) -> la anterior   # pagina(usuario) -> su URL
+    pagina_de_roles(usuario) -> str                    # vacía si nadie la registró
 """
+
+from collections.abc import Callable
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.dispatch import Signal
+from django.utils.text import capfirst
 
 from cuentas import historial
 from cuentas.lo_mostrado import lo_que_queda
@@ -39,8 +48,25 @@ CAMPOS_EDITABLES = (
     "es_administrador",
 )
 
+PaginaDeRoles = Callable[[object], str]
+
+_pagina_de_roles: PaginaDeRoles | None = None
+
 SIN_ADMINISTRADOR = "Debe quedar al menos un administrador activo."
 SOLO_SUPERUSUARIOS = "A los superusuarios y a los usuarios staff solo los cambia un superusuario."
+
+
+def registrar_pagina_de_roles(pagina: PaginaDeRoles | None) -> PaginaDeRoles | None:
+    """La llama `obras` al arrancar (y una prueba, para poner otra y restaurar la anterior, que
+    devuelve)."""
+    global _pagina_de_roles
+    anterior, _pagina_de_roles = _pagina_de_roles, pagina
+    return anterior
+
+
+def pagina_de_roles(usuario) -> str:
+    """Dónde se le dan y se le quitan los roles a `usuario`."""
+    return _pagina_de_roles(usuario) if _pagina_de_roles else ""
 
 
 def puede_cambiar(quien, usuario) -> bool:
@@ -90,9 +116,8 @@ def cambiar(quien, usuario, *, mostrado: dict | None = None, **nuevos) -> dict:
         setattr(actual, campo, nuevos[campo])
     _validar_que_queda_un_administrador(actual)
     actual.save(update_fields=list(diferencias))
-    resumen = "; ".join(f"{campo}: {a} → {d}" for campo, (a, d) in diferencias.items())
     historial.registrar(
-        quien, f"Cambió a {actual.username}: {resumen}.", usuario=actual, detalle=diferencias
+        quien, _lo_que_cambio(actual, diferencias), usuario=actual, detalle=diferencias
     )
     if "is_active" in diferencias:
         senal = reactivado if actual.is_active else dado_de_baja
@@ -141,6 +166,27 @@ def _validar_que_queda_un_administrador(usuario) -> None:
     otros = get_user_model().objects.filter(es_administrador=True, is_active=True)
     if not otros.exclude(pk=usuario.pk).exists():
         raise ValidationError(SIN_ADMINISTRADOR)
+
+
+def _lo_que_cambio(usuario, diferencias: dict) -> str:
+    """El renglón del historial: la baja y la reactivación por su nombre; los demás datos, con la
+    etiqueta con que se capturan."""
+    datos = "; ".join(
+        f"{capfirst(usuario._meta.get_field(campo).verbose_name)}: {_dicho(a)} → {_dicho(d)}"
+        for campo, (a, d) in diferencias.items()
+        if campo != "is_active"
+    )
+    if "is_active" not in diferencias:
+        return f"Cambió a {usuario.username}: {datos}."
+    hizo = "Reactivó" if usuario.is_active else "Dio de baja"
+    tambien = f" También cambió {datos}." if datos else ""
+    return f"{hizo} a {usuario.username}.{tambien}"
+
+
+def _dicho(valor) -> str:
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    return str(valor) if valor not in (None, "") else "(vacío)"
 
 
 def _legible(valor):

@@ -98,6 +98,10 @@ class FormularioDeUsuario(ConLoMostrado, forms.ModelForm):
         model = Usuario
         fields = ["first_name", "last_name", "email", "telefono", "is_active", "es_administrador"]
         labels = {"is_active": "Activo"}
+        help_texts = {
+            "is_active": "Desmárcalo para darlo de baja: ya no podrá entrar. Lo que capturó se "
+            "queda."
+        }
 
 
 class FormularioDeRestablecimiento(forms.Form):
