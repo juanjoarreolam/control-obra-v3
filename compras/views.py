@@ -31,8 +31,9 @@ al mismo insumo, lote y vista; sin JavaScript, con enlaces y un envío. «Quitar
 (`quitar_insumo`) quita todos los renglones del elegido y vuelve al primer insumo que quede. En la
 propuesta se ve lo propuesto (también por insumo, en la lista) y, si el programa cambió desde que
 se generó o control de obra cerró después el saldo inicial de avance, el aviso de cada motivo y
-los renglones marcados. La lista y la tabla de lotes marcan lo que rebasa el saldo y lo que el
-programa cambió.
+los renglones marcados; si se generó sin restar la existencia (la obra comparte almacén), bajo el
+encabezado del insumo, cuánto hay hoy (`propuestas.sin_restar`). La lista y la tabla de lotes
+marcan lo que rebasa el saldo y lo que el programa cambió.
 
 La página de unidades (`unidades_de`) es de la clave de un insumo y su unidad de Opus: se entra
 por un insumo, pero muestra las unidades que comparten todas las obras, con su historial y su
@@ -260,6 +261,9 @@ def _por_insumo(request, contexto, *, por_que=None):
         "insumo": insumo,
         "lote": lote,
         "edicion": edicion,
+        "sin_restar": (
+            propuestas.sin_restar(contexto["requisicion"], insumo.insumo) if insumo else None
+        ),
         "fuera_del_lote": fuera_del_lote,
         # «Otra unidad…» del selector de la edición (y su ventana): vacía si no da de alta
         # unidades. También al leer: «Editar cantidades» con JavaScript abre la edición sin

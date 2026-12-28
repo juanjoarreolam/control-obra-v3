@@ -51,7 +51,8 @@
     <section class="seccion" aria-labelledby="insumos">
       <div class="seccion__cab">
         <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ filas|length }}</span></h2>
-      </div>
+      </div>{% if almacen_comun %}
+      <p class="mensaje mensaje--info" data-almacen-comun>La existencia es la del almacén común, la misma para todas sus obras: al generar la requisición propuesta no se resta.</p>{% endif %}
       <div class="tabla tabla--suministros">
         <table>
           <thead>

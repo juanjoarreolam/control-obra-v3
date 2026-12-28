@@ -8,6 +8,7 @@ cuál es el de cada obra.
     obras(almacen) -> list[Obra]              # las que surte, por nombre
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
     nace_con(obra) -> Almacen                 # el suyo, al darla de alta (lo llama `almacen.apps`)
+    compartir(obras) -> {obra_pk: almacen_pk} # `ligas`, sin que cambien hasta confirmar
     asegurar(obras) -> {obra_pk: almacen_pk}  # `ligas`, y le da el suyo a la que no tenga
     renombrar_con_la_obra(obra_pk, antes)     # tras renombrar la obra (también `almacen.apps`)
 
@@ -34,13 +35,19 @@ almacén como único candado: nadie toma un almacén con una obra ya tomada (ADR
 import re
 from itertools import count
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import BigIntegerField, Exists, F, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from almacen.models import Almacen, ObraDelAlmacen
 from obras.models import Obra
 from presupuesto.models import Insumo
+
+# Django no trae FOR SHARE. Por pk, como todo candado de estas filas (ADR 0010).
+_LIGAS_COMPARTIDAS = f"""
+SELECT obra_id, almacen_id FROM "{ObraDelAlmacen._meta.db_table}"
+WHERE obra_id = ANY(%s) ORDER BY obra_id FOR SHARE
+"""
 
 
 def de(obra) -> Almacen:
@@ -54,6 +61,15 @@ def ligas(obras) -> dict[int, int]:
         .order_by("obra_id")
         .values_list("obra_id", "almacen_id")
     )
+
+
+def compartir(obras) -> dict[int, int]:
+    """`ligas(obras)` tomadas `FOR SHARE`: hasta el fin de la transacción ninguna de esas obras
+    cambia de almacén, y no estorba a quien también las comparte. Si alguien la está cambiando,
+    espera y da la nueva."""
+    with connection.cursor() as cursor:
+        cursor.execute(_LIGAS_COMPARTIDAS, [sorted(obras)])
+        return dict(cursor.fetchall())
 
 
 def asegurar(obras) -> dict[int, int]:

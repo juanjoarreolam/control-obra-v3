@@ -4,8 +4,9 @@ de existencias o de insumos en otro lado, o un movimiento con el atajo de un ins
 propia unidad si no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien
 llama. Al almacén lo bloquea solo `almacen.almacenes` (enmienda del 2026-12-28 al ADR 0010).
 
-Los insumos los toma `FOR SHARE`, que Django no trae: va en SQL directo, que las guardas de
-`select_for_update` no ven. Por eso ningún otro module escribe un candado en SQL (`EN_SQL`).
+Los insumos y las ligas que se comparten van `FOR SHARE`, que Django no trae: en SQL directo, que
+las guardas de `select_for_update` no ven. Por eso solo el libro y `almacen.almacenes` escriben un
+candado en SQL (`EN_SQL`).
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
@@ -44,19 +45,20 @@ from tests.arquitectura import CAPAS
 RAIZ = Path(__file__).resolve().parent.parent
 APPS = CAPAS
 EL_LIBRO = "almacen/libro.py"
+LOS_ALMACENES = "almacen/almacenes.py"
 EL_CONTRATO = "cobro/contratos.py"
 EL_PROVEEDOR = "compras/proveedores.py"
 # Lo que bloquea solo su module: {modelo: (su module, cómo lo nombra el hallazgo)}. La compra
 # previa, la cotización y el maistro, para que el historial diga lo que de verdad había.
 SU_MODULE = {
     "Existencia": (EL_LIBRO, "la existencia"),
-    "Almacen": ("almacen/almacenes.py", "el almacén"),
+    "Almacen": (LOS_ALMACENES, "el almacén"),
     "CompraPrevia": ("compras/previas.py", "la compra previa"),
     "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
     "Maistro": ("obras/maistros.py", "el maistro"),
 }
 # Los únicos que escriben un candado en SQL directo.
-EN_SQL = {EL_LIBRO}
+EN_SQL = {EL_LIBRO, LOS_ALMACENES}
 _CANDADO_EN_SQL = re.compile(r"\bFOR\s+(NO\s+KEY\s+|KEY\s+)?(UPDATE|SHARE)\b", re.IGNORECASE)
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
 DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
@@ -349,18 +351,18 @@ def test_solo_su_module_bloquea_la_existencia_el_almacen_y_lo_que_se_corrige():
     # Control: su module sí las bloquea, para leer ya tomado lo que se corrige.
     # (La existencia la toma el libro en SQL directo: lo ve la guarda de abajo.)
     for modelo, (suyo, _) in SU_MODULE.items():
-        if suyo in EN_SQL:
+        if modelo == "Existencia":
             continue
         assert len(_candados_de(modelo, (RAIZ / suyo).read_text(encoding="utf-8"))) == 1, modelo
 
 
-def test_solo_el_libro_escribe_un_candado_en_sql():
+def test_solo_el_libro_y_los_almacenes_escriben_un_candado_en_sql():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_en_sql(r, c)]
 
     assert encontrados == []
-    # Control: el del libro (la existencia y los insumos, en una constante) se vería en otro module.
-    del_libro = (RAIZ / EL_LIBRO).read_text(encoding="utf-8")
-    assert candados_en_sql("almacen/otro.py", del_libro)
+    # Control: los suyos (en constantes) se verían en otro module.
+    for suyo in EN_SQL:
+        assert candados_en_sql("almacen/otro.py", (RAIZ / suyo).read_text(encoding="utf-8")), suyo
 
 
 def test_las_guardas_del_contrato_y_del_proveedor_ven_el_nombre_con_que_se_importa():

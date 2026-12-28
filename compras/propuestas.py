@@ -4,10 +4,12 @@ semana de la obra. `compras` no conoce el programa: lo que se propone lo calcula
 
     de(obra, semana) -> Requisicion | None          # la propuesta sin enviar de esa semana
     de_la_obra(obra) -> QuerySet[Requisicion]        # las propuestas sin enviar, por semana
-    crear(obra, semana, propuestos, *, necesidades, avance=None, reemplazar=False) -> Requisicion
+    crear(obra, semana, propuestos, *, necesidades, avance=None, resta_existencia=True,
+          reemplazar=False) -> Requisicion
     Propuesto(insumo, partida, cantidad)             # un renglón, en unidad de Opus
     necesidades_al_generar(propuesta) -> {(pk del insumo, pk de la partida): Decimal}
     avance_al_generar(propuesta) -> {(pk de la partida, pk del lote): paso}
+    sin_restar(requisicion, insumo) -> SinRestar | None  # la existencia que no se restó
 
     registrar_revision(fuente | None) -> fuente anterior | None
     revision(requisicion) -> Revision | None         # ¿cambió lo que pide desde que se generó?
@@ -37,6 +39,12 @@ de avance después de generarla, y la pantalla dice un aviso por motivo y marca 
 dos.
 Con el saldo inicial de avance de la obra abierto, la revisión trae su aviso y ningún enlace para
 generarla de nuevo; la pantalla lo dice arriba.
+
+**La existencia que no se restó** (spec #210). En una obra que comparte almacén, lo propuesto no
+descuenta la existencia; quien genera lo dice (`resta_existencia`) y la propuesta lo guarda en
+`Requisicion.programa` (`existencia_sin_restar`). Sin esa marca, sí se restó: la llevan solo las que
+no. `sin_restar` da entonces, mientras no se envíe, lo que hay hoy del insumo. Manda la marca y no
+si la obra comparte hoy: conectarla o separarla no cambia cómo se hizo la cuenta de la que ya había.
 """
 
 from collections.abc import Callable
@@ -46,7 +54,7 @@ from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 
-from almacen import unidades
+from almacen import almacenes, libro, unidades
 from almacen.models import TipoDeDocumento, UnidadDeCompra
 from almacen.unidades import OPUS, Cantidad, Unidad
 from compras import requisiciones, saldo
@@ -105,6 +113,16 @@ class Revision:
     cierre: bool = False
 
 
+@dataclass(frozen=True)
+class SinRestar:
+    """Lo que hay hoy de un insumo, en unidad de Opus, en el almacén de la obra de una propuesta
+    que no lo restó. `comun`: si ese almacén surte hoy también a otra obra (puede ya no ser así, si
+    la obra se separó después de generarla)."""
+
+    existencia: Decimal
+    comun: bool
+
+
 def de(obra, semana: date) -> Requisicion | None:
     return Requisicion.objects.filter(
         obra=obra, semana=semana, estado=EstadoDeRequisicion.PROPUESTA
@@ -125,13 +143,15 @@ def crear(
     *,
     necesidades: dict[tuple[int, int], Decimal],
     avance: dict[tuple[int, int | None], int] | None = None,
+    resta_existencia: bool = True,
     reemplazar: bool = False,
 ) -> Requisicion:
     """La propuesta de la `semana` con un renglón por cada `Propuesto`. `necesidades` y
     `avance` se guardan para la revisión (`necesidades_al_generar`, `avance_al_generar`) en
     `Requisicion.programa`, que guarda también lo que propuso el programa, exacto y por insumo y
     partida de control (`Requisicion.propuso`): de ahí se vuelve a sacar el «Propuesto: X» de un
-    renglón (`cantidad_propuesta`) al pasarlo a otra unidad.
+    renglón (`cantidad_propuesta`) al pasarlo a otra unidad. `resta_existencia`: si a las cantidades
+    de `propuestos` ya se les restó la existencia; si no, también se guarda (`sin_restar`).
 
     Si ya hay una, `YaHayPropuesta` o, con `reemplazar`, la borra con sus renglones y arma la
     nueva (que no conserva nada de la anterior). Sin nada que proponer, `PropuestaRechazada`.
@@ -146,7 +166,7 @@ def crear(
     )
     if anterior is not None and not reemplazar:
         raise YaHayPropuesta(anterior)
-    _validar(obra, propuestos, semana)
+    _validar(obra, propuestos, semana, resta_existencia)
     if anterior is not None:
         anterior.delete()
     try:
@@ -168,6 +188,7 @@ def crear(
                     "propuesto": {
                         f"{uno.insumo.pk}:{uno.partida.pk}": str(uno.cantidad) for uno in propuestos
                     },
+                    **({} if resta_existencia else {_SIN_RESTAR: True}),
                 },
             )
     except IntegrityError:  # Otro la generó al mismo tiempo.
@@ -212,11 +233,16 @@ def _como_se_escribe(
     return None, exacta
 
 
-def _validar(obra, propuestos: list[Propuesto], semana: date) -> None:
+def _validar(obra, propuestos: list[Propuesto], semana: date, resta_existencia: bool) -> None:
     if not propuestos:
+        lo_cubre = (
+            "la existencia y lo pedido sin recibir ya lo cubren"
+            if resta_existencia
+            else "lo pedido sin recibir ya lo cubre"
+        )
         raise PropuestaRechazada(
             f"La semana del {fecha(semana)} no deja nada que requisitar: el programa no pide "
-            "insumos o la existencia y lo pedido sin recibir ya lo cubren."
+            f"insumos o {lo_cubre}."
         )
     cargos = vigente.admite_cargos(obra.pk, list({p.partida for p in propuestos}))
     for uno in propuestos:
@@ -244,6 +270,19 @@ def avance_al_generar(propuesta: Requisicion) -> dict[tuple[int, int | None], in
         partida, lote = clave.split(":")
         resultado[(int(partida), int(lote) if lote else None)] = paso
     return resultado
+
+
+# La llave de `Requisicion.programa` de la propuesta a la que no se le restó la existencia.
+_SIN_RESTAR = "existencia_sin_restar"
+
+
+def sin_restar(requisicion: Requisicion, insumo: Insumo) -> SinRestar | None:
+    """Lo que hay hoy de `insumo` (de la obra de la requisición) en su almacén, si es una propuesta
+    sin enviar que se generó sin restarlo; si no, None, sin consultar nada."""
+    if not requisicion.es_propuesta or not (requisicion.programa or {}).get(_SIN_RESTAR):
+        return None
+    comun = almacenes.comun(requisicion.obra) is not None
+    return SinRestar(libro.existencia(insumo), comun)
 
 
 Fuente = Callable[[Requisicion], Revision]

@@ -116,7 +116,9 @@
                   {% if cancela %}<button type="button" class="boton boton--secundario" popovertarget="cancelar-insumo" data-cancelar-insumo>Cancelar lo por pedir</button>{% endif %}
                 </div>
                 {% endif %}{% endif %}
-              </div>
+              </div>{% if sin_restar %}
+              {% comment %}La propuesta que se generó sin restar la existencia (`propuestas.sin_restar`): cuánto hay hoy, en unidad de Opus; lo que se leería «0» se dice como que no hay. Si la obra ya se separó del almacén común, el almacén es el suyo.{% endcomment %}
+              {% with almacen=sin_restar.comun|yesno:"común,de la obra" hay=sin_restar.existencia|cifra %}<p class="mensaje mensaje--info" data-existencia-sin-restar>{% if hay != "0" %}Hay {{ hay }} {{ insumo.insumo.unidad }} en el almacén {{ almacen }}: no se restaron.{% else %}Hoy no hay existencia en el almacén {{ almacen }}. La propuesta no la resta.{% endif %}</p>{% endwith %}{% endif %}
               {% if edicion %}
                 {% if edicion.non_field_errors %}<p class="mensaje mensaje--error" role="alert" data-error-de-la-edicion>{{ edicion.non_field_errors|join:" " }}</p>{% endif %}
                 <div class="por-insumo__motivo" data-motivo>{{ edicion.motivo.as_field_group }}</div>
