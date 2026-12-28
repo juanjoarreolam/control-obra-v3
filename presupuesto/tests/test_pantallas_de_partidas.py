@@ -24,14 +24,17 @@ from presupuesto.tests.utiles import (
     con_nombres,
     con_un_concepto_fuera_de_los_lotes,
     concepto_del_muro,
+    de_cada_posicion,
     edificio_4_en_lugar_del_3,
     modificado_en_opus,
     muro,
     muros_del_edificio_1_al_2,
     muros_dentro_de_la_cimentacion,
+    partida_de_opus,
     prototipo_de_cuatro_niveles,
     prototipo_de_muros,
     publicar_sintetico,
+    rama_modelo_rehecha,
     renglon_de_opus,
 )
 from tests.elementos import elemento, elementos, etiqueta, texto
@@ -155,6 +158,37 @@ def test_quitar_pregunta_antes_y_dice_en_cuantos_lotes(client, presupuesto, cont
 
     assert _mensajes(respuesta) == ["Muros quitada en 3 lotes."]
     assert PartidaDeControl.objects.count() == 0
+
+
+def _dos_de_una_posicion_en_el_edificio_1(obra, control):
+    """El «Muro N1» del Edificio 3 (3020) pasa al Edificio 1 rehecho, que ya tiene el suyo
+    (51020): los dos quedan de más, y el 51020 manda en la posición (como en
+    `test_partidas_con_usos`)."""
+    presupuesto = rama_modelo_rehecha(obra, control)
+    publicar_sintetico(obra, con_edificios(4, rehechos=(1,), movidos={3020: 51000}))
+    return presupuesto
+
+
+def test_quitar_una_partida_de_mas_dice_solo_su_lote(client):
+    presupuesto, lotes = con_control_de_obra(client, _dos_de_una_posicion_en_el_edificio_1)
+    de_mas, sin_repetir = partida_de_opus(51020), partida_de_opus(3030)
+    url = _url(presupuesto, lote=lotes[51000].pk)
+
+    en_el_1 = client.get(url).text
+    en_la_modelo = client.get(_url(presupuesto)).text
+
+    cual = f"#quitar-partida-{de_mas.pk}-cual"
+    dice = texto(elemento(_ventana_de_quitar(en_el_1, de_mas), cual))
+    assert dice.startswith("Se quita «Muro N1» en Entrega de Edificio 1. ")
+    # Control: el «Muro N2» de la rama modelo, sin repetir, se quita de su posición entera.
+    cual = f"#quitar-partida-{sin_repetir.pk}-cual"
+    dice = texto(elemento(_ventana_de_quitar(en_la_modelo, sin_repetir), cual))
+    assert dice.startswith("Se quita «Muro N2» en los 4 lotes. ")
+
+    respuesta = client.post(url, {"quitar": de_mas.pk}, follow=True)
+
+    assert _mensajes(respuesta) == ["Muro N1 quitada."]
+    assert de_cada_posicion(presupuesto)["Muro N1"] == [3020, 2020, 4020]
 
 
 def test_quien_solo_ve_presupuestos_ve_las_partidas_pero_no_las_elige(client, presupuesto):

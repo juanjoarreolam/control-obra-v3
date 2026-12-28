@@ -14,6 +14,8 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 
 from cuentas import enviados
+from cuentas.acciones import Accion
+from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente, viviendas
 from presupuesto.acceso import LOTES, PARTIDAS
@@ -53,6 +55,7 @@ def lote(request, pk):
         "lote": elegido,
         "presupuesto": presupuesto,
         "obra": obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, obra),
         "retirado": not vigente.lotes(presupuesto, solo=[elegido]),
         "ve_arbol": ve_arbol,
         "form": form,
@@ -176,6 +179,7 @@ def viviendas_del_prototipo(request, pk):
     contexto = {
         "presupuesto": elegido,
         "obra": obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, obra),
         "edita": edita,
         "prototipo": prototipo,
         "capturado": capturado.items(),
@@ -221,5 +225,11 @@ def lotes(request, obra_pk):
     LOTES.exigir(request.user, obra)
     filtro = ficha_del_lote.FiltroDeLotes(obra, request.GET)
     filas = ficha_del_lote.lotes_de_la_obra(obra, **filtro.elegidos)
-    contexto = {**filtro.contexto, "obra": obra, "filas": filas, "grupos": filtro.grupos(filas)}
+    contexto = {
+        **filtro.contexto,
+        "obra": obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, obra),
+        "filas": filas,
+        "grupos": filtro.grupos(filas),
+    }
     return render(request, "presupuesto/lotes.html", contexto)

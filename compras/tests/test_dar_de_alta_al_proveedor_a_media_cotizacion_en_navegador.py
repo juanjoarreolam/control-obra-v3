@@ -160,6 +160,44 @@ def test_irse_a_otra_pantalla_olvida_lo_capturado(navegador, g):
     expect(pagina.locator("input[name=dias_de_entrega]")).to_have_value("")
 
 
+@pytest.mark.parametrize("como", ["recargar", "abrirla otra vez"])
+def test_si_la_otra_pantalla_no_llego_la_captura_no_vuelve_con_lo_anotado(navegador, g, como):
+    """La carga de la otra pantalla se detuvo y la captura sigue ahí. Al recargarla, o al entrar
+    otra vez a ella, llega en blanco: solo se repone al regresar de la otra."""
+    pagina = _abrir(navegador, g, g.nueva)
+    _capturar(pagina, g)
+    pagina.route(f"**{reverse('compras:proveedores')}**", lambda ruta: ruta.abort("aborted"))
+    with pagina.expect_event("requestfailed"):
+        pagina.get_by_role("link", name="Dar de alta otro proveedor").click()
+    _sigue_lo_capturado(pagina, g)  # control: sigue en la captura, con lo suyo
+
+    if como == "recargar":
+        pagina.reload()
+    else:
+        pagina.goto(g.nueva)
+
+    expect(_precio(pagina, g.arena)).to_have_value("")
+    expect(pagina.locator("input[name=dias_de_entrega]")).to_have_value("")
+
+
+def test_atras_deja_lo_que_devuelve_el_navegador_y_no_lo_anotado(navegador, g):
+    """Dos capturas en la misma pestaña: la primera, solo con la arena a $3,400; de la segunda, con
+    todo lo demás, se sale a dar de alta al proveedor. «Atrás» hasta la primera la deja como
+    estaba."""
+    pagina = _abrir(navegador, g, g.nueva)
+    _precio(pagina, g.arena).fill("3400")
+    pagina.goto(reverse("compras:cotizaciones", args=[g.obra.pk]))
+    pagina.goto(g.nueva)
+    _capturar(pagina, g)
+    _a_dar_de_alta(pagina)
+
+    pagina.evaluate("history.go(-3)")
+    _llega_a(pagina, g.nueva)
+
+    expect(_precio(pagina, g.arena)).to_have_value("3400")
+    expect(pagina.locator("input[name=dias_de_entrega]")).to_have_value("")
+
+
 def test_al_corregir_la_captura_regresa_abierta_con_lo_suyo(navegador, g):
     capturada = cotizaciones.capturar(g.compras, g.obra, g.cemex, [Precio(g.arena, D("3400"))])
     ruta = reverse("compras:cotizacion", args=[capturada.pk])

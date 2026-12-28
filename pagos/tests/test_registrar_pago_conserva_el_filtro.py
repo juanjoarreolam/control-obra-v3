@@ -14,6 +14,7 @@ from html import unescape
 import pytest
 from django.urls import reverse
 
+from compras import empresas
 from compras.models import Transferencia
 from pagos import registrar_pago
 from tests.elementos import elemento, elementos, etiqueta, texto
@@ -103,11 +104,30 @@ def test_un_rechazo_y_un_segundo_envio_conservan_el_filtro(client, c):
     assert primero["Location"] == segundo["Location"] == filtrado
 
 
-@pytest.mark.parametrize("filtro", ["obra=999999", "empresa=x", "obra=&empresa=999999"])
+@pytest.mark.parametrize(
+    "filtro", ["obra=999999", "empresa=x", "obra=&empresa=999999", "empresa=sin"]
+)
 def test_un_filtro_que_no_se_le_ofrece_se_deja_fuera(client, c, filtro):
     client.force_login(c.rosa)
     liga = f"{registrar_pago.direccion(c.encinal, c.bajio, c['F-102'])}&{filtro}"
 
+    assert _miga(client.get(liga).text) == PAGOS
+    assert _registrar(client, liga)["Location"] == PAGOS
+
+
+@pytest.mark.parametrize("cual", ["obra", "empresa"])
+def test_el_filtro_de_una_obra_o_una_empresa_que_no_ve_se_deja_fuera(client, c, cual):
+    """Lupe registra pagos solo en Torre Arce: Bosque Sur existe y Constructora Fresno le debe a
+    un proveedor ahí, pero lo por pagar no se las ofrece."""
+    fresno = empresas.dar_de_alta(c.admin, "Constructora Fresno", clave="CF", rfc="CFR010101AB1")
+    c._pedido(c.g_bosque, fresno, c.bajio, 1, "1160.00")
+    filtro = {"obra": f"obra={c.bosque_sur.pk}", "empresa": f"empresa={fresno.pk}"}[cual]
+    liga = f"{registrar_pago.direccion(c.encinal, c.bajio, c['F-102'])}&{filtro}"
+
+    client.force_login(c.rosa)  # control: a ella, que las ve, la regresa con el filtro
+    assert _miga(client.get(liga).text) == f"{PAGOS}?{filtro}"
+
+    client.force_login(c.lupe)
     assert _miga(client.get(liga).text) == PAGOS
     assert _registrar(client, liga)["Location"] == PAGOS
 
