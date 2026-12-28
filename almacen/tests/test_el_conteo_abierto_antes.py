@@ -5,133 +5,23 @@ ahora. Cada caso abre la pantalla, guarda como otra persona y envía el formular
 En Torre Arce, Pedro abre un conteo con el cemento (2,000 KG, con «1 BULTO = 50 KG»), la arena
 (15 m3), la grava (9 m3) y la malla (10 m2), sin contar. Ana y Beto lo capturan."""
 
-import re
-from dataclasses import dataclass
 from decimal import Decimal as D
 
 import pytest
-from django.contrib.auth.base_user import AbstractBaseUser
-from django.test import Client
 from django.urls import reverse
 
 from almacen import conteos, libro, unidades
-from almacen.cifras import exacta
-from almacen.models import Conteo, EstadoDeConteo, RenglonDeConteo, TipoDeDocumento, UnidadDeCompra
+from almacen.models import EstadoDeConteo, TipoDeDocumento, UnidadDeCompra
+from almacen.tests.captura_del_conteo import GUARDADO, UNO_CAMBIO, Escenario, Pantalla, cambio
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from obras.models import Obra
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto.models import Insumo
 from tests import hilos
-from tests.elementos import elegida, elemento, mensajes, texto
-from tests.envio import como_datos, lo_que_manda
+from tests.elementos import mensajes, texto
 
 pytestmark = pytest.mark.django_db
-
-CAPTURA = "[data-captura-del-conteo]"
-GUARDADO = "Se guardó lo contado."
-UNO_CAMBIO = "1 renglón cambió mientras capturabas: no se guardó. Vuelve a revisarlo."
-
-
-def cambio(ahora: str) -> str:
-    return f"Cambió mientras capturabas: {ahora}. Vuelve a revisarlo."
-
-
-@dataclass
-class Escenario:
-    obra: Obra
-    conteo: Conteo
-    insumos: dict[str, Insumo]
-    gente: dict[str, AbstractBaseUser]
-    bulto: UnidadDeCompra
-
-    def renglon(self, nombre: str) -> RenglonDeConteo:
-        return self.conteo.renglones.get(insumo=self.insumos[nombre])
-
-    def cuenta(self, quien: str, nombre: str, cantidad: str | None, unidad=None) -> None:
-        """`quien` ya lo había contado, antes de abrir nadie la pantalla."""
-        cantidad = None if cantidad is None else D(cantidad)
-        conteos.contar(self.gente[quien], self.renglon(nombre), cantidad, unidad=unidad)
-
-    def contado(self, nombre: str) -> str | None:
-        renglon = self.renglon(nombre)
-        return None if renglon.contado is None else f"{exacta(renglon.contado)} {renglon.unidad}"
-
-    def es_autor(self, quien: str) -> bool:
-        return self.gente[quien].pk in conteos.autores(self.conteo)
-
-    def estado(self) -> str:
-        self.conteo.refresh_from_db()
-        return self.conteo.estado
-
-    def abre(self, quien: str) -> "Pantalla":
-        cliente = Client()
-        cliente.force_login(self.gente[quien])
-        respuesta = cliente.get(reverse("almacen:conteo", args=[self.conteo.pk]))
-        return Pantalla(self, cliente, respuesta.text)
-
-
-@dataclass
-class Pantalla:
-    """La captura del conteo como la tiene abierta una persona."""
-
-    e: Escenario
-    cliente: Client
-    html: str
-    redirigio: bool = False
-    a_donde: str = ""  # a qué dirección, si redirigió
-
-    def pk(self, nombre: str) -> int:
-        """El renglón del insumo como lo tiene la pantalla, aunque otro ya lo haya quitado."""
-        fila = elemento(self.html, f"#insumo-{self.e.insumos[nombre].pk}")
-        return int(re.search(r'name="c-(\d+)"', fila)[1])
-
-    def envio(
-        self, cambios: dict[str, str], accion: str = "guardar", quitar: str | None = None
-    ) -> dict:
-        """Lo que manda el formulario tal como se pintó, con lo que la persona escribió:
-        `{insumo: "38 BULTO"}`, o solo la cantidad para no tocar la unidad. Con `quitar` (un
-        insumo), oprime el «Quitar» de su renglón en lugar del botón de `accion`."""
-        boton = {"quitar": self.pk(quitar)} if quitar else {"accion": accion}
-        datos = como_datos(lo_que_manda(self.html, CAPTURA)) | boton
-        for nombre, escrito in cambios.items():
-            pk = self.pk(nombre)
-            cantidad, _, unidad = escrito.partition(" ")
-            assert f"c-{pk}" in datos and f"u-{pk}" in datos
-            datos[f"c-{pk}"] = cantidad
-            if unidad:
-                datos[f"u-{pk}"] = self.e.bulto.pk if unidad == "BULTO" else ""
-        return datos
-
-    def manda(
-        self,
-        cambios: dict[str, str] | None = None,
-        accion: str = "guardar",
-        quitar: str | None = None,
-    ) -> "Pantalla":
-        """La envía y devuelve la pantalla que le contesta."""
-        url = reverse("almacen:conteo", args=[self.e.conteo.pk])
-        envio = self.envio(cambios or {}, accion, quitar)
-        respuesta = self.cliente.post(url, envio, follow=True)
-        assert respuesta.status_code == 200
-        a_donde = respuesta.redirect_chain[-1][0] if respuesta.redirect_chain else ""
-        return Pantalla(self.e, self.cliente, respuesta.text, bool(a_donde), a_donde)
-
-    def mensajes(self) -> list[str]:
-        return mensajes(self.html) if "data-mensajes" in self.html else []
-
-    def _renglon(self, nombre: str) -> str:
-        return elemento(self.html, f"#insumo-{self.e.insumos[nombre].pk}")
-
-    def aviso(self, nombre: str) -> str | None:
-        renglon = self._renglon(nombre)
-        return texto(elemento(renglon, "[data-cambio]")) if "data-cambio" in renglon else None
-
-    def casilla(self, nombre: str) -> tuple[str, str]:
-        """Lo que dice la casilla del renglón y la unidad elegida, por su pk."""
-        pk = self.pk(nombre)
-        datos = dict(lo_que_manda(self.html, CAPTURA))
-        return datos[f"c-{pk}"], elegida(self._renglon(nombre))
 
 
 @pytest.fixture
@@ -177,7 +67,7 @@ def test_se_rechaza_solo_el_renglon_que_otro_cambio_y_lo_demas_se_guarda(e):
     assert vuelve.aviso("Cemento") == cambio("ahora dice 40 BULTO")
     assert vuelve.aviso("Arena") is None
     # A ciegas: ni la existencia ni lo registrado.
-    del_cemento = texto(vuelve._renglon("Cemento"))
+    del_cemento = texto(vuelve.renglon("Cemento"))
     assert "2,000" not in del_cemento and "2000" not in del_cemento
 
 

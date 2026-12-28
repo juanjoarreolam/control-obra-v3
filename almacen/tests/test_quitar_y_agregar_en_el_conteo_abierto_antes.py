@@ -14,14 +14,9 @@ from django.urls import reverse
 
 from almacen import conteos, unidades
 from almacen.models import EstadoDeConteo, RenglonDeConteo
+from almacen.tests.captura_del_conteo import GUARDADO, UNO_CAMBIO, Escenario, cambio
 from almacen.tests.test_ajustes import _con_existencia
-from almacen.tests.test_el_conteo_abierto_antes import (
-    A_LA_VEZ,
-    GUARDADO,
-    UNO_CAMBIO,
-    Escenario,
-    cambio,
-)
+from almacen.tests.test_el_conteo_abierto_antes import A_LA_VEZ
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests import hilos
 

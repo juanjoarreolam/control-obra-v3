@@ -7,89 +7,22 @@ En Arboleda, Pedro contó 500 KG de cemento con 500 registrados («1 BULTO = 50 
 1,500 KG») y 30 m3 de arena con 30. Después entraron 100 KG de cemento: volver a contarlo toma 600.
 Uriel y Ana también capturan, y autorizan si no son autores."""
 
-from dataclasses import dataclass
 from decimal import Decimal as D
 
 import pytest
-from django.contrib.auth.base_user import AbstractBaseUser
-from django.test import Client
 from django.urls import reverse
 
 from almacen import conteos, libro, unidades
-from almacen.models import (
-    Conteo,
-    EstadoDeConteo,
-    RenglonDeConteo,
-    TipoDeDocumento,
-    UnidadDeCompra,
-)
+from almacen.models import Conteo, EstadoDeConteo, TipoDeDocumento
+from almacen.tests.captura_del_conteo import GUARDADO, Escenario, cambio
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_quien_es_el_autor_del_conteo import DEL_ALMACEN, NO_PUEDES
 from obras.tests.utiles import asignar, con_rol, crear_obra, crear_usuario
-from presupuesto.models import Insumo
-from tests.elementos import elemento, mensajes, texto
-from tests.envio import como_datos, lo_que_manda
+from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
 SIN_DIFERENCIAS = "El conteo no tuvo diferencias: se cerró sin ajustes."
-
-
-@dataclass
-class Escenario:
-    conteo: Conteo
-    gente: dict[str, AbstractBaseUser]
-    insumos: dict[str, Insumo]
-    unidades: dict[str, UnidadDeCompra | None]  # por nombre; None, la de Opus
-
-    def renglon(self, insumo: str) -> RenglonDeConteo:
-        return self.conteo.renglones.get(insumo=self.insumos[insumo])
-
-    def cuenta(self, quien: str, insumo: str, escrito: str) -> None:
-        cantidad, nombre = escrito.split()
-        conteos.contar(
-            self.gente[quien], self.renglon(insumo), D(cantidad), unidad=self.unidades[nombre]
-        )
-
-    def dice(self, insumo: str = "Cemento") -> tuple:
-        """Lo contado y su unidad, en la unidad de Opus y lo registrado."""
-        r = self.renglon(insumo)
-        return r.contado, r.unidad, r.contado_en_opus, r.registrado
-
-    def es_autor(self, quien: str) -> bool:
-        return self.gente[quien].pk in conteos.autores(self.conteo)
-
-    def abre(self, quien: str) -> "Pantalla":
-        cliente = Client()
-        cliente.force_login(self.gente[quien])
-        return Pantalla(self, cliente, cliente.get(conteos.enlace(self.conteo)).text)
-
-    def existencia(self, insumo: str = "Cemento") -> D:
-        return libro.existencia(self.insumos[insumo])
-
-
-@dataclass
-class Pantalla:
-    e: Escenario
-    cliente: Client
-    html: str
-
-    def manda(self, cambios: dict[str, str] | None = None, accion: str = "guardar") -> "Pantalla":
-        """La envía como se pintó, con `{insumo: "10 BULTO"}` escrito encima."""
-        datos = como_datos(lo_que_manda(self.html, "[data-captura-del-conteo]"))
-        for insumo, escrito in (cambios or {}).items():
-            pk = self.e.renglon(insumo).pk
-            cantidad, _, nombre = escrito.rpartition(" ")
-            unidad = self.e.unidades[nombre]
-            assert f"c-{pk}" in datos and f"u-{pk}" in datos
-            datos |= {f"c-{pk}": cantidad, f"u-{pk}": unidad.pk if unidad else ""}
-        url = conteos.enlace(self.e.conteo)
-        respuesta = self.cliente.post(url, {**datos, "accion": accion}, follow=True)
-        assert respuesta.status_code == 200
-        return Pantalla(self.e, self.cliente, respuesta.text)
-
-    def renglon(self, insumo: str = "Cemento") -> str:
-        return elemento(self.html, f"#insumo-{self.e.insumos[insumo].pk}")
 
 
 @pytest.fixture
@@ -109,28 +42,28 @@ def sin_contar(direccion) -> Escenario:
     pedro = gente["pedro"]
     cemento = _con_existencia(obra, pedro, "500", "4", "MAT-CEM", "KG", "Cemento")
     arena = _con_existencia(obra, pedro, "30", "300", "MAT-ARE", "m3", "Arena")
-    de_compra = {
-        "KG": None,
-        "m3": None,
-        "BULTO": unidades.definir(pedro, cemento, "BULTO", D("50")),
-        "TARIMA": unidades.definir(pedro, cemento, "TARIMA", D("1500")),
-    }
+    bulto = unidades.definir(pedro, cemento, "BULTO", D("50"))
+    unidades.definir(pedro, cemento, "TARIMA", D("1500"))
     conteo = conteos.crear(pedro, obra, todos=True)
-    return Escenario(conteo, gente, {"Cemento": cemento, "Arena": arena}, de_compra)
+    return Escenario(obra, conteo, {"Cemento": cemento, "Arena": arena}, gente, bulto)
 
 
-def _contado(e: Escenario, cemento: str = "500 KG", arena: str = "30 m3") -> Escenario:
-    """Pedro los cuenta y después entran 100 KG de cemento."""
-    e.cuenta("pedro", "Cemento", cemento)
+def _contado(e: Escenario, cemento: str = "500", arena: str = "30", unidad=None) -> Escenario:
+    """Pedro los cuenta (el cemento, en `unidad`) y después entran 100 KG de cemento."""
+    e.cuenta("pedro", "Cemento", cemento, unidad)
     e.cuenta("pedro", "Arena", arena)
     libro.registrar_entrada(
         e.insumos["Cemento"],
         unidades.Cantidad(D("100")),
         costo_unitario=D("4"),
-        origen=e.conteo.obra,
+        origen=e.obra,
         quien=e.gente["pedro"],
     )
     return e
+
+
+def _existencia(e: Escenario, insumo: str = "Cemento") -> D:
+    return libro.existencia(e.insumos[insumo])
 
 
 @pytest.fixture
@@ -143,32 +76,30 @@ def test_cambiar_solo_la_unidad_conserva_lo_contado_y_lo_registrado_y_no_hace_au
 
     vuelve = e.abre("uriel").manda({"Cemento": "10 BULTO"})
 
-    assert mensajes(vuelve.html) == ["Se guardó lo contado."]
-    assert e.dice() == (D("10"), "BULTO", D("500"), D("500"))
+    assert vuelve.mensajes() == [GUARDADO]
+    assert e.dice("Cemento") == (D("10"), "BULTO", D("500"), D("500"))
     renglon = e.renglon("Cemento")
-    assert (renglon.unidad_de_compra, renglon.factor) == (e.unidades["BULTO"], D("50"))
+    assert (renglon.unidad_de_compra, renglon.factor) == (e.bulto, D("50"))
     assert renglon.contado_en == contado_en
     assert not e.es_autor("uriel")
     # El siguiente conteo arranca en la última unidad usada, como siempre.
     cemento = e.insumos["Cemento"]
-    assert unidades.por_omision([cemento], TipoDeDocumento.CONTEO) == {
-        cemento.pk: e.unidades["BULTO"]
-    }
+    assert unidades.por_omision([cemento], TipoDeDocumento.CONTEO) == {cemento.pk: e.bulto}
 
     enviado = e.abre("pedro").manda(accion="terminar")
 
-    assert mensajes(enviado.html) == [SIN_DIFERENCIAS]
+    assert enviado.mensajes() == [SIN_DIFERENCIAS]
     assert not e.conteo.ajustes.exists()
-    assert e.existencia() == D("600")
+    assert _existencia(e) == D("600")
 
 
 def test_otra_cantidad_en_otra_unidad_es_volver_a_contar(e):
     e.abre("uriel").manda({"Cemento": "11 BULTO"})
 
-    assert e.dice() == (D("11"), "BULTO", D("550"), D("600"))
+    assert e.dice("Cemento") == (D("11"), "BULTO", D("550"), D("600"))
     assert e.es_autor("uriel")
     enviado = e.abre("pedro").manda(accion="terminar")
-    assert "En menos 50 KG" in texto(enviado.renglon())
+    assert "En menos 50 KG" in texto(enviado.renglon("Cemento"))
 
 
 @pytest.mark.parametrize(
@@ -183,33 +114,33 @@ def test_otra_cantidad_en_otra_unidad_es_volver_a_contar(e):
 def test_la_cifra_que_no_es_la_conversion_es_volver_a_contar(e, escrito, en_opus):
     e.abre("uriel").manda({"Cemento": escrito})
 
-    assert e.dice() == (D(escrito.split()[0]), "BULTO", D(en_opus), D("600"))
+    assert e.dice("Cemento") == (D(escrito.split()[0]), "BULTO", D(en_opus), D("600"))
     assert e.es_autor("uriel")
 
 
 def test_ida_y_vuelta_de_unidad_conserva_la_diferencia_que_habia(sin_contar, direccion):
-    e = _contado(sin_contar, cemento="480 KG")
+    e = _contado(sin_contar, cemento="480")
 
     ida = e.abre("uriel").manda({"Cemento": "9.6 BULTO"})
-    assert e.dice() == (D("9.6"), "BULTO", D("480"), D("500"))
+    assert e.dice("Cemento") == (D("9.6"), "BULTO", D("480"), D("500"))
     ida.manda({"Cemento": "480 KG"})
-    assert e.dice() == (D("480"), "KG", D("480"), D("500"))
+    assert e.dice("Cemento") == (D("480"), "KG", D("480"), D("500"))
     assert not e.es_autor("uriel")
 
     enviado = e.abre("pedro").manda(accion="terminar")
-    assert "En menos 20 KG" in texto(enviado.renglon())
+    assert "En menos 20 KG" in texto(enviado.renglon("Cemento"))
     conteos.autorizar(direccion, Conteo.objects.get(pk=e.conteo.pk))
-    assert e.existencia() == D("580")
+    assert _existencia(e) == D("580")
 
 
 def test_lo_contado_en_la_de_opus_no_se_recalcula_con_la_cifra_redondeada(e):
     vuelve = e.abre("uriel").manda({"Cemento": "0.3333333333 TARIMA"})
 
     # 0.3333333333 × 1,500 serían 499.99999995.
-    assert e.dice() == (D("0.3333333333"), "TARIMA", D("500"), D("500"))
+    assert e.dice("Cemento") == (D("0.3333333333"), "TARIMA", D("500"), D("500"))
     # De regreso, los 500 KG que se contaron siguen siendo los mismos aunque se escriban a mano.
     vuelve.manda({"Cemento": "500 KG"})
-    assert e.dice() == (D("500"), "KG", D("500"), D("500"))
+    assert e.dice("Cemento") == (D("500"), "KG", D("500"), D("500"))
     assert not e.es_autor("uriel")
 
 
@@ -222,7 +153,7 @@ def test_cambiar_la_unidad_de_un_renglon_sin_contar_no_lo_cuenta_ni_hace_autor(s
     assert not e.es_autor("uriel")
     # Control: con una cifra sí lo cuenta.
     uriel.manda({"Cemento": "10 BULTO"})
-    assert e.dice() == (D("10"), "BULTO", D("500"), D("500"))
+    assert e.dice("Cemento") == (D("10"), "BULTO", D("500"), D("500"))
     assert e.es_autor("uriel")
 
 
@@ -240,7 +171,7 @@ def test_dos_cambios_de_unidad_seguidos_tambien_son_solo_la_unidad(e, escrito):
 
     e.abre("uriel").manda({"Cemento": escrito})
 
-    assert e.dice() == (D(cantidad), unidad, D("500"), D("500"))
+    assert e.dice("Cemento") == (D(cantidad), unidad, D("500"), D("500"))
     assert not e.es_autor("uriel")
 
 
@@ -252,7 +183,37 @@ def test_dos_cambios_de_unidad_seguidos_tambien_son_solo_la_unidad(e, escrito):
 def test_la_que_no_sale_de_convertir_dos_veces_es_volver_a_contar(e, escrito, en_opus):
     e.abre("uriel").manda({"Cemento": escrito})
 
-    assert e.dice() == (D(escrito.split()[0]), "BULTO", D(en_opus), D("600"))
+    assert e.dice("Cemento") == (D(escrito.split()[0]), "BULTO", D(en_opus), D("600"))
+    assert e.es_autor("uriel")
+
+
+def test_tres_cambios_de_unidad_seguidos_tambien_son_solo_la_unidad(e):
+    """500 KG son 0.3333333333 TARIMA; de ahí, 71.4285714214 CAJA de 7 KG y 499.9999999498 KG."""
+    unidades.definir(e.gente["pedro"], e.insumos["Cemento"], "CAJA", D("7"))
+
+    e.abre("uriel").manda({"Cemento": "499.9999999498 KG"})
+
+    assert e.dice("Cemento") == (D("499.9999999498"), "KG", D("500"), D("500"))
+    assert not e.es_autor("uriel")
+
+
+def test_entre_dos_unidades_del_mismo_factor_la_cifra_es_la_misma(sin_contar):
+    """No se convierte: 12.34567 PZA de 0.0067204301 KG son 12.34567 VARILLA. Pasando por la de Opus
+    saldrían 12.3456700041."""
+    e, pedro, cemento = sin_contar, sin_contar.gente["pedro"], sin_contar.insumos["Cemento"]
+    pza = unidades.definir(pedro, cemento, "PZA", D("0.0067204301"))
+    unidades.definir(pedro, cemento, "VARILLA", D("0.0067204301"))
+    _contado(e, cemento="12.34567", unidad=pza)
+    en_opus = D("0.0829682123")
+    assert e.dice("Cemento") == (D("12.34567"), "PZA", en_opus, D("500"))
+
+    uriel = e.abre("uriel").manda({"Cemento": "12.34567 VARILLA"})
+
+    assert e.dice("Cemento") == (D("12.34567"), "VARILLA", en_opus, D("500"))
+    assert not e.es_autor("uriel")
+    # Control: otra cifra es volver a contar.
+    uriel.manda({"Cemento": "12.34568 PZA"})
+    assert e.dice("Cemento")[3] == D("600")
     assert e.es_autor("uriel")
 
 
@@ -261,7 +222,7 @@ def test_la_que_no_sale_de_convertir_dos_veces_es_volver_a_contar(e, escrito, en
 
 @pytest.mark.parametrize("escrito", ["10 BULTO", "11 BULTO"], ids=["solo-la-unidad", "contado"])
 def test_autoriza_el_conteo_quien_solo_cambio_la_unidad(sin_contar, escrito):
-    e = _contado(sin_contar, arena="28 m3")
+    e = _contado(sin_contar, arena="28")
     e.abre("uriel").manda({"Cemento": escrito})
     e.abre("pedro").manda(accion="terminar")
 
@@ -274,11 +235,12 @@ def test_autoriza_el_conteo_quien_solo_cambio_la_unidad(sin_contar, escrito):
         assert de_uriel.cliente.post(autorizar).status_code == 403
         return
     assert "data-es-su-autor" not in de_uriel.html
-    assert "Autorizar el conteo completo" in de_uriel.html
+    boton = elemento(de_uriel.html, "[data-autorizar-conteo]")
+    assert texto(boton) == "Autorizar el conteo completo"
     de_uriel.cliente.post(autorizar)
     e.conteo.refresh_from_db()
     assert e.conteo.estado == EstadoDeConteo.AUTORIZADO
-    assert (e.existencia("Cemento"), e.existencia("Arena")) == (D("600"), D("28"))
+    assert (_existencia(e), _existencia(e, "Arena")) == (D("600"), D("28"))
 
 
 # Primero se compara con lo mostrado al abrir.
@@ -290,11 +252,9 @@ def test_el_cambio_de_unidad_no_pasa_por_encima_de_lo_que_otro_conto(e):
 
     vuelve = uriel.manda({"Cemento": "10 BULTO", "Arena": "29 m3"})
 
-    assert e.dice() == (D("480"), "KG", D("480"), D("600"))
-    assert texto(elemento(vuelve.renglon(), "[data-cambio]")) == (
-        "Cambió mientras capturabas: ahora dice 480 KG. Vuelve a revisarlo."
-    )
-    assert e.dice("Arena")[0] == D("29")
+    assert e.dice("Cemento") == (D("480"), "KG", D("480"), D("600"))
+    assert vuelve.aviso("Cemento") == cambio("ahora dice 480 KG")
+    assert e.contado("Arena") == "29 m3"
 
 
 def test_reenviado_ya_no_es_la_conversion_de_lo_que_dice_ahora_y_es_contar(e):
@@ -305,5 +265,5 @@ def test_reenviado_ya_no_es_la_conversion_de_lo_que_dice_ahora_y_es_contar(e):
 
     vuelve.manda()
 
-    assert e.dice() == (D("10"), "BULTO", D("500"), D("600"))
+    assert e.dice("Cemento") == (D("10"), "BULTO", D("500"), D("600"))
     assert e.es_autor("uriel")
