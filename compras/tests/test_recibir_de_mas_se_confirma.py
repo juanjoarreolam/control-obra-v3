@@ -124,6 +124,31 @@ def test_mas_de_lo_que_falta_se_confirma_antes_de_registrar(
 
 
 @pytest.mark.django_db
+def test_de_dos_por_confirmar_el_foco_va_a_la_primera_que_falta(
+    client, almacenista, pedido, archivos_en_memoria
+):
+    client.force_login(almacenista)
+    ficha = _ficha(pedido, archivos_en_memoria)
+    datos = _escribir(client, pedido, ficha, **{"Cemento gris": "3000", "Arena": "8"})
+
+    def casillas(html: str) -> list[str]:
+        return elementos(html, "[data-confirma-de-mas]")
+
+    html = client.post(_url(pedido), datos).text
+    assert [" autofocus" in c for c in casillas(html)] == [True, False]
+
+    # Confirmada la primera, le toca a la segunda.
+    (primera, valor), *_ = [
+        (campo.replace("cantidad-", "de-mas-"), datos[campo])
+        for campo in campos_por_insumo(html).values()
+    ]
+    confirmada = como_datos(lo_que_manda(html, FORMULARIO)) | {primera: valor}
+    html = client.post(_url(pedido), confirmada).text
+    assert [" autofocus" in c for c in casillas(html)] == [False, True]
+    assert not pedido.recepciones.exists()
+
+
+@pytest.mark.django_db
 def test_lo_que_no_pasa_de_lo_que_falta_se_registra_sin_confirmar(
     client, g, almacenista, pedido, archivos_en_memoria
 ):
