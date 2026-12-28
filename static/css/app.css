@@ -2365,7 +2365,6 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 /* El filtro por proveedor y, en «Ligadas» y «No son de pedido», la búsqueda por folio a su lado. */
 .bandeja__filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 1.5rem; }
 .bandeja__filtros .buscador { flex-wrap: nowrap; }
-.bandeja__filtros .buscador label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
 .bandeja__selector { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
 .bandeja__selector .avance__paso { min-height: var(--control); margin-left: 0; padding: 0.375rem 0.625rem; text-align: center; overflow-wrap: anywhere; border-radius: var(--radio); }
 .bandeja__cuenta { margin-left: 0.375rem; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -2820,7 +2819,8 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 /* Filtros de etapa y manzana (avance, programa) y de manzana y etapa (lotes), y el lote de la
    rama: etiqueta chica junto a su lista; en el celular, en dos columnas a todo el ancho. */
 .filtros { gap: 0.375rem 0.625rem; }
-.filtros label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
+/* El rótulo de «Folio», en la búsqueda de General › Facturas, se ve igual que el del filtro de al lado. */
+.filtros label, .bandeja__filtros .buscador label { font-size: var(--t-chico); font-weight: 550; color: var(--text-muted); }
 .filtros select { width: auto; min-width: 9rem; }
 @media (min-width: 40rem) { .filtros input[type="date"] { width: auto; } }
 /* Con la etiqueta y su campo en un bloque caben más de dos filtros: van de dos en dos, los que sean. */

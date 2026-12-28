@@ -165,7 +165,7 @@
             <form method="post" action="{% url 'compras:revisar_estatus_de_la_factura' f.pk %}" class="bandeja__estatus" data-revisar-estatus>
               {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}{% if buscado %}<input type="hidden" name="folio" value="{{ buscado }}">{% endif %}
               <span class="tenue">{% if f.consultado_en %}Estatus consultado en el SAT el {{ f.consultado_en|date:"j M Y, H:i" }}{% else %}Su estatus aún no se ha podido consultar en el SAT{% endif %}</span>
-              <button type="submit" class="boton boton--secundario">Revisar estatus</button>
+              <button type="submit" class="boton boton--secundario" data-revisar-la-factura>Revisar estatus</button>
             </form>
             {% if f.cancelado and f.situacion == "por_ligar" %}<p class="bandeja__decision" data-cancelada>Cancelada en el SAT: ya no se liga a un pedido.</p>
             {% elif f.no_encontrado and f.situacion == "por_ligar" %}<p class="bandeja__decision" data-no-encontrada>El SAT no la encuentra: no cuenta ni se liga hasta que la reconozca. Se vuelve a consultar cada vez que sube el script.</p>
@@ -272,7 +272,7 @@
             {% elif f.situacion == "no_es_de_pedido" and liga %}
               <form method="post" action="{% url 'compras:regresar_factura' f.pk %}" class="acciones" data-regresar>
                 {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
-                <button type="submit" class="boton boton--secundario">Regresar a por ligar</button>
+                <button type="submit" class="boton boton--secundario" data-regresar-la-factura>Regresar a por ligar</button>
               </form>
             {% endif %}
             {% if sube and f.situacion != "ligada" and not f.pagos_que_la_nombran %}<p class="bandeja__decision"><a href="{% url 'compras:sacar_comprobante' f.pk %}" data-sacar>Sacar de la app</a> <span class="tenue">si no debió entrar</span></p>{% endif %}

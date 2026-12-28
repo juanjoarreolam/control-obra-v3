@@ -556,11 +556,14 @@ def test_bajo_la_factura_que_espera_se_lee_en_que_difiere_de_lo_pedido(archivos_
     )
 
 
-def _las_diferencias_de(archivos_en_memoria, client, *lineas_y_conceptos) -> str:
-    """Lo que dirección lee que difiere en una factura que espera, sola en su pedido: cada
-    (`Linea`, sus `Concepto`) es una línea del pedido y lo que la factura cobra de ella."""
+def _las_diferencias_de(archivos_en_memoria, client, *lineas_y_conceptos, antes=()) -> str:
+    """Lo que dirección lee que difiere en la factura que espera de un pedido: cada (`Linea`, sus
+    `Concepto`) es una línea del pedido y lo que la factura cobra de ella. Va sola en él o, con
+    `antes`, después de otra ligada, del día anterior, con esos conceptos."""
     e = Escenario(archivos_en_memoria)
     pedido = e.pedido(*(linea for linea, _ in lineas_y_conceptos))
+    if antes:
+        e.ligar(e.factura("ACN-8819", *antes, emitida=en_la_app(2)), pedido, en_la_app(4, 9))
     conceptos = [concepto for _, suyos in lineas_y_conceptos for concepto in suyos]
     e.ligar(e.factura("ACN-8820", *conceptos), pedido, en_la_app(4))
     e.obra.umbral_de_autorizacion = D("50000")
@@ -613,6 +616,47 @@ def test_dos_conceptos_de_la_misma_linea_dicen_una_vez_la_cantidad_que_rebasan_j
         'Codo PVC 2" 90°: con el otro concepto de esta factura: 45 y quedan 40 pza: rebasa por 5 '
         'Codo PVC 2" 90°: se facturó a $19.60 / pza y se pidió a $18.90'
     )
+
+
+# Si a la línea le llegó algo en dos unidades, no se sabe cuánto queda de ella, y se dice.
+
+
+@pytest.mark.parametrize(
+    ("antes", "dice"),
+    [
+        (
+            [Concepto("MALLA 6-6", "40", "92.50", "m2", "MTK", numero="MALLA-66")],
+            "Malla electrosoldada: no se sabe cuánto queda: dos cantidades",
+        ),
+        ([], "Malla electrosoldada: 9 y quedan 5 rollo: rebasa por 4"),  # control
+    ],
+)
+def test_con_algo_ya_ligado_en_otra_unidad_dice_que_no_se_sabe_cuanto_queda(
+    archivos_en_memoria, client, antes, dice
+):
+    dichas = _las_diferencias_de(
+        archivos_en_memoria,
+        client,
+        VARILLA_TAL_CUAL,
+        (
+            Linea("Malla electrosoldada", "5", "rollo", "1850.00", sku="MALLA-66"),
+            [Concepto("MALLA 6-6", "9", "1850.00", "rollo", "XRO", numero="MALLA-66")],
+        ),
+        antes=antes,
+    )
+
+    assert dichas == dice
+
+
+def test_si_ella_misma_trae_dos_unidades_lo_dice_una_vez(archivos_en_memoria, client):
+    una_caja = Concepto("CODO PVC EN CAJA", "1", "850.00", "caja", "XBX", numero="CODO-2-90")
+
+    dichas = _las_diferencias_de(
+        archivos_en_memoria, client, VARILLA_TAL_CUAL, (CUARENTA_CODOS, [_codos("45"), una_caja])
+    )
+
+    # Sin la caja, los 45 codos rebasan por 5 (las pruebas de arriba).
+    assert dichas == 'Codo PVC 2" 90°: no se sabe cuánto queda: dos cantidades'
 
 
 def test_el_precio_en_que_difiere_se_lee_con_sus_cuatro_decimales(archivos_en_memoria, client):
