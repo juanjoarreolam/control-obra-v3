@@ -113,19 +113,22 @@
       </section>
     {% elif facturas %}
       <div class="bandeja__dos">
-        <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
-          {% for f in facturas %}
-            <li data-factura>
-              <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
-                <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
-                <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
-                <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
-                {% if f.sustituida_por %}<span class="etiqueta etiqueta--cancelada" data-sustituida>Sustituida por {{ f.sustituida_por.folio_mostrado }}</span>{% endif %}
-                {% if f.pagos_que_la_nombran and not f.pedido_id %}<span class="tenue" data-con-pagos>Con pagos de {{ f.pagos_que_la_nombran|pesos }}</span>{% endif %}
-              </a>
-            </li>
-          {% endfor %}
-        </ul>
+        <div class="bandeja__columna">
+          <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
+            {% for f in facturas %}
+              <li data-factura>
+                <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
+                  <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
+                  <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+                  <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
+                  {% if f.sustituida_por %}<span class="etiqueta etiqueta--cancelada" data-sustituida>Sustituida por {{ f.sustituida_por.folio_mostrado }}</span>{% endif %}
+                  {% if f.pagos_que_la_nombran and not f.pedido_id %}<span class="tenue" data-con-pagos>Con pagos de {{ f.pagos_que_la_nombran|pesos }}</span>{% endif %}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+          {% include "_paginas.html" %}
+        </div>
 
         {% with f=elegida %}
           <section class="bandeja__detalle" id="detalle" aria-labelledby="factura-elegida" data-detalle>

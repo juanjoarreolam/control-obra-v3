@@ -831,6 +831,9 @@ las ligue; «Todos», sin elegir. Con uno elegido, las cinco pestañas, sus cuen
 empresas y la siguiente que espera son solo de él (la del menú, no); el filtro viaja con las ligas
 de la bandeja y con lo que contestan sus acciones, y al cambiar de empresa se queda si ese
 proveedor tiene ahí comprobantes que quien mira ve. Uno que no ve en esa empresa vale como «Todos».
+«Ligadas» y «No son de pedido» van en páginas de 100 (`bandeja.en_pagina`), por la fecha de la
+factura, de la más nueva a la más antigua; al cambiar de página se conservan la empresa, la pestaña y
+el proveedor, y la liga a una factura abre la página donde está. Las otras tres pestañas van enteras.
 A la izquierda la lista y a la derecha el detalle de la elegida: sus datos, sus conceptos, su
 estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 
