@@ -25,6 +25,7 @@ from presupuesto.tests.utiles import (
     con_un_concepto_fuera_de_los_lotes,
     concepto_del_muro,
     de_cada_posicion,
+    dos_de_una_posicion_en_el_edificio_1,
     edificio_4_en_lugar_del_3,
     modificado_en_opus,
     muro,
@@ -34,7 +35,6 @@ from presupuesto.tests.utiles import (
     prototipo_de_cuatro_niveles,
     prototipo_de_muros,
     publicar_sintetico,
-    rama_modelo_rehecha,
     renglon_de_opus,
 )
 from tests.elementos import elemento, elementos, etiqueta, texto
@@ -160,17 +160,8 @@ def test_quitar_pregunta_antes_y_dice_en_cuantos_lotes(client, presupuesto, cont
     assert PartidaDeControl.objects.count() == 0
 
 
-def _dos_de_una_posicion_en_el_edificio_1(obra, control):
-    """El «Muro N1» del Edificio 3 (3020) pasa al Edificio 1 rehecho, que ya tiene el suyo
-    (51020): los dos quedan de más, y el 51020 manda en la posición (como en
-    `test_partidas_con_usos`)."""
-    presupuesto = rama_modelo_rehecha(obra, control)
-    publicar_sintetico(obra, con_edificios(4, rehechos=(1,), movidos={3020: 51000}))
-    return presupuesto
-
-
 def test_quitar_una_partida_de_mas_dice_solo_su_lote(client):
-    presupuesto, lotes = con_control_de_obra(client, _dos_de_una_posicion_en_el_edificio_1)
+    presupuesto, lotes = con_control_de_obra(client, dos_de_una_posicion_en_el_edificio_1)
     de_mas, sin_repetir = partida_de_opus(51020), partida_de_opus(3030)
     url = _url(presupuesto, lote=lotes[51000].pk)
 

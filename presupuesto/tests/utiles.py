@@ -947,6 +947,14 @@ def rama_modelo_rehecha(obra, control, edificios: int = 4):
     return presupuesto
 
 
+def dos_de_una_posicion_en_el_edificio_1(obra, control):
+    """«Muro N1» del sucesor (3020) sale solo al Edificio 1 rehecho, que ya tiene la suya (51020):
+    las dos quedan de más, y la del 51020 manda en la posición."""
+    presupuesto = rama_modelo_rehecha(obra, control)
+    publicar_sintetico(obra, con_edificios(4, rehechos=(1,), movidos={3020: 51000}))
+    return presupuesto
+
+
 def el_1_se_fue(obra, control):
     """`prototipo_de_cuatro_niveles` de tres edificios tras una versión sin el 1, la rama modelo:
     lo sucede el 2. Devuelve el presupuesto."""
