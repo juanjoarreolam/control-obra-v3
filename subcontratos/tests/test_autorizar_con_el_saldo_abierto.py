@@ -30,11 +30,17 @@ from subcontratos.models import (
     EstadoDeContrato,
     PartidaDelAlcance,
 )
-from subcontratos.tests.utiles import BLOCK, HERRERIA, autorizado, contrato, envio_del_cambio
+from subcontratos.tests.utiles import (
+    BLOCK,
+    HERRERIA,
+    autorizado,
+    contrato,
+    envio_del_cambio,
+    envio_del_contrato,
+)
 from tests.a_la_hora import a_las
 from tests.consultas import anotar_consultas, lecturas_de
 from tests.elementos import elemento, texto
-from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -105,9 +111,7 @@ def _detalle(client, quien, elegido) -> str:
 
 def _autorizar(client, elegido) -> None:
     """Oprime «Autorizar contrato» en su página, con lo que su formulario manda."""
-    envio = envio_al_abrir(
-        client, reverse("subcontratos:contrato", args=[elegido.pk]), "[data-autorizar-contrato]"
-    )
+    envio = envio_del_contrato(client, elegido)
     client.post(reverse("subcontratos:autorizar", args=[elegido.pk]), envio)
 
 

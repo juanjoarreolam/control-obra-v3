@@ -61,11 +61,6 @@ def _renglones(contenido) -> list[tuple[str, int, int, D]]:
 
 
 @pytest.fixture
-def pb(muros):
-    return muros["Muro PB"]
-
-
-@pytest.fixture
 def del_block(obra, control, residente, direccion, pb, time_machine, archivos_en_memoria):
     """Un subcontrato sin IVA de «Muro PB» en el edificio 1 a 1 000, autorizado el día 6 con la
     partida capturada en 25 (su paso base)."""

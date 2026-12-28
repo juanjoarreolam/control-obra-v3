@@ -50,13 +50,6 @@ def enviada(control, con_la_tercera):
     return estimacion
 
 
-@pytest.fixture
-def de_direccion(client, direccion):
-    """El cliente de dirección: sus pestañas."""
-    client.force_login(direccion)
-    return client
-
-
 def _abrir(cliente, estimacion) -> dict:
     """Abre la página de la estimación; devuelve lo que manda su formulario de autorizar."""
     return envio_al_abrir(cliente, _url("estimacion", estimacion), AUTORIZAR)
