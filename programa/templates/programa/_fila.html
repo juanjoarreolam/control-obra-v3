@@ -1,4 +1,4 @@
-{% comment %}Una partida en la rejilla del programa (un renglón de `.tabla--programa`): {% include "programa/_fila.html" %} con `fila` y `captura`. La partida con su responsable (contratista o propia); la semana en curso, en solo lectura con lo esperado y lo real; las 4 siguientes, por pasos si se programa. En el celular el renglón se apila y cada semana lleva su fecha.{% endcomment %}
+{% comment %}Una partida en la rejilla del programa (un renglón de `.tabla--programa`): {% include "programa/_fila.html" %} con `fila` y `captura`. La partida con su responsable (contratista o propia); la semana en curso, en solo lectura con lo esperado y lo real; las 4 siguientes, por pasos si se programa. Cada una de esas 4 manda además lo que mostraba al abrir (tenia-<partida>-<semana>), también la que no se edita; data-cambio dice lo que hay ahora en la partida que otra persona cambió mientras se capturaba. En el celular el renglón se apila y cada semana lleva su fecha.{% endcomment %}
 <tr class="programa__fila{% if fila.por_que %} programa__fila--solo{% endif %}" id="partida-{{ fila.partida.pk }}">
   <th scope="row" class="programa__partida">
     <span class="programa__nombre">{{ fila.partida.nombre }}</span>
@@ -24,6 +24,8 @@
       {% else %}
         <span class="programa__paso">{% if celda.paso is None %}—{% else %}{{ celda.paso }} %{% endif %}</span>
       {% endif %}
+      {% if captura and fila.editable and celda.tenia is not None %}<input type="hidden" name="{{ celda.campo_de_lo_mostrado }}" value="{{ celda.tenia }}">{% endif %}
+      {% if celda.ahora %}<span class="errores" data-cambio>{{ celda.ahora }}</span>{% endif %}
     </td>
   {% endfor %}
 </tr>

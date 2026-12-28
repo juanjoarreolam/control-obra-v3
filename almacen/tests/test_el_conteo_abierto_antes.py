@@ -5,6 +5,7 @@ ahora. Cada caso abre la pantalla, guarda como otra persona y envía el formular
 En Torre Arce, Pedro abre un conteo con el cemento (2,000 KG, con «1 BULTO = 50 KG»), la arena
 (15 m3), la grava (9 m3) y la malla (10 m2), sin contar. Ana y Beto lo capturan."""
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal as D
 
@@ -78,13 +79,23 @@ class Pantalla:
     cliente: Client
     html: str
     redirigio: bool = False
+    a_donde: str = ""  # a qué dirección, si redirigió
 
-    def envio(self, cambios: dict[str, str], accion: str = "guardar") -> dict:
+    def pk(self, nombre: str) -> int:
+        """El renglón del insumo como lo tiene la pantalla, aunque otro ya lo haya quitado."""
+        fila = elemento(self.html, f"#insumo-{self.e.insumos[nombre].pk}")
+        return int(re.search(r'name="c-(\d+)"', fila)[1])
+
+    def envio(
+        self, cambios: dict[str, str], accion: str = "guardar", quitar: str | None = None
+    ) -> dict:
         """Lo que manda el formulario tal como se pintó, con lo que la persona escribió:
-        `{insumo: "38 BULTO"}`, o solo la cantidad para no tocar la unidad."""
-        datos = como_datos(lo_que_manda(self.html, CAPTURA)) | {"accion": accion}
+        `{insumo: "38 BULTO"}`, o solo la cantidad para no tocar la unidad. Con `quitar` (un
+        insumo), oprime el «Quitar» de su renglón en lugar del botón de `accion`."""
+        boton = {"quitar": self.pk(quitar)} if quitar else {"accion": accion}
+        datos = como_datos(lo_que_manda(self.html, CAPTURA)) | boton
         for nombre, escrito in cambios.items():
-            pk = self.e.renglon(nombre).pk
+            pk = self.pk(nombre)
             cantidad, _, unidad = escrito.partition(" ")
             assert f"c-{pk}" in datos and f"u-{pk}" in datos
             datos[f"c-{pk}"] = cantidad
@@ -92,15 +103,22 @@ class Pantalla:
                 datos[f"u-{pk}"] = self.e.bulto.pk if unidad == "BULTO" else ""
         return datos
 
-    def manda(self, cambios: dict[str, str] | None = None, accion: str = "guardar") -> "Pantalla":
+    def manda(
+        self,
+        cambios: dict[str, str] | None = None,
+        accion: str = "guardar",
+        quitar: str | None = None,
+    ) -> "Pantalla":
         """La envía y devuelve la pantalla que le contesta."""
         url = reverse("almacen:conteo", args=[self.e.conteo.pk])
-        respuesta = self.cliente.post(url, self.envio(cambios or {}, accion), follow=True)
+        envio = self.envio(cambios or {}, accion, quitar)
+        respuesta = self.cliente.post(url, envio, follow=True)
         assert respuesta.status_code == 200
-        return Pantalla(self.e, self.cliente, respuesta.text, bool(respuesta.redirect_chain))
+        a_donde = respuesta.redirect_chain[-1][0] if respuesta.redirect_chain else ""
+        return Pantalla(self.e, self.cliente, respuesta.text, bool(a_donde), a_donde)
 
     def mensajes(self) -> list[str]:
-        return mensajes(self.html)
+        return mensajes(self.html) if "data-mensajes" in self.html else []
 
     def _renglon(self, nombre: str) -> str:
         return elemento(self.html, f"#insumo-{self.e.insumos[nombre].pk}")
@@ -111,7 +129,7 @@ class Pantalla:
 
     def casilla(self, nombre: str) -> tuple[str, str]:
         """Lo que dice la casilla del renglón y la unidad elegida, por su pk."""
-        pk = self.e.renglon(nombre).pk
+        pk = self.pk(nombre)
         datos = dict(lo_que_manda(self.html, CAPTURA))
         return datos[f"c-{pk}"], elegida(self._renglon(nombre))
 
@@ -515,24 +533,6 @@ def test_sin_conflicto_lo_que_no_se_lee_se_avisa_y_no_se_envia(e):
     assert e.estado() == EstadoDeConteo.CAPTURANDO
 
 
-@pytest.mark.parametrize("accion", ["quitar", "agregar"])
-def test_quitar_y_agregar_siguen_y_avisan_del_renglon_que_otro_cambio(e, accion):
-    ana, beto = e.abre("ana"), e.abre("beto")
-    beto.manda({"Cemento": "40 BULTO"})
-    malla = e.renglon("Malla")
-    envio = ana.envio({"Cemento": "38 BULTO", "Arena": "12"}, accion)
-    if accion == "quitar":
-        envio["quitar"] = malla.pk
-
-    respuesta = ana.cliente.post(reverse("almacen:conteo", args=[e.conteo.pk]), envio, follow=True)
-
-    assert (e.contado("Cemento"), e.contado("Arena")) == ("40 BULTO", "12 m3")
-    assert mensajes(respuesta.text) == [UNO_CAMBIO]
-    assert e.conteo.renglones.filter(pk=malla.pk).exists() == (accion == "agregar")
-    destino = "almacen:agregar_al_conteo" if accion == "agregar" else "almacen:conteo"
-    assert respuesta.redirect_chain[-1][0] == reverse(destino, args=[e.conteo.pk])
-
-
 def test_contar_un_renglon_que_otro_acaba_de_quitar_no_lo_vuelve_a_meter(e):
     del_cemento, de_la_arena = e.renglon("Cemento"), e.renglon("Arena")
     conteos.quitar(e.gente["beto"], e.renglon("Cemento"))
@@ -541,7 +541,8 @@ def test_contar_un_renglon_que_otro_acaba_de_quitar_no_lo_vuelve_a_meter(e):
         e.gente["ana"], e.conteo, {del_cemento: (D("38"), e.bulto), de_la_arena: (D("12"), None)}
     )
 
-    assert captura.errores == ["Cemento ya no está en el conteo."]
+    assert captura.ya_no_estan == ["Cemento ya no está en el conteo."]
+    assert captura.errores == []
     assert not e.conteo.renglones.filter(insumo=e.insumos["Cemento"]).exists()
     assert e.contado("Arena") == "12 m3"
 

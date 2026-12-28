@@ -1,7 +1,8 @@
 """«Quitar» y «Agregar insumo» en la captura del conteo envían su formulario: el servidor guarda
 lo que llega como «Guardar» y después quita el renglón o lleva a «Agregar al conteo». Lo
 tecleado en el renglón que se quita no se lee; lo que no se puede guardar en otro renglón se
-avisa con los mensajes de «Guardar» y la acción sigue.
+avisa con los mensajes de «Guardar» y la acción sigue. Si otra persona cambió lo mismo mientras
+tanto: `test_quitar_y_agregar_en_el_conteo_abierto_antes.py`.
 
 Un conteo de Arboleda sin nada guardado, con el cemento, la arena y la malla."""
 

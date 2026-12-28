@@ -242,8 +242,8 @@ class _Escrito:
 def conteo(request, pk):
     """Captura del conteo (mientras se captura y quien lo captura) o sus diferencias. Al capturar,
     cada renglón manda lo que mostraba (`tenia-<renglón>`, `_lo_que_tenia`), también si estaba sin
-    contar: lo que la persona no tocó no se reescribe y, si otra cambió lo mismo, no se guarda ese
-    renglón y la pantalla vuelve con lo escrito (`_capturar`)."""
+    contar: lo que la persona no tocó no se reescribe y, si otra cambió o quitó lo mismo, no se
+    guarda ni se quita ese renglón y la pantalla vuelve con lo escrito (`_capturar`)."""
     conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
     obra = conteo.obra
     edita = acceso.del_conteo(conteo).exigir(request.user, obra)
@@ -254,10 +254,19 @@ def conteo(request, pk):
     return _pantalla(request, conteo, edita=edita)
 
 
-def _pantalla(request, conteo: Conteo, *, edita: bool, escritos: dict[int, _Escrito] | None = None):
+def _pantalla(
+    request,
+    conteo: Conteo,
+    *,
+    edita: bool,
+    escritos: dict[int, _Escrito] | None = None,
+    sin_quitar: int | None = None,
+):
     """La pantalla del conteo como está ahora. `escritos` ({pk del renglón: lo que se mandó}), al
     volver de un envío: esos renglones conservan lo escrito y lo que mostraban al abrir; el que otra
-    persona cambió dice lo de ahora y lo da por mostrado, así que reenviado gana lo escrito."""
+    persona cambió dice lo de ahora y lo da por mostrado, así que reenviado gana lo escrito.
+    `sin_quitar` (pk del renglón): el que no se quitó porque otra lo cambió; también dice lo de
+    ahora, y su casilla lo muestra, para que «Guardar» sin escribir nada no lo cambie."""
     obra = conteo.obra
     captura = conteo.estado == EstadoDeConteo.CAPTURANDO and edita
     escritos = escritos or {}
@@ -289,7 +298,7 @@ def _pantalla(request, conteo: Conteo, *, edita: bool, escritos: dict[int, _Escr
             # Tal cual se guardó: redondeado, guardarlo otra vez lo contaría de nuevo.
             contado=escrito.contado if escrito else exacta(r.contado),
             tenia=escrito.tenia if escrito and not escrito.cambio else _lo_que_tenia(r),
-            cambio=_lo_de_ahora(r) if escrito and escrito.cambio else "",
+            cambio=_lo_de_ahora(r) if r.pk == sin_quitar or (escrito and escrito.cambio) else "",
             ajuste=hechos.get(r.insumo_id),
         )
         if fila.ajuste and importes is not None:
@@ -396,13 +405,13 @@ def _lo_que_tenia(r: RenglonDeConteo) -> str:
     return f"{r.insumo_id}:{cantidad}:{(r.unidad_de_compra_id or '') if cantidad else ''}"
 
 
-def _leer_lo_que_tenia(tenia: str | None, r: RenglonDeConteo):
-    """Lo que mostraba el renglón (`conteos.lo_que_dice`), de su campo oculto; `NO_SE_SABE` si no
-    llegó (una pantalla abierta antes de que existiera), no se lee o es de otro insumo."""
-    partes = (tenia or "").split(":")
-    if len(partes) != 3 or enviados.entero(partes[0]) != r.insumo_id:
+def _leer_lo_que_tenia(tenia: str | None, insumo_pk: int):
+    """Lo que mostraba el renglón de ese insumo (`conteos.lo_que_dice`), de su campo oculto;
+    `NO_SE_SABE` si no llegó (una pantalla abierta antes de que existiera), no se lee o es de otro
+    insumo."""
+    if _insumo_que_nombra(tenia) != insumo_pk:
         return NO_SE_SABE
-    _, cantidad, unidad = partes
+    _, cantidad, unidad = tenia.split(":")
     try:
         cantidad = _CONTADO.clean(cantidad)
     except ValidationError:
@@ -428,38 +437,88 @@ def _unidad_que_mostraba(r: RenglonDeConteo, unidad_pk: str, mostraba) -> Unidad
     return enviados.elegido(suyas, unidad_pk)
 
 
+def _insumo_que_nombra(tenia: str | None) -> int | None:
+    """El pk del insumo que nombra un campo oculto (`_lo_que_tenia`); None si no se lee."""
+    partes = (tenia or "").split(":")
+    return enviados.entero(partes[0]) if len(partes) == 3 else None
+
+
+def _los_ya_quitados(
+    enviado, conteo: Conteo, renglones: list[RenglonDeConteo]
+) -> dict[int, Insumo]:
+    """Los renglones que manda la pantalla y otra persona ya quitó: `{pk del renglón: su insumo}`.
+    El renglón ya no existe, así que su insumo lo dice el campo oculto con lo que mostraba. Uno que
+    existe en otro conteo, o cuyo insumo no es de la obra, no es de los quitados."""
+    estan = {r.pk for r in renglones}
+    insumo_de = {}
+    for campo, tenia in enviado.items():
+        pk = enviados.entero(campo.removeprefix("tenia-"))
+        insumo_pk = _insumo_que_nombra(tenia)
+        if campo == f"tenia-{pk}" and pk not in estan and insumo_pk is not None:
+            insumo_de[pk] = insumo_pk
+    if not insumo_de:
+        return {}
+    de_otro = set(RenglonDeConteo.objects.filter(pk__in=insumo_de).values_list("pk", flat=True))
+    insumos = Insumo.objects.filter(obra=conteo.obra_id).in_bulk(set(insumo_de.values()))
+    return {
+        pk: insumos[insumo_pk]
+        for pk, insumo_pk in insumo_de.items()
+        if pk not in de_otro and insumo_pk in insumos
+    }
+
+
+def _lo_lleno(enviado, pk: int, insumo: Insumo) -> bool:
+    """¿La persona cambió el renglón `pk`, que otra ya quitó? Lo que no se lee también es
+    cambiarlo."""
+    if f"c-{pk}" not in enviado:
+        return False
+    try:
+        cantidad = _CONTADO.clean(sin_coma_de_miles(enviado[f"c-{pk}"]))
+    except ValidationError:
+        return True
+    dice = conteos.lo_que_dice(cantidad, enviados.entero(enviado.get(f"u-{pk}")))
+    return dice != _leer_lo_que_tenia(enviado.get(f"tenia-{pk}"), insumo.pk)
+
+
 def _capturar(request, conteo: Conteo):
     """Lee lo capturado (`c-<renglón>`, `u-<renglón>` y lo que mostraba, `tenia-<renglón>`, de los
     renglones que vienen) y lo guarda con `conteos.capturar`. Después, con `quitar`, quita ese
     renglón (lo tecleado en él no se lee); con `accion=agregar`, lleva a «Agregar al conteo»; con
     `accion=terminar` y sin errores, lo termina (`conteos.terminar`): se envía a autorizar o, sin
-    diferencias, se cierra. Quitar y agregar siguen aunque otro renglón no se guarde: lo que no se
-    pudo guardar se avisa con los mensajes de «Guardar».
+    diferencias, se cierra. Lo que no se lee o no se puede guardar en otro renglón se avisa con los
+    mensajes de «Guardar» y no detiene quitar ni agregar.
 
-    Si otra persona cambió un renglón que esta también, ese no se guarda ni se termina el conteo, y
-    al guardar o terminar la pantalla vuelve sin redirigir (`_pantalla`), para no perder lo escrito:
-    ni en ese renglón ni en los que no se leyeron."""
+    Es conflicto que otra persona haya cambiado un renglón que esta cambió o quiso quitar (ese ni se
+    guarda ni se quita), o que ya lo haya quitado (no se vuelve a meter; se dice que ya no está).
+    Con un conflicto, lo demás se guarda, y lo que se pidió quitar se quita si el conflicto es de
+    otro renglón, pero ni se termina el conteo ni se va a agregar: la pantalla vuelve sin redirigir
+    (`_pantalla`), para no perder lo escrito, y al oprimir otra vez la acción sigue.
+
+    Un renglón que otra persona quitó y volvió a agregar está con otro pk: lo que llega del anterior
+    se juzga contra el de ahora."""
     destino = conteos.enlace(conteo)
+    renglones = list(conteo.renglones.select_related("insumo", "unidad_de_compra"))
+    ya_quitados = _los_ya_quitados(request.POST, conteo, renglones)
+    # Con qué pk viene cada renglón en el envío.
+    del_anterior = {insumo.pk: pk for pk, insumo in ya_quitados.items()}
+    viene_con = {r.pk: del_anterior.get(r.insumo_id, r.pk) for r in renglones}
     quitar = request.POST.get("quitar")
-    por_quitar = (
-        get_object_or_404(RenglonDeConteo, pk=enviados.entero(quitar), conteo=conteo)
-        if quitar
-        else None
-    )
-    renglones = [
-        r for r in conteo.renglones.select_related("insumo", "unidad_de_compra") if r != por_quitar
-    ]
+    quitar_pk = enviados.entero(quitar)
+    por_quitar = next((r for r in renglones if quitar_pk in (r.pk, viene_con[r.pk])), None)
+    if quitar and por_quitar is None and quitar_pk not in ya_quitados:
+        raise Http404
     de_cada_insumo = unidades.por_insumo([r.insumo for r in renglones])
     errores = []
     capturado, mostrado, escritos = {}, {}, {}
     for r in renglones:
-        campo = f"c-{r.pk}"
-        if campo not in request.POST:
+        pk = viene_con[r.pk]
+        campo = f"c-{pk}"
+        if campo not in request.POST or r == por_quitar:
             continue
         texto = sin_coma_de_miles(request.POST[campo])
-        unidad_pk = request.POST.get(f"u-{r.pk}", "")
-        tenia = request.POST.get(f"tenia-{r.pk}")
-        mostraba = _leer_lo_que_tenia(tenia, r)
+        unidad_pk = request.POST.get(f"u-{pk}", "")
+        tenia = request.POST.get(f"tenia-{pk}")
+        mostraba = _leer_lo_que_tenia(tenia, r.insumo_id)
         elegibles = elegibles_al_reabrir(de_cada_insumo.get(r.insumo_id, []), lo_contado(r))
         unidad = elegibles.get(unidad_pk) or _unidad_que_mostraba(r, unidad_pk, mostraba)
         if unidad_pk and unidad is None:
@@ -474,26 +533,48 @@ def _capturar(request, conteo: Conteo):
         if mostraba is not NO_SE_SABE:
             mostrado[r] = mostraba
     captura = conteos.capturar(request.user, conteo, capturado, mostrado)
-    errores += captura.errores
-    for error in errores:
+    for error in errores + captura.errores:
         messages.error(request, error)
-    if captura.cambiaron:
-        messages.warning(request, aviso_de_cambios(len(captura.cambiaron), "renglón"))
+    estan = {r.insumo_id for r in renglones}
+    ya_no_estan = [
+        str(conteos.YaNoEsta(insumo))
+        for pk, insumo in ya_quitados.items()
+        if insumo.pk not in estan and (pk == quitar_pk or _lo_lleno(request.POST, pk, insumo))
+    ] + captura.ya_no_estan
+    cambiaron, sin_quitar = len(captura.cambiaron), None
     if por_quitar is not None:
+        tenia = request.POST.get(f"tenia-{viene_con[por_quitar.pk]}")
+        mostraba = _leer_lo_que_tenia(tenia, por_quitar.insumo_id)
         try:
-            conteos.quitar(request.user, por_quitar)
+            juicio = conteos.quitar(request.user, por_quitar, mostrado=mostraba)
+        except conteos.YaNoEsta as error:
+            ya_no_estan.append(str(error))
         except conteos.ConteoRechazado as error:
             messages.error(request, str(error))
+            return redirect(destino)
+        else:
+            if juicio == Juicio.OTRO_LO_CAMBIO:
+                cambiaron, sin_quitar = cambiaron + 1, por_quitar.pk
+    for aviso in ya_no_estan:
+        messages.warning(request, aviso)
+    if cambiaron:
+        messages.warning(request, aviso_de_cambios(cambiaron, "renglón"))
+    hubo_errores = bool(errores or captura.errores)
+    if cambiaron or ya_no_estan:
+        if captura.guardo and not hubo_errores:
+            messages.success(request, _GUARDADO)
+        return _pantalla(
+            request,
+            conteo,
+            edita=True,
+            escritos=_los_que_no_se_guardaron(escritos, captura),
+            sin_quitar=sin_quitar,
+        )
+    if por_quitar is not None:
         return redirect(destino)
     if request.POST.get("accion") == "agregar":
         return redirect("almacen:agregar_al_conteo", conteo.pk)
-    if captura.cambiaron:
-        if captura.guardo and not errores:
-            messages.success(request, _GUARDADO)
-        return _pantalla(
-            request, conteo, edita=True, escritos=_los_que_no_se_guardaron(escritos, captura)
-        )
-    if errores:
+    if hubo_errores:
         return redirect(destino)
     if request.POST.get("accion") != "terminar":
         messages.success(request, _GUARDADO)
