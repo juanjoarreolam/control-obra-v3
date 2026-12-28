@@ -507,13 +507,11 @@ def _lo_por_pagar_filtrado(request) -> str:
 def _filtro_con_que_se_vino(request) -> dict:
     """La empresa y la obra del filtro de lo por pagar que trae la liga de su renglón o, al
     enviar, los campos ocultos del formulario: `{nombre: valor}`, solo las que el filtro le
-    ofrece, para no regresarlo a un 404."""
+    ofrece, para no regresarlo a un 404. «Sin empresa» no llega: el filtro va en la liga de los
+    pedidos, y todos tienen empresa."""
     datos = request.POST if request.method == "POST" else request.GET
     obra = enviados.elegido(consulta.obras(request.user), datos.get("obra"))
-    if (pedida := datos.get("empresa")) == filtro.SIN_EMPRESA.pk:
-        empresa = filtro.SIN_EMPRESA
-    else:
-        empresa = enviados.elegido(consulta.con_algo(request.user), pedida)
+    empresa = enviados.elegido(consulta.con_algo(request.user), datos.get("empresa"))
     return _como_se_piden(empresa, obra)
 
 
