@@ -147,6 +147,19 @@ def test_el_nombre_completo_y_la_liga_al_historial_van_plegados(navegador, h):
     assert historial.get_attribute("href") == f"/avance/partida/{h.a.pk}/?lote={h.lote.pk}"
 
 
+def test_el_historial_abre_en_otra_pestana_y_la_hoja_conserva_lo_capturado(navegador, h):
+    pagina = _abrir_en(navegador, h, "a")
+    campo(pagina).fill("20")
+    pagina.locator("[data-hoja-completo] summary").click()
+
+    with pagina.context.expect_page() as otra:
+        pagina.locator("[data-hoja-historial]").click()
+
+    otra.value.wait_for_load_state()
+    assert f"/avance/partida/{h.a.pk}/" in otra.value.url
+    assert campo(pagina).input_value() == "20"
+
+
 def test_d_sin_medida_va_en_porcentaje_sin_interruptor_ni_unidad(navegador, h):
     pagina = _abrir_en(navegador, h, "d")
 
