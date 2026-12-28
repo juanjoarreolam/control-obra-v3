@@ -66,17 +66,23 @@ def el_mismo(obra, control, residente, direccion, muros, time_machine, archivos_
     a_mediodia(time_machine, 6)
     elegido = contrato(obra, control, retencion=D("5"), retencion_acumulada=D("3000"))
     con_alcance(elegido, muros["Muro PB"], D("24691.34"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("2469.14"), datetime.date(2026, 10, 7)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("2469.14"), datetime.date(2026, 10, 7))
+    )
     autorizado(elegido, control, direccion)
     a(50)
-    estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
+    estimaciones.agregar_deduccion(
+        elegido.creado_por, elegido, texto="Material surtido", monto=D("150")
+    )
     primera = estimaciones.enviar(control, elegido)
     estimaciones.autorizar(direccion, primera)
     a_mediodia(time_machine, 8)
     a(100)
     suya = elegido.retenciones.get()
-    estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
-    estimaciones.agregar_devolucion(elegido, suya, monto=D("2000"))
+    estimaciones.sobrescribir_retencion(
+        elegido.creado_por, elegido, suya, monto=D("0"), motivo="Se libera el fondo"
+    )
+    estimaciones.agregar_devolucion(elegido.creado_por, elegido, suya, monto=D("2000"))
     segunda = estimaciones.enviar(control, elegido)
     return elegido, primera, segunda
 

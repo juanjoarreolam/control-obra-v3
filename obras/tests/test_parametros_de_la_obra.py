@@ -38,7 +38,7 @@ def _editar(client, obra, **cambios):
     return client.post(reverse("obras:editar", args=[obra.pk]), datos | cambios)
 
 
-def test_cambiar_el_umbral_queda_en_el_historial_con_sus_cifras_solo_en_el_detalle(
+def test_cambiar_el_umbral_queda_en_el_historial_con_sus_cifras_en_el_detalle(
     client, admin, arboleda
 ):
     respuesta = _editar(client, arboleda, umbral_de_autorizacion="98765432.10")
@@ -53,11 +53,15 @@ def test_cambiar_el_umbral_queda_en_el_historial_con_sus_cifras_solo_en_el_detal
         "obra": arboleda.pk,
         "antes": {"umbral_de_autorizacion": "50000"},
         "despues": {"umbral_de_autorizacion": "98765432.1"},
+        "montos": {
+            "umbral_de_autorizacion": {"nombre": "umbral de autorización", "en_pesos": True}
+        },
     }
     renglon = elemento(
         client.get(reverse("cuentas:historial")).text, f'[data-cambio="{cambio.pk}"]'
     )
     assert "umbral de autorización" in renglon
+    # Sin rol no ve costos en la obra: la frase, sin las cifras (`test_historial_con_cifras.py`).
     assert "98765432" not in renglon and "98,765,432" not in renglon
 
 

@@ -145,7 +145,7 @@ def test_la_busqueda_casa_tambien_por_clave(client, arboleda, almacenista):
 def _conteo_con(almacenista, obra, insumos):
     conteo = conteos.crear(almacenista, obra)
     for insumo in insumos:
-        conteos.agregar(conteo, insumo)
+        conteos.agregar(conteo.creado_por, conteo, insumo)
     return conteo
 
 
@@ -206,7 +206,7 @@ def test_lo_que_ya_esta_en_el_conteo_se_cuenta_aunque_no_se_almacene(client, arb
     url = reverse("almacen:agregar_al_conteo", args=[conteo.pk])
 
     html = _pagina(client, url, "mat-cem")
-    conteos.quitar(conteo.renglones.get(insumo=arena))
+    conteos.quitar(conteo.creado_por, conteo.renglones.get(insumo=arena))
     de_la_arena = _pagina(client, url, "mat-are")
 
     assert "Ningún insumo coincide." not in html
@@ -225,7 +225,7 @@ def test_sin_buscar_el_conteo_de_todo_el_almacen_no_dice_que_el_almacen_esta_vac
     url = reverse("almacen:agregar_al_conteo", args=[conteo.pk])
 
     todo = _pagina(client, url)
-    conteos.quitar(conteo.renglones.get(insumo=arena))
+    conteos.quitar(conteo.creado_por, conteo.renglones.get(insumo=arena))
     sin_arena = _pagina(client, url)
 
     assert "El almacén está vacío" not in todo

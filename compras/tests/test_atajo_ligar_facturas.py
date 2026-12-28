@@ -16,7 +16,7 @@ from django.urls import reverse
 
 from compras import empresas
 from compras.models import Comprobante, ConceptoDelComprobante, SituacionDeLaFactura
-from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado, dia
+from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, dia, validado
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -38,10 +38,10 @@ def e():
     admin = crear_administrador("admin-del-140")
     promotora = empresas.dar_de_alta(admin, "Promotora Estrella", clave="PE", rfc=PROMOTORA)
     encinos, mirador = crear_obra("Residencial Encinos"), crear_obra("Torre Mirador")
-    tubos = _validado(admin, "Tubos y Conexiones del Bajío", TUBOS)
-    rios = _validado(admin, "Materiales Ríos", RIOS)
-    delta = _validado(admin, "Ferretera Delta", DELTA)
-    altamira = _validado(admin, "Aceros Altamira", ALTAMIRA)
+    tubos = validado(admin, "Tubos y Conexiones del Bajío", TUBOS)
+    rios = validado(admin, "Materiales Ríos", RIOS)
+    delta = validado(admin, "Ferretera Delta", DELTA)
+    altamira = validado(admin, "Aceros Altamira", ALTAMIRA)
     e = Escenario(admin, promotora, None, encinos, mirador, None, tubos, rios)
     e.pedido("PE-412", encinos, LINEA, proveedor=tubos)
     pe415 = e.pedido("PE-415", encinos, LINEA, proveedor=rios, estado="cerrado")

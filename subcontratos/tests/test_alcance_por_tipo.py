@@ -79,7 +79,11 @@ def test_una_posicion_de_urbanizacion_no_habla_de_lotes(
 ):
     elegido = contrato(obra, control)
     edificio_1, _ = vigente.posiciones(accesos)
-    contratos.editar(elegido, contratos.Entra(edificio_1.clave, edificio_1.partidas, D("250")))
+    contratos.editar(
+        elegido.creado_por,
+        elegido,
+        contratos.Entra(edificio_1.clave, edificio_1.partidas, D("250")),
+    )
     con_alcance(elegido, muros["Muro N2"], D("100"), 1, 2)
 
     html = _pantalla(client, control, elegido)

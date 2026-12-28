@@ -16,7 +16,11 @@
   <div class="titulo">
     <h1>{% if maistro %}{{ maistro.nombre }}{% else %}Nuevo maistro mayor{% endif %}</h1>
     {% if otras_obras %}
-      <p class="tenue">También está en {% for obra in otras_obras %}{{ obra.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}: ahí no lo cambias.</p>
+      <p class="tenue" data-otras-obras>También está en {% for obra in otras_obras %}{{ obra.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}: aquí solo lo pones o lo quitas en tus obras. Su nombre, su categoría y su baja los cambia quien mantiene los maistros en todas sus obras.</p>
+    {% endif %}
+    {% comment %}Solo el último cambio, con quién y cuándo (ADR 0015); sin dato, no sale: de los que se cambiaron antes de anotarlo no se sabe.{% endcomment %}
+    {% if maistro.cambiado_en %}
+      {% with quien=maistro.cambiado_por %}<p class="tenue" data-ultimo-cambio>Último cambio: {{ quien.get_full_name|default:quien.username }}, {{ maistro.cambiado_en|date:"d/m/Y" }}</p>{% endwith %}
     {% endif %}
   </div>
 

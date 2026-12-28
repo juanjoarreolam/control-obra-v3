@@ -16,7 +16,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from cfdi.memoria import CANCELADO, VIGENTE
+from cfdi.memoria import CANCELADO, NO_ENCONTRADO, VIGENTE
 from compras import cuadre, facturas, pedidos
 from compras.models import SituacionDeLaFactura
 from compras.tests.test_pantallas_del_cuadre import PANTALLAS
@@ -115,6 +115,25 @@ def test_si_el_sat_cancela_a_f201b_los_3000_de_f201_dejan_pe11_al_revisarlo(c, s
     assert _pagado(c, "PE-11") == D("0.00")
     # Ya cancelada en la app, no sustituye a nadie: como la de una ligada, no se vuelve a consultar.
     assert _al_revisar(c, sat_en_memoria, "PE-11") == _uuids(c, "F-201")
+
+
+def test_f201b_que_el_sat_no_encontro_se_vuelve_a_consultar_y_vigente_regresa_los_3000_a_pe11(
+    c, sat_en_memoria
+):
+    """A diferencia de la cancelada: el SAT todavía puede reconocerla, y entonces sí sustituye."""
+    _pagar(c, "F-201", "3000.00")
+    _desligar(c, "F-201", "PE-11")
+    f201b = _llega_f201b(c)
+    sat_en_memoria.responder(f201b.uuid, NO_ENCONTRADO)
+    _al_revisar(c, sat_en_memoria, "PE-11")
+    f201b.refresh_from_db()
+    assert f201b.no_encontrado  # control
+    assert _pagado(c, "PE-11") == D("0.00")  # F-201 vuelve a contar: su pago se va con ella
+    sat_en_memoria.responder(f201b.uuid, VIGENTE)
+
+    assert _al_revisar(c, sat_en_memoria, "PE-11") == _uuids(c, "F-201", "F-201B")
+
+    assert _pagado(c, "PE-11") == D("3000.00")
 
 
 def test_f102_desligada_sin_ningun_pago_no_se_consulta(c, sat_en_memoria):

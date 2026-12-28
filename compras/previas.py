@@ -46,7 +46,9 @@ de alta antes, con «Otra unidad…»). Al corregir, también la que la compra y
 `unidad_de_compra`, aunque haya dejado de aplicar: conserva el nombre y el factor guardados.
 
 Corregir una compra previa y quitarla quedan en el historial de cambios: quién, la obra, el insumo y
-lo que decía antes y después, con el precio solo en el detalle (es un monto). Guardarla sin cambiar
+lo que decía antes y después, con el precio solo en el detalle (es un monto), marcado en sus
+«montos»: sus cifras las ve en el historial quien ve costos en la obra (al quitarla, el precio que
+tenía). Guardarla sin cambiar
 nada no deja renglón. La compra sigue a nombre de quien la capturó (`capturada_por`). Las dos toman
 antes la compra (ADR 0010), para que el renglón diga lo que de verdad había.
 
@@ -466,11 +468,16 @@ def quitar(quien, compra: CompraPrevia) -> None:
     tomada = _tomar(compra)
     if tomada is None:
         return
+    datos = _datos(tomada)
     historial.registrar(
         quien,
         f"Quitó {_nombrada(tomada)}: {exacta(tomada.cantidad)} {tomada.unidad} del "
         f"{escrita(tomada.fecha)}.",
-        detalle={**_de_cual(tomada), "antes": historial.en_el_detalle(_datos(tomada))},
+        detalle={
+            **_de_cual(tomada),
+            "antes": historial.en_el_detalle(datos),
+            "montos": historial.montos(datos),
+        },
     )
     tomada.delete()
 

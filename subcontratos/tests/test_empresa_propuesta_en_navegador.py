@@ -56,6 +56,6 @@ def test_al_elegir_el_contratista_la_empresa_pasa_a_la_ultima_suya_y_se_guarda_l
     pagina.locator("#id_iva").fill("16")
     pagina.get_by_role("button", name="Dar de alta").click()
 
-    expect(pagina.locator("[data-empresa-del-contrato]")).to_have_text("Inmobiliaria CIMA")
+    expect(pagina.locator("[data-empresa-del-contrato]")).to_have_text("Inmobiliaria Zafiro")
     nuevo = ContratoConContratista.objects.get(obra=cumbres, numero=2)
     assert (nuevo.empresa, nuevo.dias_de_credito) == (empresa(CIMA), 15)

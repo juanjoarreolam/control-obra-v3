@@ -4,7 +4,8 @@ Desde el 18 nov 2026 el repo se quedó sin minutos de GitHub Actions: este scrip
 los jobs `lint`, `pruebas` y `navegador`, en ese orden y en serie, y se detiene en el primero que
 falla (en GitHub, las partes de `pruebas` y `navegador` corren a la vez después de `lint`, y una
 roja no detiene a las demás). Las diferencias con el CI son las de la suite local: el Postgres
-nativo del `.env` (POSTGRES_PRUEBAS_PORT, ver `scripts/postgres-de-pruebas.ps1`), `-n 8` en lugar
+nativo del `.env` (POSTGRES_PRUEBAS_PORT, con su usuario sin superusuario POSTGRES_PRUEBAS_USER y
+POSTGRES_PRUEBAS_PASSWORD; ver `scripts/postgres-de-pruebas.ps1`), `-n 8` en lugar
 de `-n auto` (también en las de navegador, que en el CI van sin `-n`), `--reuse-db` y una sola
 pasada: en las máquinas de GitHub cada job de pruebas va en partes (`--parte K/N`), cada una en su
 máquina; aquí corre todo junto.

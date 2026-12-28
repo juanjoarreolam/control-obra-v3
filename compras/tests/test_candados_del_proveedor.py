@@ -40,6 +40,8 @@ from tests.elementos import mensajes
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 NUEVO = "CDV200101XY2"
+# El RFC de un proveedor validado solo lo cambia el administrador: la vista se lo dice a `cambiar`.
+EL_ADMINISTRADOR = {"puede_cambiar_el_rfc": True}
 
 
 @pytest.fixture
@@ -145,7 +147,7 @@ def test_cambiar_el_rfc_mientras_se_sube_uno_suyo_espera_y_lo_saca(monkeypatch, 
         detenida,
         lambda: _subir(g, factura(5, CEMENTOS, ALFA)),
         lambda: proveedores.cambiar(
-            g.luis, g.cementos, g.cementos.nombre, rfc=NUEVO, confirmado=True
+            g.ana, g.cementos, g.cementos.nombre, rfc=NUEVO, confirmado=True, **EL_ADMINISTRADOR
         ),
     )
 
@@ -160,7 +162,7 @@ def test_subir_mientras_se_cambia_el_rfc_espera_y_se_rechaza_por_la_regla(monkey
     cambia, sube = hilos.la_segunda_espera(
         detenida,
         lambda: proveedores.cambiar(
-            g.luis, g.cementos, g.cementos.nombre, rfc=NUEVO, confirmado=True
+            g.ana, g.cementos, g.cementos.nombre, rfc=NUEVO, confirmado=True, **EL_ADMINISTRADOR
         ),
         lambda: _subir(g, factura(5, CEMENTOS, ALFA)),
     )
@@ -205,6 +207,26 @@ def test_validar_mientras_se_cambia_el_rfc_espera_y_lo_valida_con_el_nuevo(
 def test_cambiar_el_rfc_mientras_se_valida_espera_y_le_quita_la_validacion(
     monkeypatch, g, sin_validar
 ):
+    """El administrador: cambiar el RFC de un validado le quita la validación."""
+    detenida = hilos.detener(monkeypatch, historial, "registrar")
+    valida, cambia = hilos.la_segunda_espera(
+        detenida,
+        lambda: proveedores.validar(g.ana, sin_validar),
+        lambda: proveedores.cambiar(
+            g.ana, sin_validar, sin_validar.nombre, rfc=NUEVO, confirmado=True, **EL_ADMINISTRADOR
+        ),
+    )
+
+    assert valida.resultado() is True
+    assert cambia.resultado() == 0
+    cementos = Proveedor.objects.get(pk=sin_validar.pk)
+    assert (cementos.rfc, cementos.validado) == (NUEVO, False)
+    assert _de(CEMENTOS) == 0
+
+
+def test_compras_cambia_el_rfc_mientras_se_valida_espera_y_se_rechaza(monkeypatch, g, sin_validar):
+    """Compras lo empezó a cambiar sin validar: espera a que lo validen, ya lo lee validado y, como
+    el RFC de un validado solo lo cambia el administrador, se rechaza sin tocarlo."""
     detenida = hilos.detener(monkeypatch, historial, "registrar")
     valida, cambia = hilos.la_segunda_espera(
         detenida,
@@ -215,10 +237,11 @@ def test_cambiar_el_rfc_mientras_se_valida_espera_y_le_quita_la_validacion(
     )
 
     assert valida.resultado() is True
-    assert cambia.resultado() == 0
+    with pytest.raises(proveedores.ProveedorRechazado) as rechazo:
+        cambia.resultado()
+    assert str(rechazo.value) == proveedores.SOLO_EL_ADMINISTRADOR
     cementos = Proveedor.objects.get(pk=sin_validar.pk)
-    assert (cementos.rfc, cementos.validado) == (NUEVO, False)
-    assert _de(CEMENTOS) == 0
+    assert (cementos.rfc, cementos.validado) == (CEMENTOS, True)
 
 
 # El candado no frena las altas con llave al proveedor.

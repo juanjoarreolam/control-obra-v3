@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block titulo %}Sacar de la app · {{ comprobante.folio_mostrado }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><a href="{% url 'compras:facturas' %}?empresa={{ comprobante.empresa_id }}&amp;pestana={{ pestana }}">Facturas</a></li>
+        <li><span aria-current="page">Sacar de la app</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Sacar de la app</h1>
+    <p class="tenue">Para el comprobante que no debió entrar. Sale de la app con su XML, y el script de descarga ya no lo vuelve a subir; si hace falta, se puede volver a subir a mano. El motivo queda en el historial de cambios.</p>
+  </div>
+
+  <section class="seccion formulario--angosto" aria-labelledby="comprobante" data-comprobante>
+    <div class="seccion__cab"><h2 id="comprobante">{{ comprobante.get_tipo_display }} {{ comprobante.folio_mostrado }} · {% if emisor %}{{ emisor.nombre }}{% else %}{{ comprobante.nombre_emisor }}{% endif %}</h2></div>
+    <dl class="propiedades">
+      <dt>Empresa</dt><dd data-dato="empresa">{{ comprobante.empresa }}</dd>
+      <dt>RFC</dt><dd data-dato="rfc">{{ comprobante.rfc_emisor }}</dd>
+      <dt>UUID</dt><dd data-dato="uuid">{{ comprobante.uuid }}</dd>
+      <dt>Fecha</dt><dd data-dato="fecha">{{ comprobante.fecha_emision|date:"j M Y" }}</dd>
+      <dt>Importe con IVA</dt><dd data-dato="importe" class="numero">{% include "compras/_monto_del_cfdi.html" with monto=comprobante.importe_con_iva moneda=comprobante.moneda %}</dd>
+      {% if comprobante.situacion %}<dt>Situación</dt><dd data-dato="situacion">{{ comprobante.get_situacion_display }}</dd>{% endif %}
+    </dl>
+    {% if error %}<p class="errores" role="alert" data-rechazo>{{ error }}</p>{% endif %}
+    <form method="post" action="{% url 'compras:sacar_comprobante' comprobante.pk %}" class="formulario" data-sacar>
+      {% csrf_token %}
+      <div>
+        <label for="motivo-de-sacar">Motivo</label>
+        <textarea id="motivo-de-sacar" name="motivo" rows="3" maxlength="{{ tope }}" required aria-describedby="tope-del-motivo">{{ motivo }}</textarea>
+        <p class="helptext" id="tope-del-motivo">Obligatorio, a lo más {{ tope }} caracteres.</p>
+      </div>
+      <div class="acciones">
+        <button type="submit" class="boton boton--peligro">Sacar de la app</button>
+        <a class="boton boton--secundario" href="{% url 'compras:facturas' %}?empresa={{ comprobante.empresa_id }}&amp;pestana={{ pestana }}" data-cancelar>Cancelar</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

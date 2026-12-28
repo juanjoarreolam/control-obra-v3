@@ -16,9 +16,15 @@ conserva el nombre y el factor guardados, aunque haya dejado de aplicar (ADR 001
 tiene que aplicar. Quién puede capturar lo decide la vista (`EDITAR_PEDIDOS`). La confrontación
 está en `compras.comparativo`.
 
-Corregir una cotización que ya usa un pedido deja un renglón en el historial de cambios, con lo que
-decía antes; los precios, que son montos, solo en su detalle. El pedido no cambia: guarda su precio
-y la vigencia que tenía su cotización al crearlo (`compras.pedidos`).
+Toda corrección que cambia algo de una cotización deja un renglón en el historial de cambios, la use
+un pedido o no, con lo que decía antes: «Corrigió la cotización de <proveedor · fecha> en <obra>»
+y, si algún pedido ya la usa, «, ya usada en PE-12, PE-14». Así queda a la vista también lo que se
+corrigió antes de pedir, como una vigencia que se alargó. Los precios y las otras condiciones, que
+son montos, solo en su detalle: sus cifras las ve en el historial quien ve costos en la obra.
+Guardarla sin cambiar nada no deja renglón, y capturar una nueva tampoco. Corregir no se protege
+contra el doble envío (ADR 0032): fija los valores, y el segundo envío no encuentra nada que
+cambiar. El pedido no cambia: guarda su precio y la vigencia que tenía su cotización al crearlo
+(`compras.pedidos`).
 """
 
 import datetime
@@ -108,9 +114,10 @@ def corregir(
     proveedor: Proveedor | None = None,
 ) -> None:
     """Corrige lo capturado (un precio mal escrito, uno que faltaba, una condición): sus precios
-    y sus condiciones pasan a ser exactamente `precios` y `condiciones`. Si algún pedido ya la
-    usa y algo cambió, queda en el historial de cambios. Toma la cotización antes de leerla
-    (ADR 0010)."""
+    y sus condiciones pasan a ser exactamente `precios` y `condiciones`. Si algo cambió, queda en
+    el historial de cambios, la use un pedido o no; la frase nombra los pedidos que ya la usan.
+    Toma la cotización antes de leerla (ADR 0010), para que el renglón diga lo que de verdad
+    había."""
     tomada = Cotizacion.objects.select_for_update(no_key=True, of=("self",)).get(pk=cotizacion.pk)
     la_usan = list(
         Pedido.objects.filter(
@@ -119,7 +126,7 @@ def corregir(
         .select_related("empresa", "proveedor")
         .order_by("pk")
     )
-    antes = _datos(tomada) if la_usan else {}
+    antes = _datos(tomada)
     registrados = {
         comprometido.item(r.item): r
         for r in cotizacion.renglones.select_related("insumo", "articulo")
@@ -133,19 +140,20 @@ def corregir(
     cotizacion.save(update_fields=["proveedor", "fecha", *campos])
     cotizacion.renglones.all().delete()
     _guardar(cotizacion, renglones)
+    que = f"Corrigió la cotización de {tomada} en {tomada.obra}"
     if la_usan:
-        historial.registrar_cambio(
-            quien,
-            f"Corrigió la cotización de {tomada} en {tomada.obra}, ya usada en "
-            f"{', '.join(map(str, la_usan))}",
-            antes,
-            _datos(cotizacion),
-            detalle={
-                "cotizacion": tomada.pk,
-                "obra": tomada.obra_id,
-                "pedidos": [pedido.pk for pedido in la_usan],
-            },
-        )
+        que += f", ya usada en {', '.join(map(str, la_usan))}"
+    historial.registrar_cambio(
+        quien,
+        que,
+        antes,
+        _datos(cotizacion),
+        detalle={
+            "cotizacion": tomada.pk,
+            "obra": tomada.obra_id,
+            "pedidos": [pedido.pk for pedido in la_usan],
+        },
+    )
 
 
 def _datos(cotizacion: Cotizacion) -> dict[str, Dato]:

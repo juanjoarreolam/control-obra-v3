@@ -23,6 +23,13 @@ GERENTE = "Gerente de obra"
 DANIEL = "Daniel Reyes Luna"
 
 
+def _para_varios_bajo_el_umbral(g) -> None:
+    """Los pedidos bajo el umbral a Cemex en la misma obra se miden juntos contra el umbral
+    (ADR 0036): tres suman 1,357.20, y con 1,500 todos se emiten al crearse."""
+    g.obra.umbral_de_autorizacion = D("1500")
+    g.obra.save()
+
+
 @pytest.fixture
 def admin():
     return crear_administrador()
@@ -76,6 +83,7 @@ def de_cumbres(admin, cumbres, archivos_en_memoria):
 def test_cada_pedido_toma_la_firma_de_su_obra_sea_cual_sea_su_empresa(
     g, cumbres, robledo, cima, de_arboleda, de_cumbres
 ):
+    _para_varios_bajo_el_umbral(g)
     arboleda_con_robledo = bajo_el_umbral(g, robledo)
     cumbres_con_robledo = bajo_el_umbral(cumbres, robledo)
     arboleda_con_cima = bajo_el_umbral(g, cima)
@@ -117,6 +125,7 @@ def test_una_obra_sin_firma_emite_sin_ella(cumbres, robledo, g, de_arboleda):
 def test_el_pedido_emitido_conserva_su_firma_aunque_la_obra_la_cambie_o_la_quite(
     g, admin, robledo, de_arboleda, archivos_en_memoria
 ):
+    _para_varios_bajo_el_umbral(g)
     ca_1 = bajo_el_umbral(g, robledo)
 
     otra = con_firma(

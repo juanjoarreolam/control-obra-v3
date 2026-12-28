@@ -700,6 +700,14 @@ def test_envia_los_xml_en_el_campo_xml_con_el_token_y_lee_lo_que_contesta_de_cad
                         "archivo": "B2.xml",
                         "que_paso": "rechazada",
                         "motivo": "Es un CFDI 3.3: solo se leen los CFDI 4.0.",
+                        "codigo": "",
+                        "uuid": None,
+                    },
+                    {
+                        "archivo": "C3.xml",
+                        "que_paso": "por_reintentar",
+                        "motivo": "La firmó una autoridad que la app no conoce.",
+                        "codigo": "autoridad_desconocida",
                         "uuid": None,
                     },
                 ]
@@ -707,11 +715,18 @@ def test_envia_los_xml_en_el_campo_xml_con_el_token_y_lee_lo_que_contesta_de_cad
         )
     )
 
-    contestadas = _app(red).subir([("A1.xml", XML_1), ("B2.xml", XML_2)])
+    contestadas = _app(red).subir([("A1.xml", XML_1), ("B2.xml", XML_2), ("C3.xml", XML_2)])
 
+    # El primero llega sin «codigo», como lo contesta una app anterior: es "".
     assert contestadas == [
         Contestada("A1.xml", "nueva"),
         Contestada("B2.xml", "rechazada", "Es un CFDI 3.3: solo se leen los CFDI 4.0."),
+        Contestada(
+            "C3.xml",
+            "por_reintentar",
+            "La firmó una autoridad que la app no conoce.",
+            "autoridad_desconocida",
+        ),
     ]
     [peticion] = red.peticiones
     assert peticion.url == "https://obra.example.com/compras/facturas/script/"

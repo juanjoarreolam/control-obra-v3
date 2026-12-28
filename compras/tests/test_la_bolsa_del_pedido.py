@@ -18,6 +18,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from cfdi.estatus import CANCELADO, NO_ENCONTRADO
 from compras import cuadre, facturas, por_pagar
 from compras.models import Pedido, SituacionDeLaFactura
 from tests.pagos_por_factura import (
@@ -89,15 +90,16 @@ def test_3000_a_f501_sin_el_egreso_no_dejan_nada_a_favor_de_pe15(c):
     assert (lectura.a_favor, lectura.saldo) == (D("0.00"), D("0.00"))
 
 
-# El pago de una factura cancelada pasa al pedido.
+# El pago de una factura que el SAT cancela, o que no encuentra, pasa al pedido.
 
 
-def test_4000_a_f102_que_el_sat_cancela_bajan_f101_a_2000_y_siguen_en_lo_pagado_de_pe10(c):
+@pytest.mark.parametrize("estado", [CANCELADO, NO_ENCONTRADO])
+def test_4000_a_f102_que_el_sat_cancela_bajan_f101_a_2000_y_siguen_en_lo_pagado_de_pe10(c, estado):
     transferencia(c.rosa, (c["F-102"], "4000.00"), fecha=DIA)
     # Control: antes de cancelarla, el pago es de F-102 y F-101 sigue completa.
     assert saldos_de(c["PE-10"])["F-101"] == D("6000.00")
 
-    en_el_sat(c["F-102"])
+    en_el_sat(c["F-102"], estado)
 
     assert saldos_de(c["PE-10"]) == {
         "F-101": D("2000.00"),
@@ -132,11 +134,17 @@ def test_con_f201b_aun_por_ligar_los_3000_de_f201_dejan_lo_por_facturar_de_pe11_
 
     lectura = por_pagar.de(c["PE-11"])
 
+    # Mientras F-201B sigue por ligar, F-201, ligada, sigue contando: sus $3,000.00 se quedan en
+    # ella y cubren lo que consume del pedido.
     assert (lectura.por_facturar.cobra, lectura.por_facturar.saldo) == (
-        D("8000.00"),
+        D("5000.00"),
         D("5000.00"),
     )
-    assert saldos_en(lectura) == {"por facturar": D("5000.00"), "a favor": D("0.00")}
+    assert saldos_en(lectura) == {
+        "F-201": D("0.00"),
+        "por facturar": D("5000.00"),
+        "a favor": D("0.00"),
+    }
 
 
 def test_4000_a_f102_que_sustituye_f102b_van_primero_a_f101_y_f102b_no_hereda_el_pago(c):
@@ -263,17 +271,24 @@ def _que_el_sat_cancela(c) -> None:
     en_el_sat(c["F-501"])
 
 
+def _que_el_sat_no_encuentra(c) -> None:
+    en_el_sat(c["F-501"], NO_ENCONTRADO)
+
+
 def _que_sustituye_f501b(c) -> None:
     c.otra_factura("501B", "3000.00", dia=6, sustituye=c["F-501"])
 
 
-@pytest.mark.parametrize("ya_no_cuenta", [_que_el_sat_cancela, _que_sustituye_f501b])
+@pytest.mark.parametrize(
+    "ya_no_cuenta", [_que_el_sat_cancela, _que_el_sat_no_encuentra, _que_sustituye_f501b]
+)
 @pytest.mark.parametrize(
     ("monto", "debe"), [("3000.00", D("0.00")), ("2999.99", D("0.01"))], ids=["todo", "casi"]
 )
 def test_lo_pagado_a_f501_cuenta_en_pe15_aunque_f501_ya_no_cuente(c, ya_no_cuenta, monto, debe):
-    """El pago de una cancelada o sustituida sigue en lo pagado de su pedido: con los $3,000.00
-    PE-15 no debe; con un centavo menos, debe ese centavo. Lo mismo la lectura y la base."""
+    """El pago de la que el SAT cancela o no encuentra, o de una sustituida, sigue en lo pagado de
+    su pedido: con los $3,000.00 PE-15 no debe; con un centavo menos, debe ese centavo. Lo mismo la
+    lectura y la base."""
     transferencia(c.rosa, (c["F-501"], monto), fecha=DIA)
     ya_no_cuenta(c)
 

@@ -92,6 +92,9 @@ def _gunicorn(tmp_path, conf: Path):
         "POSTGRES_PRUEBAS_PORT": str(base["PORT"]),
         "POSTGRES_USER": base["USER"],
         "POSTGRES_PASSWORD": base["PASSWORD"],
+        # El hijo hereda PYTEST_VERSION: sin estas, leería las del `.env`.
+        "POSTGRES_PRUEBAS_USER": base["USER"],
+        "POSTGRES_PRUEBAS_PASSWORD": base["PASSWORD"],
         "POSTGRES_DB": "postgres",
     }
     proceso = subprocess.Popen(

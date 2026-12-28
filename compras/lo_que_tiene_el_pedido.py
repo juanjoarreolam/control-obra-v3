@@ -10,10 +10,14 @@ Lo que queda se mide contra lo que sigue pedido (lo emitido menos lo cancelado).
 un empate de un concepto de una ligada no se sabe cuánto queda, ni en una que recibió de las
 ligadas algo en una unidad que no es segura contra la suya («dos cantidades»): las cantidades no
 se suman. El precio de cada línea llega solo con `ve_costos` (quien ve costos en la obra del
-pedido); lo recibido, lo ya facturado y lo que queda son cantidades y llegan a todos.
+pedido); lo recibido, lo ya facturado y lo que queda son cantidades y llegan a todos. A quien no
+ve costos, lo ya facturado sale de la comparación pedida sin costos, que solo empareja por SKU y
+por cantidad (enmienda del 2026-12-21 del ADR 0034): nada de lo que se le pinta depende de un
+precio ni de un importe.
 
 No lee nada: pinta la comparación por línea del pedido sin ninguna que se sume
-(`comparacion_por_linea.de(pedido)`, que la pestaña lee junto con la de las marcadas).
+(`comparacion_por_linea.de(pedido, ve_costos=...)`, que la pestaña lee junto con la de las
+marcadas, con el mismo `ve_costos`).
 """
 
 from dataclasses import dataclass

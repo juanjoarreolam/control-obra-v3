@@ -11,7 +11,9 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
+from cfdi.estatus import NO_ENCONTRADO
 from compras import facturas, pedidos
+from compras.models import SituacionDeLaFactura
 from compras.tests.ligar_en_facturas import pestana_del_pedido
 from obras.tests.utiles import asignar, crear_usuario
 from tests.elementos import elemento, elementos, texto
@@ -115,6 +117,68 @@ def test_el_aviso_de_desligar_una_que_ya_no_se_liga_dice_que_su_pago_se_queda_en
         "cuenta en ninguna obra."
     )
     assert not elementos(de_f101, "[data-se-queda]")
+
+
+def test_el_aviso_de_desligar_f102_cuya_sustituta_sigue_por_ligar_dice_que_su_pago_se_queda(
+    client, c
+):
+    """F-103, de $9,000.00, sustituye a F-102 y sigue por ligar. Ligada, F-102 cuenta; por ligar, ya
+    no: al desligarla su pago se queda en PE-10 y paga F-101, y así lo dice el aviso."""
+    _pagar(c, (c["F-102"], "4000.00"))
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    assert f103.situacion == SituacionDeLaFactura.POR_LIGAR
+    assert saldos_de(c["PE-10"])["F-102"] == D("0.00")  # control: ligada, cuenta con su pago
+
+    aviso = _aviso(client, c, c["PE-10"], c["F-102"])
+
+    assert texto(elemento(aviso, "[data-se-queda]")) == (
+        "Lo pagado que nombra a F-102, $4,000.00, se queda en el pedido PE-10: F-102 ya no se liga."
+    )
+    assert not elementos(aviso, "[data-se-va]")
+    assert _documentos(aviso) == {
+        "F-101": "pagada en parte por $4,000.00 (hoy, sin pago).",
+        "Lo pedido aún sin factura ($14,000.00)": "sin pago.",
+    }
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+    assert saldos_de(c["PE-10"]) == {
+        "F-101": D("2000.00"),
+        "por facturar": D("14000.00"),
+        "a favor": D("0.00"),
+    }
+
+
+def test_si_el_sat_cancela_la_que_sustituye_a_f102_su_pago_se_va_con_ella(client, c):
+    """F-103, cancelada, no sustituye a nadie: F-102 se vuelve a ligar, y se lleva su pago."""
+    _pagar(c, (c["F-102"], "4000.00"))
+    en_el_sat(c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"]))
+
+    aviso = _aviso(client, c, c["PE-10"], c["F-102"])
+
+    assert "$4,000.00, se va con ella" in texto(elemento(aviso, "[data-se-va]"))
+    assert not elementos(aviso, "[data-se-queda]")
+    assert _documentos(aviso)["F-101"] == "sin pago."
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+    assert saldos_de(c["PE-10"])["F-101"] == D("6000.00")
+
+
+def test_el_aviso_de_desligar_una_que_el_sat_no_encuentra_dice_que_su_pago_se_queda(client, c):
+    """No cuenta ni se liga, pero solo hasta que el SAT la reconozca: el aviso no dice que ya no se
+    liga."""
+    _pagar(c, (c["F-102"], "4000.00"), (c["F-101"], "1500.00"))
+    en_el_sat(c["F-102"], NO_ENCONTRADO)
+
+    aviso = _aviso(client, c, c["PE-10"], c["F-102"])
+
+    assert texto(elemento(aviso, "[data-se-queda]")) == (
+        "Lo pagado que nombra a F-102, $4,000.00, se queda en el pedido PE-10: F-102 no se liga "
+        "hasta que el SAT la reconozca."
+    )
+    assert not elementos(aviso, "[data-se-va]")
+    # Control: el de F-101, que el SAT sí encuentra, se va con ella.
+    de_f101 = _aviso(client, c, c["PE-10"], c["F-101"])
+    assert "$1,500.00, se va con ella" in texto(elemento(de_f101, "[data-se-va]"))
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+    assert saldos_de(c["PE-10"])["F-101"] == D("500.00")
 
 
 def test_los_4000_de_f102_cancelada_siguen_en_las_demas_de_su_aviso_y_asi_quedan(client, c):

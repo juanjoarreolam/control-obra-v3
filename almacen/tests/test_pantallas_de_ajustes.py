@@ -258,18 +258,30 @@ def test_el_conteo_se_captura_se_envia_y_direccion_lo_autoriza(
         (
             True,
             "7",
-            "Cerrar el inventario inicial",
-            "Se cerró el inventario inicial: las existencias quedan como se contaron.",
+            "Enviar a autorizar",
+            "Se envió el inventario inicial. Falta que lo autoricen.",
+            EstadoDeConteo.POR_AUTORIZAR,
+        ),
+        (
+            True,
+            "10",
+            "Enviar a autorizar",
+            "El inventario inicial no tuvo diferencias: se cerró sin ajustes.",
             EstadoDeConteo.CERRADO,
         ),
     ],
-    ids=["fisico-con-diferencias", "fisico-sin-diferencias", "inicial"],
+    ids=[
+        "fisico-con-diferencias",
+        "fisico-sin-diferencias",
+        "inicial-con-diferencias",
+        "inicial-sin-diferencias",
+    ],
 )
-def test_el_boton_termina_el_conteo_como_pide_su_clase(
+def test_el_boton_termina_el_conteo_y_el_mensaje_dice_como_quedo(
     client, arboleda, almacenista, inicial, cemento_contado, boton, mensaje, estado
 ):
-    """Las dos clases mandan `accion=terminar`; el texto del botón y el mensaje salen de la
-    clase y del estado en que queda."""
+    """Las dos clases mandan `accion=terminar` con el mismo botón; el mensaje nombra la clase y
+    dice el estado en que queda."""
     cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
     arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
     if inicial:
@@ -368,7 +380,7 @@ def test_descartar_un_conteo_que_otro_acaba_de_enviar_da_un_mensaje(
 ):
     cemento = _con_existencia(arboleda, almacenista, "10")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=cemento), D("9"))
     client.force_login(almacenista)
     _enviado_en_cuanto_lo_ve(monkeypatch, almacenista)
 
@@ -387,7 +399,7 @@ def test_quitar_un_renglon_de_un_conteo_que_otro_acaba_de_enviar_da_un_mensaje(
     cemento = _con_existencia(arboleda, almacenista, "10")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglon = conteo.renglones.get(insumo=cemento)
-    conteos.contar(renglon, D("9"))
+    conteos.contar(renglon.conteo.creado_por, renglon, D("9"))
     client.force_login(almacenista)
     _enviado_en_cuanto_lo_ve(monkeypatch, almacenista)
 
@@ -403,7 +415,7 @@ def test_quitar_un_renglon_de_un_conteo_que_otro_acaba_de_enviar_da_un_mensaje(
 def test_direccion_rechaza_el_conteo(client, arboleda, almacenista, direccion):
     cemento = _con_existencia(arboleda, almacenista, "10")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("9"))
     conteos.terminar(almacenista, conteo)
     client.force_login(direccion)
 
@@ -417,7 +429,7 @@ def test_direccion_rechaza_el_conteo(client, arboleda, almacenista, direccion):
 def test_quien_no_debe_ver_montos_no_los_ve_en_el_conteo(client, arboleda, almacenista, direccion):
     _con_existencia(arboleda, almacenista, "10", str(MONTO))
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("9"))
     conteos.terminar(almacenista, conteo)
     url = reverse("almacen:conteo", args=[conteo.pk])
 
@@ -436,8 +448,8 @@ def test_el_conteo_muestra_el_importe_de_cada_diferencia_y_el_neto_a_quien_ve_co
     arena = _con_existencia(arboleda, almacenista, "6", "2345.67", clave="MAT-ARE")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
-    conteos.contar(renglones[cemento.pk], D("7"))
-    conteos.contar(renglones[arena.pk], D("8"))
+    conteos.contar(renglones[cemento.pk].conteo.creado_por, renglones[cemento.pk], D("7"))
+    conteos.contar(renglones[arena.pk].conteo.creado_por, renglones[arena.pk], D("8"))
     conteos.terminar(almacenista, conteo)
     url = reverse("almacen:conteo", args=[conteo.pk])
 
@@ -463,8 +475,8 @@ def test_el_importe_neto_negativo_lleva_el_signo_y_sale_del_almacen(
     arena = _con_existencia(arboleda, almacenista, "6", "2345.67", clave="MAT-ARE")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
-    conteos.contar(renglones[cemento.pk], D("7"))
-    conteos.contar(renglones[arena.pk], D("7"))
+    conteos.contar(renglones[cemento.pk].conteo.creado_por, renglones[cemento.pk], D("7"))
+    conteos.contar(renglones[arena.pk].conteo.creado_por, renglones[arena.pk], D("7"))
     conteos.terminar(almacenista, conteo)
     client.force_login(direccion)
 
@@ -666,12 +678,12 @@ def test_con_una_coma_que_no_es_de_miles_el_conteo_fisico_no_se_envia(
         (
             "12.5",
             EstadoDeConteo.CERRADO,
-            "Se cerró el inventario inicial: las existencias quedan como se contaron.",
+            "El inventario inicial no tuvo diferencias: se cerró sin ajustes.",
         ),
     ],
     ids=["con-la-coma", "control"],
 )
-def test_con_una_coma_que_no_es_de_miles_el_inventario_inicial_no_se_cierra(
+def test_con_una_coma_que_no_es_de_miles_el_inventario_inicial_no_se_envia(
     client, arboleda, almacenista, escrito, estado, mensaje
 ):
     conteo, cemento, del_cemento, de_la_arena = _conteo_del_caso_base(
@@ -737,7 +749,7 @@ def test_el_conteo_no_valua_cada_diferencia_por_separado(client, arboleda, almac
             _con_existencia(arboleda, almacenista, "10", clave=f"MAT-{n}-{i}")
         conteo = conteos.crear(almacenista, arboleda, todos=True)
         for renglon in conteo.renglones.all():
-            conteos.contar(renglon, D("9"))
+            conteos.contar(renglon.conteo.creado_por, renglon, D("9"))
         conteos.terminar(almacenista, conteo)
         conteos.rechazar(direccion, conteo, "Recuenten")
         return reverse("almacen:conteo", args=[conteo.pk])
@@ -771,7 +783,7 @@ def test_si_al_autorizar_el_conteo_ya_no_alcanza_la_existencia_se_dice_en_el_con
 ):
     cemento = _con_existencia(arboleda, almacenista, "10")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(), D("2"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("2"))
     conteos.terminar(almacenista, conteo)
     libro.registrar_salida(cemento, Cantidad(D("5")), origen=arboleda, quien=almacenista)
     client.force_login(direccion)
@@ -896,7 +908,7 @@ def test_lo_contado_dice_su_equivalente_si_se_conto_en_una_unidad_de_compra(
     otras = {"saco": saco, "kilo": unidades.definir(almacenista, cemento, "kilo", D("0.02"))}
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglon = conteo.renglones.get(insumo=cemento)
-    conteos.contar(renglon, D(contado), unidad=otras.get(unidad))
+    conteos.contar(renglon.conteo.creado_por, renglon, D(contado), unidad=otras.get(unidad))
     conteos.terminar(almacenista, conteo)
     client.force_login(almacenista)
 

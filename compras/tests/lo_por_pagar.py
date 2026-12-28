@@ -134,16 +134,21 @@ class Arboleda:
             referencia="SPEI",
         )
 
+    def ficha_de_la_foto(self, pedido: Pedido) -> str:
+        """Sube al bucket la foto de la remisión de una recepción de `pedido` y da su ficha, la
+        que pide `recepciones.recibir`."""
+        subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(_FOTO))
+        self.archivos.subir(subida.url, _FOTO, subida.cabeceras)
+        return subida.ficha
+
     def cerrar_con_faltante(self, pedido: Pedido, faltante: str) -> None:
         """Recibe todo menos `faltante` (con IVA) y cierra el pedido con ese faltante."""
         (renglon,) = pedido.renglones.all()
-        subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(_FOTO))
-        self.archivos.subir(subida.url, _FOTO, subida.cabeceras)
         recepciones.recibir(
             self.almacenista,
             pedido,
             {renglon: renglon.cantidad - _bultos(faltante)},
-            ficha_de_la_foto=subida.ficha,
+            ficha_de_la_foto=self.ficha_de_la_foto(pedido),
         )
         recepciones.cerrar_con_faltante(self.g.compras, pedido, "El proveedor ya no tiene")
         pedido.refresh_from_db()

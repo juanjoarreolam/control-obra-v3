@@ -298,17 +298,64 @@ def test_a_quien_no_ve_costos_la_regla_solo_se_le_dice_si_fue_el_sku(client, e, 
     ] == ["se emparejó por SKU", "se emparejó por precio", "se emparejó por cantidad"]
 
 
-def test_a_quien_no_ve_costos_el_concepto_sin_desglose_no_dice_que_lo_es(client, e):
+def test_a_quien_no_ve_costos_el_lote_de_pe98_le_queda_sin_pareja(client, e):
+    """El concepto sin desglose se reconoce por su importe: a quien no ve costos no se le busca, y
+    el lote de BV-2013 se queda sin pareja por SKU ni cantidad (ADR 0034, enmienda del
+    2026-12-21)."""
     de_ines = _pares(client, e.ines, e, "BV-2013", folio="PE-98")
-    de_tomas = _pares(client, e.tomas, e, "BV-2013", folio="PE-98")
 
+    assert _numeros(_que_tocan(de_ines)) == []
+    no_estan = elemento(de_ines, "[data-no-estan]")
+    assert (
+        texto(elemento(no_estan, "[data-titulo-de-los-que-no-estan]"))
+        == "Sin pareja por SKU ni cantidad"
+    )
+    assert [texto(c) for c in elementos(no_estan, "[data-no-esta]")] == [
+        "BV-2013 · MATERIAL PE-98 1 lote"
+    ]
+    no_vienen = elemento(de_ines, "[data-no-vienen]")
+    assert texto(elemento(no_vienen, "[data-ver-las-que-no-vienen]")) == (
+        "Ver las 2 líneas sin pareja en estas facturas"
+    )
     for numero in (1, 2):
-        assert texto(elemento(_par(de_ines, numero, "BV-2013"), "[data-sin-casillas]")) == (
-            "emparejado con una línea del pedido"
-        )
+        linea = elemento(no_vienen, f"[data-linea-de-la-barra={numero}]")
+        assert texto(elemento(linea, "[data-no-viene]")) == "sin pareja en esta factura"
+    # Control: a Tomás, que ve costos, el mismo lote cubre las dos líneas sin desglose.
+    de_tomas = _pares(client, e.tomas, e, "BV-2013", folio="PE-98")
+    for numero in (1, 2):
         assert texto(elemento(_par(de_tomas, numero, "BV-2013"), "[data-sin-casillas]")) == (
             "en el concepto sin desglose"
         )
+    assert not elementos(de_tomas, "[data-no-estan]")
+
+
+def test_a_ines_la_linea_que_no_toca_le_dice_sin_pareja_en_esta_factura(client, e):
+    """Con las cinco, la coladera de BV-1990 (2 de 6, por precio a quien ve costos) no tiene
+    pareja a Inés: la línea 10 no dice que no viene, sino que no tiene pareja."""
+    no_vienen = elemento(_pares(client, e.ines, e, *CINCO), "[data-no-vienen]")
+
+    assert texto(elemento(no_vienen, "[data-ver-las-que-no-vienen]")) == (
+        "Ver las 3 líneas sin pareja en estas facturas"
+    )
+    linea = elemento(no_vienen, "[data-linea-de-la-barra=10]")
+    assert texto(elemento(linea, "[data-no-viene]")) == "sin pareja en esta factura"
+    assert _de_la_linea(linea, "recibido") == "recibido 6 · ya facturado 0"
+    assert "no viene en esta factura" not in no_vienen
+    # Control: a Tomás, los textos de siempre.
+    de_tomas = elemento(_pares(client, e.tomas, e, *CINCO), "[data-no-vienen]")
+    linea = elemento(de_tomas, "[data-linea-de-la-barra=10]")
+    assert texto(elemento(linea, "[data-no-viene]")) == "no viene en esta factura"
+
+
+def test_a_ines_con_una_sola_linea_sin_pareja_se_lo_dice_en_singular(client, e):
+    # El PE-1003 tiene dos líneas: el sellador de BV-2014 se empareja por su cantidad (4 cubeta)
+    # y queda sin pareja solo el impermeabilizante.
+    no_vienen = elemento(_pares(client, e.ines, e, "BV-2014", folio="PE-1003"), "[data-no-vienen]")
+
+    assert texto(elemento(no_vienen, "[data-ver-las-que-no-vienen]")) == (
+        "Ver la línea sin pareja en estas facturas"
+    )
+    assert _numeros(no_vienen) == [2]
 
 
 def test_el_codo_de_bv2005_dice_iva_a_otra_tasa(client, e):
@@ -635,17 +682,16 @@ def test_ines_ve_el_tubo_de_bv2001_azul_sin_el_precio(client, e):
     assert _casilla(par, "sku") == "SKU: el mismo (TUB-PVC-4)"
 
 
-def test_a_ines_la_abrazadera_de_bv2006_le_dice_solo_lo_que_falta(client, e):
-    """Sin SKU en la línea 8, del empate de la ligada BV-1991, y sin la casilla de precio, no le
-    coincide ninguna: el azul dice lo que falta, no «No coincide nada» (decisión 1 de #163)."""
-    par = _par(_pares(client, e.ines, e, "BV-2006"), 8, "BV-2006")
+def test_a_ines_la_abrazadera_de_bv2006_le_empata_entre_la_8_y_la_9(client, e):
+    """Sin SKU en la línea 8 ni en la 9, con 20 pza en las dos, a quien no ve costos solo el
+    precio la elegiría: empata, sin casillas, en las dos."""
+    pares = _pares(client, e.ines, e, "BV-2006")
 
-    assert _veredicto(par) == (
-        "azul",
-        "El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo ves",
-    )
-    assert "No coincide nada" not in par
-    # Control: a Tomás, que ve costos, el mismo par le dice que coincide el precio.
+    for numero in (8, 9):
+        par = _par(pares, numero, "BV-2006")
+        assert texto(elemento(par, "[data-sin-casillas]")) == "puede ser de la línea 8 o de la 9"
+        assert not elementos(par, "[data-casilla-del-par]")
+    # Control: a Tomás, que ve costos, el precio la empareja con la 8 y le dice que coincide.
     de_tomas = _par(_pares(client, e.tomas, e, "BV-2006"), 8, "BV-2006")
     assert _veredicto(de_tomas) == (
         "azul",
@@ -699,11 +745,19 @@ def test_en_la_pestana_a_ines_tampoco_le_llega_la_casilla_de_precio(client, e):
     assert _casilla(de_tomas, "precio") == "Precio: el mismo ($385.00)"
 
 
-def test_a_ines_no_le_llega_la_suma_de_los_que_no_estan(client, e):
+def test_a_ines_no_le_llega_la_suma_de_los_que_no_tienen_pareja(client, e):
     no_estan = elemento(_pares(client, e.ines, e, *CINCO), "[data-no-estan]")
     assert not elementos(no_estan, "[data-suma-de-los-que-no-estan]")
-    # Control: el concepto sí, sin su importe.
-    assert texto(elemento(no_estan, "[data-no-esta]")) == "BV-2005 · FLETE 1 servicio"
+    # Control: los conceptos sí, sin su importe. El codo de BV-2005 (L3 ya la cubrió el de
+    # BV-2002) se empareja por precio solo a quien ve costos.
+    assert (
+        texto(elemento(no_estan, "[data-titulo-de-los-que-no-estan]"))
+        == "Sin pareja por SKU ni cantidad"
+    )
+    assert [texto(c) for c in elementos(no_estan, "[data-no-esta]")] == [
+        "BV-2005 · FLETE 1 servicio",
+        'BV-2005 · Codo PVC 2" 90 grados 40 pza',
+    ]
 
 
 # ───── Consultas fijas ─────

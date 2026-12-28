@@ -145,7 +145,12 @@ def test_cada_renglon_del_conteo_arranca_en_su_unidad_o_en_la_ultima_usada_en_co
     lata = unidades.definir(almacenista, arena, "lata", D("0.019"))
     # Un conteo anterior contó la arena en lata y se descartó.
     anterior = conteos.crear(almacenista, arboleda)
-    conteos.contar(conteos.agregar(anterior, arena), D("3"), unidad=lata)
+    conteos.contar(
+        anterior.creado_por,
+        conteos.agregar(anterior.creado_por, anterior, arena),
+        D("3"),
+        unidad=lata,
+    )
     conteos.descartar(anterior)
     # Después se da de alta la cubeta (la más reciente), la arena se ajusta en cubeta (otro tipo
     # de documento) y Fresnos, que comparte la clave, cuenta su arena en cubeta: nada de eso
@@ -154,11 +159,19 @@ def test_cada_renglon_del_conteo_arranca_en_su_unidad_o_en_la_ultima_usada_en_co
     ajustes.solicitar(almacenista, arena, D("5"), en_mas=True, motivo=MERMA, unidad=cubeta)
     arena_fresnos, de_fresnos = _de_fresnos("MAT-ARE", "m3")
     en_fresnos = conteos.crear(de_fresnos, arena_fresnos.obra)
-    conteos.contar(conteos.agregar(en_fresnos, arena_fresnos), D("2"), unidad=cubeta)
+    conteos.contar(
+        en_fresnos.creado_por,
+        conteos.agregar(en_fresnos.creado_por, en_fresnos, arena_fresnos),
+        D("2"),
+        unidad=cubeta,
+    )
 
     conteo = (conteos.crear_inventario_inicial if inicial else conteos.crear)(almacenista, arboleda)
-    del_cemento, de_la_arena = conteos.agregar(conteo, cemento), conteos.agregar(conteo, arena)
-    conteos.contar(del_cemento, D("250"), unidad=kilo)
+    del_cemento, de_la_arena = (
+        conteos.agregar(conteo.creado_por, conteo, cemento),
+        conteos.agregar(conteo.creado_por, conteo, arena),
+    )
+    conteos.contar(del_cemento.conteo.creado_por, del_cemento, D("250"), unidad=kilo)
     # El saco, dado de alta después de contar el cemento en kilo, y con el que otro conteo lo
     # capturó después: la última de conteos ya no es la del renglón contado.
     saco = unidades.definir(almacenista, cemento, "saco", D("0.05"))
@@ -197,7 +210,7 @@ def test_quien_solo_captura_el_conteo_fisico_no_ve_otra_unidad_pero_convierte_lo
     pza = unidades.definir(almacenista, arena, "PZA", D("0.00672"))
     conteo = conteos.crear(solicita, arboleda)
     for insumo in (cemento, arena):
-        conteos.agregar(conteo, insumo)
+        conteos.agregar(conteo.creado_por, conteo, insumo)
 
     client.force_login(solicita)
     pagina = client.get(conteos.enlace(conteo)).text
@@ -229,7 +242,10 @@ def test_el_conteo_rechaza_una_unidad_que_no_es_del_insumo_y_guarda_los_demas(
     unidades.definir(almacenista, cemento, "kilo", D("0.001"))
     lata = unidades.definir(almacenista, arena, "lata", D("0.019"))
     conteo = conteos.crear(almacenista, arboleda)
-    del_cemento, de_la_arena = conteos.agregar(conteo, cemento), conteos.agregar(conteo, arena)
+    del_cemento, de_la_arena = (
+        conteos.agregar(conteo.creado_por, conteo, cemento),
+        conteos.agregar(conteo.creado_por, conteo, arena),
+    )
     client.force_login(almacenista)
 
     # La lata es de la arena: el cemento no se cuenta en ella, ni se lee como su unidad de Opus.

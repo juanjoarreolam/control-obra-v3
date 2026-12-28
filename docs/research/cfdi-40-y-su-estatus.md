@@ -10,7 +10,7 @@ Lo que no se pudo confirmar en una fuente primaria se marca **sin confirmar**.
 - **Llave:** el UUID del `tfd:TimbreFiscalDigital` (36 caracteres, RFC 4122). Es único por factura y es lo que pide el SAT para consultar y cancelar. Guardarlo en mayúsculas, porque el XSD admite ambas.
 - **Cómo leerlo:** con `defusedxml.ElementTree.fromstring` sobre bytes, después de topar el tamaño. Con `forbid_dtd=True` además, porque un CFDI nunca trae DOCTYPE. No hace falta lxml para leer.
 - **Estatus:** el servicio SOAP público `ConsultaCFDIService.svc` del SAT. No pide credenciales ni certificado; se le manda la «expresión impresa» (`?re=…&rr=…&tt=…&id=…`) y devuelve `CodigoEstatus`, `Estado`, `EsCancelable`, `EstatusCancelacion` y `ValidacionEFOS`. El SAT pide no aumentar el volumen y declara una capacidad de 2 millones de consultas por hora para todo el país; no publica un límite por cliente.
-- **Sello y cadena original:** no vale la pena validarlos en esta etapa. Un CFDI que el SAT reporta como «Vigente» con el UUID, los RFC y el total del XML ya fue timbrado y sellado. Validar el sello sí detectaría un XML alterado después del timbrado, pero el XSLT oficial es versión 2.0 con 33 `include` remotos y lxml solo implementa XSLT 1.0. El mismo efecto práctico se logra comparando el XML contra la consulta.
+- **Sello y cadena original:** no vale la pena validarlos en esta etapa. Un CFDI que el SAT reporta como «Vigente» con el UUID, los RFC y el total del XML ya fue timbrado y sellado. Validar el sello sí detectaría un XML alterado después del timbrado, pero el XSLT oficial es versión 2.0 con 33 `include` remotos y lxml solo implementa XSLT 1.0. El mismo efecto práctico se logra comparando el XML contra la consulta. (Superado el 2026-12-21: la consulta no ve el tipo ni la moneda, y la app verifica el sello al subir; ver §5.)
 
 ## 1. Estructura del CFDI 4.0
 
@@ -181,6 +181,8 @@ La documentación del SAT **no enumera** los valores de `Estado`, `EsCancelable`
 
 Por eso conviene que la app **guarde los textos tal como llegan** y derive de ellos solo dos cosas: «cancelada» (`Estado == "Cancelado"`) y «en proceso de cancelación» (`EstatusCancelacion == "En proceso"`), con cualquier otro texto tratado como desconocido y mostrado tal cual.
 
+> **Desde el 2026-12-21** ([ADR 0035](../adr/0035-el-estatus-en-el-sat-decide-que-cuenta-y-cuantas-consultas-esperan-a-la-vez.md)), la app deriva una tercera: «no encontrado» (`Estado == "No Encontrado"`, con `N - 601` o `N - 602`). Lo que el SAT no encuentra no cuenta, no resta ni se liga hasta que lo reconozca, y cada envío del script lo vuelve a consultar.
+
 ### Llamadas reales (2026-11-09)
 
 1. `?re=AAA010101AAA&rr=XAXX010101000&tt=1234.56&id=…` → `N - 601`, `Estado` «No Encontrado», `ValidacionEFOS` `200`. El RFC inventado del emisor hace inválida la expresión.
@@ -204,6 +206,8 @@ El servicio es un SOAP de una operación con respuesta plana, así que no hace f
 Que el SAT no responda o tarde no debe impedir subir la factura: se guarda con estatus «sin consultar» y el cron la reintenta.
 
 ## 5. ¿Validar el sello y la cadena original?
+
+> **Actualización del 2026-12-21** ([ADR 0037](../adr/0037-un-comprobante-solo-entra-si-su-sello-coincide-con-su-contenido.md)). Sí: la app verifica el sello del emisor de cada comprobante al subirlo (`cfdi.sello`). La factura ya mueve lo por pagar, y la consulta solo responde por el UUID, los RFC y el total. La hoja oficial de la cadena original la trae `satcfdi` con sus inclusiones copiadas localmente, y libxslt la procesa sin red: medido, 20 cadenas en 7 ms. El certificado se valida contra las autoridades del SAT que trae `satcfdi`, en la fecha en que empezó. El `SelloSAT` sigue sin verificarse. Lo de abajo se conserva como se escribió.
 
 **No en esta etapa.** Razones:
 

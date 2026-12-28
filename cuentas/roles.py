@@ -1,10 +1,30 @@
-"""Alta y cambios de roles, con su historial de cambios."""
+"""Alta y cambios de roles, con su historial de cambios.
 
+Regla fija (ADR 0004): quitarle permisos a un rol que tiene un superusuario o un usuario staff
+activo lo hace solo un superusuario, como cambiar sus roles (`cuentas.usuarios`). Agregarle
+permisos o cambiarle el nombre lo puede cualquier administrador.
+
+Agregarle una autorización a un rol avisa a dirección (`autorizaciones_agregadas`, ADR 0002).
+"""
+
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.dispatch import Signal
 
-from cuentas import historial
-from cuentas.acciones import Accion, agrupar_permisos, resumir_permisos
+from cuentas import historial, usuarios
+from cuentas import permisos as permisos_de_la_app
+from cuentas.acciones import AUTORIZACIONES, Accion, agrupar_permisos, resumir_permisos
 from cuentas.models import Rol
+
+SOLO_SUPERUSUARIOS_QUITAN = (
+    "Ese rol lo tiene un superusuario o un usuario staff: solo un superusuario le quita permisos."
+)
+
+# Se envía dentro de la transacción de `cambiar_rol`, con `quien`, `rol` (ya guardado) y
+# `agregadas` (las autorizaciones nuevas, `AUTORIZACIONES`): `obras` la conecta al arrancar para
+# avisar a dirección de las obras donde está asignado (`cuentas` no conoce las obras). Con `send`:
+# si el aviso falla, el rol no cambia.
+autorizaciones_agregadas = Signal()
 
 
 def con_sus_modulos() -> list[Rol]:
@@ -39,6 +59,11 @@ def cambiar_rol(quien, rol: Rol, *, nombre: str, permisos: list[str]) -> None:
     quito = sorted(set(actual.permisos) - set(permisos))
     if nombre == actual.nombre and not agrego and not quito:
         return
+    if quito and not all(
+        usuarios.puede_cambiar(quien, titular)
+        for titular in permisos_de_la_app.titulares_del_rol(actual)
+    ):
+        raise ValidationError(SOLO_SUPERUSUARIOS_QUITAN)
     partes = []
     if nombre != actual.nombre:
         partes.append(historial.cambio_de_nombre(actual.nombre, nombre))
@@ -55,6 +80,11 @@ def cambiar_rol(quien, rol: Rol, *, nombre: str, permisos: list[str]) -> None:
         f"{historial.cambio_el_rol(anterior)}: {'; '.join(partes)}.",
         detalle={"rol": anterior, "nombre": nombre, "agrego": agrego, "quito": quito},
     )
+    autorizaciones = [Accion(p) for p in agrego if p in AUTORIZACIONES]
+    if autorizaciones:
+        autorizaciones_agregadas.send(
+            sender=cambiar_rol, quien=quien, rol=actual, agregadas=autorizaciones
+        )
 
 
 def _etiquetas(permisos) -> str:

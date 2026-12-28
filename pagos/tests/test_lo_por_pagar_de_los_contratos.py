@@ -7,6 +7,7 @@ Los datos están en `pagos.tests.casos_de_contratos`; los de los pedidos, en `pa
 """
 
 import datetime
+import re
 from collections import Counter
 from decimal import Decimal as D
 
@@ -18,6 +19,7 @@ from pagos.tests.casos_de_contratos import AHORA, HOY, Base, Contratos
 from subcontratos import contratos, pagos
 from subcontratos.models import ContratoConContratista
 from subcontratos.tests.utiles import contrato
+from tests.elementos import etiqueta
 
 pytestmark = pytest.mark.django_db
 
@@ -217,19 +219,22 @@ def test_lo_a_favor_del_anticipo_no_baja_las_estimaciones(con_a2_quitado_ya_paga
     ]
 
 
-def test_cada_anticipo_de_c1_propone_lo_que_falta_de_todo_el_anticipo_y_cada_estimacion_su_saldo(
-    c,
-):
+def test_desde_un_anticipo_se_propone_todo_lo_que_falta_y_desde_una_estimacion_su_saldo(c, client):
+    client.force_login(c.contabilidad)
     lectura = lo_por_pagar.de(c.contabilidad, HOY)
 
+    propuestos = []
+    for r in lectura.renglones:
+        monto = etiqueta(client.get(r.para_registrar).text, "#id_monto")
+        propuestos.append((c.nombre(r), re.search(r'value="([^"]*)"', monto)[1]))
     assert _iguales(
-        [(c.nombre(r), r.propuesto) for r in lectura.renglones if r.contrato is not None],
+        propuestos,
         [
-            ("C-1, A1", D("9400.00")),
-            ("C-1, A2", D("9400.00")),
-            ("C-1, estimación 1", D("5120.00")),
-            ("C-1, estimación 2", D("4060.00")),
-            ("D-1, estimación 1", D("1500.00")),
+            ("C-1, A1", "9400.00"),
+            ("C-1, A2", "9400.00"),
+            ("C-1, estimación 1", "5120.00"),
+            ("C-1, estimación 2", "4060.00"),
+            ("D-1, estimación 1", "1500.00"),
         ],
     )
 

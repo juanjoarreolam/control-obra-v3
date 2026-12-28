@@ -228,31 +228,59 @@ def test_y_pvc_04_de_bv2001_tiene_otro_sku(e, pe412, tomas):
     assert yee.casillas.precio == Casilla(COINCIDE, "$96.00", "$96.00", "el mismo ($96.00)")
 
 
-def test_con_bv2001_a_bv2005_las_parejas_y_su_regla_son_las_de_hoy(e, pe412, tomas, ines):
+def _parejas(comparacion) -> list:
+    return [(f.factura.folio, [_pareja(c) for c in f.conceptos]) for f in comparacion.facturas]
+
+
+def test_con_bv2001_a_bv2005_las_parejas_y_su_regla_son_las_de_hoy(e, pe412, tomas):
     marcadas = _facturas(e, "BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
 
-    for quien in (tomas, ines):
-        comparacion = _de(pe412, marcadas, quien)
+    comparacion = _de(pe412, marcadas, tomas)
 
-        assert [
-            (f.factura.folio, [_pareja(c) for c in f.conceptos]) for f in comparacion.facturas
-        ] == [
-            ("BV-1990", [([10], "por precio"), ([], None)]),
-            ("BV-1991", [([], None)]),
-            ("BV-2001", [([1], "por SKU"), ([4], "por precio")]),
-            ("BV-2002", [([2], "por SKU"), ([3], "por SKU")]),
-            ("BV-2003", [([1], "por SKU")]),
-            ("BV-2004", [([5], "por precio"), ([6], "por SKU"), ([7], "por SKU")]),
-            ("BV-2005", [([], None), ([3], "por precio")]),
-        ]
-        [abrazadera] = comparacion.ligadas[1].conceptos
-        assert [linea.numero for linea in abrazadera.lineas_posibles] == [8, 9]
+    assert _parejas(comparacion) == [
+        ("BV-1990", [([10], "por precio"), ([], None)]),
+        ("BV-1991", [([], None)]),
+        ("BV-2001", [([1], "por SKU"), ([4], "por precio")]),
+        ("BV-2002", [([2], "por SKU"), ([3], "por SKU")]),
+        ("BV-2003", [([1], "por SKU")]),
+        ("BV-2004", [([5], "por precio"), ([6], "por SKU"), ([7], "por SKU")]),
+        ("BV-2005", [([], None), ([3], "por precio")]),
+    ]
+    [abrazadera] = comparacion.ligadas[1].conceptos
+    assert [linea.numero for linea in abrazadera.lineas_posibles] == [8, 9]
 
 
-def test_sin_decir_si_ve_costos_no_recibe_la_casilla_de_precio(e, pe412, tomas):
+def test_a_ines_con_bv2001_a_bv2005_solo_se_empareja_por_sku_y_cantidad(e, pe412, tomas, ines):
+    """Sin costos, los pasos del precio y del importe no se corren (ADR 0034, enmienda del
+    2026-12-21): la yee y el pegamento se emparejan por su cantidad; la coladera de BV-1990 (2 de
+    6) y el codo de BV-2005 (L3 ya la cubrió el de BV-2002) se quedan sin pareja."""
+    marcadas = _facturas(e, "BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
+
+    comparacion = _de(pe412, marcadas, ines)
+
+    assert _parejas(comparacion) == [
+        ("BV-1990", [([], None), ([], None)]),
+        ("BV-1991", [([], None)]),
+        ("BV-2001", [([1], "por SKU"), ([4], "por cantidad")]),
+        ("BV-2002", [([2], "por SKU"), ([3], "por SKU")]),
+        ("BV-2003", [([1], "por SKU")]),
+        ("BV-2004", [([5], "por cantidad"), ([6], "por SKU"), ([7], "por SKU")]),
+        ("BV-2005", [([], None), ([], None)]),
+    ]
+    # La abrazadera de BV-1991 empata igual, por su cantidad: 20 pza en L8 y en L9.
+    [abrazadera] = comparacion.ligadas[1].conceptos
+    assert [linea.numero for linea in abrazadera.lineas_posibles] == [8, 9]
+    # Control: a Tomás, con las mismas facturas, la coladera sí se empareja por su precio.
+    assert _parejas(_de(pe412, marcadas, tomas))[0] == (
+        "BV-1990",
+        [([10], "por precio"), ([], None)],
+    )
+
+
+def test_sin_costos_no_recibe_la_casilla_de_precio(e, pe412):
     [bv2001] = _facturas(e, "BV-2001")
 
-    tubo, _ = _conceptos(comparacion_por_linea.de(pe412, [bv2001]), bv2001)
+    tubo, _ = _conceptos(comparacion_por_linea.de(pe412, [bv2001], ve_costos=False), bv2001)
 
     assert tubo.casillas.precio is None
     # Control: la de cantidad sí llega.
@@ -555,16 +583,13 @@ def test_ines_ve_azul_el_codo_de_bv2002(e, pe412, tomas, ines):
     assert codo_de_tomas.veredicto == AMBAR
 
 
-def test_a_ines_la_abrazadera_de_bv2006_le_dice_solo_lo_que_falta(e, pe412, tomas, ines):
-    """En la línea 8, sin SKU y del empate de la ligada BV-1991, a quien no ve costos no le
-    coincide ninguna casilla: el azul no dice «No coincide nada» (decisión 1 de #163)."""
+def test_a_ines_la_abrazadera_de_bv2006_empata_entre_l8_y_l9(e, pe412, tomas, ines):
+    """Sin SKU en L8 ni en L9 y con 20 pza en las dos, a quien no ve costos solo el precio la
+    elegiría: empata, sin casillas."""
     [abrazadera] = _de_la_factura(e, pe412, "BV-2006", ines)
 
-    assert (abrazadera.veredicto, abrazadera.casillas.texto) == (
-        AZUL,
-        "El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo ves",
-    )
-    # Control: a quien ve costos, el mismo par dice que coincide el precio.
+    assert (abrazadera.casillas, abrazadera.texto) == (None, "puede ser de la línea 8 o de la 9")
+    # Control: a quien ve costos, el precio la empareja con L8 y dice que coincide.
     [de_tomas] = _de_la_factura(e, pe412, "BV-2006", tomas)
     assert (de_tomas.veredicto, de_tomas.casillas.texto) == (
         AZUL,
@@ -730,6 +755,18 @@ def test_lo_que_falta_va_en_el_orden_de_las_casillas():
     con_el_precio = Casillas(SIN_SKU, PARCIAL_DE_LA_CANTIDAD, Casilla(COINCIDE, "$1", "$1", "x"))
     assert con_el_precio.texto == (
         "Coincide el precio; el pedido no tiene SKU; la cantidad es parcial"
+    )
+
+
+def test_sin_la_casilla_de_precio_y_sin_ninguna_que_coincida_dice_solo_lo_que_falta():
+    no_se_sabe = Casilla(
+        PARCIAL, "20 pza", "", "no se sabe cuánto queda", "no se sabe cuánto queda"
+    )
+    casillas = Casillas(SIN_SKU, no_se_sabe, None)
+    # El azul no dice «No coincide nada» (decisión 1 de #163).
+    assert (casillas.veredicto, casillas.texto) == (
+        AZUL,
+        "El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo ves",
     )
 
 

@@ -17,7 +17,8 @@ Candados (ADR 0010): toma el del pedido (`pedidos.bloquear`) y ningún otro; no 
 
 Se guarda el SKU y no la pareja: la comparación por línea se calcula al consultar (ADR 0034). Con
 el SKU nuevo puede emparejar distinto un concepto de una ligada; `SkuTomado.cambiaron` nombra esas
-ligadas, para que la pantalla lo avise.
+ligadas, para que la pantalla lo avise. Las compara con la regla completa, la de quien ve costos
+(`ve_costos=True`): solo toma un SKU quien liga, y quien liga siempre ve costos en la obra.
 """
 
 from dataclasses import dataclass
@@ -49,14 +50,15 @@ def tomar(quien, pedido: Pedido, clave_de_la_linea: str, numero: str) -> SkuToma
     pedidos.bloquear(pedido)
     if not numero:
         raise pedidos.PedidoRechazado("Falta el número de identificación que se toma como SKU.")
-    antes = comparacion_por_linea.de(pedido)
+    antes = comparacion_por_linea.de(pedido, ve_costos=True)
     linea = next((x for x in antes.lineas if x.linea.clave == clave_de_la_linea), None)
     if linea is not None and linea.sku:
         raise pedidos.PedidoRechazado(
             f"No se tomó {numero} como SKU de «{linea.descripcion}»: {YA_TIENE_SKU}."
         )
     correccion = pedidos.corregir_sku(quien, pedido, clave_de_la_linea, numero)
-    return SkuTomado(correccion, _cambiaron(antes, comparacion_por_linea.de(pedido)))
+    despues = comparacion_por_linea.de(pedido, ve_costos=True)
+    return SkuTomado(correccion, _cambiaron(antes, despues))
 
 
 def _cambiaron(antes, despues) -> tuple[Comprobante, ...]:

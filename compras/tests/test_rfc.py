@@ -196,7 +196,7 @@ def test_la_empresa_se_da_de_alta_con_su_rfc_en_mayusculas_y_sin_espacios(robled
 )
 def test_una_empresa_no_se_da_de_alta_sin_rfc_ni_con_el_de_otra(admin, robledo, rfc, mensaje):
     with pytest.raises(empresas.EmpresaRechazada, match=mensaje):
-        empresas.dar_de_alta(admin, "Inmobiliaria CIMA", clave="CIMA", rfc=rfc)
+        empresas.dar_de_alta(admin, "Inmobiliaria Zafiro", clave="CIMA", rfc=rfc)
 
     assert list(empresas.todas()) == [robledo]
 
@@ -210,31 +210,31 @@ def test_una_empresa_no_se_da_de_alta_sin_rfc_ni_con_el_de_otra(admin, robledo, 
     ],
 )
 def test_una_empresa_no_se_cambia_sin_rfc_ni_con_el_de_otra(admin, robledo, rfc, mensaje):
-    cima = empresas.dar_de_alta(admin, "Inmobiliaria CIMA", clave="CIMA", rfc="IDA150310KA4")
+    cima = empresas.dar_de_alta(admin, "Inmobiliaria Zafiro", clave="CIMA", rfc="IZA180101AB1")
 
     with pytest.raises(empresas.EmpresaRechazada, match=mensaje):
-        empresas.cambiar(admin, cima, "Inmobiliaria CIMA SA de CV", clave="CIMA", rfc=rfc)
+        empresas.cambiar(admin, cima, "Inmobiliaria Zafiro SA de CV", clave="CIMA", rfc=rfc)
 
     cima.refresh_from_db()
-    assert (cima.nombre, cima.rfc) == ("Inmobiliaria CIMA", "IDA150310KA4")
+    assert (cima.nombre, cima.rfc) == ("Inmobiliaria Zafiro", "IZA180101AB1")
 
 
 def test_la_empresa_se_cambia_con_un_rfc_propio_y_queda_en_el_historial(admin, robledo):
-    cima = empresas.dar_de_alta(admin, "Inmobiliaria CIMA", clave="CIMA", rfc="IDA150310KA4")
+    cima = empresas.dar_de_alta(admin, "Inmobiliaria Zafiro", clave="CIMA", rfc="IZA180101AB1")
 
-    empresas.cambiar(admin, cima, "Inmobiliaria CIMA", clave="CIMA", rfc="IDA150310KA4")
-    empresas.cambiar(admin, cima, "Inmobiliaria CIMA", clave="CIMA", rfc="ida 150310 kb5")
+    empresas.cambiar(admin, cima, "Inmobiliaria Zafiro", clave="CIMA", rfc="IZA180101AB1")
+    empresas.cambiar(admin, cima, "Inmobiliaria Zafiro", clave="CIMA", rfc="iza 180101 ab2")
 
     cima.refresh_from_db()
-    assert cima.rfc == "IDA150310KB5"
+    assert cima.rfc == "IZA180101AB2"
     assert list(
         Cambio.objects.filter(descripcion__contains="CIMA")
         .order_by("pk")
         .values_list("quien", "descripcion")
     ) == [
-        (admin.pk, "Dio de alta la empresa «Inmobiliaria CIMA» (CIMA)."),
-        (admin.pk, "Cambió la empresa «Inmobiliaria CIMA» (CIMA)."),
-        (admin.pk, "Cambió la empresa «Inmobiliaria CIMA» (CIMA)."),
+        (admin.pk, "Dio de alta la empresa «Inmobiliaria Zafiro» (CIMA)."),
+        (admin.pk, "Cambió la empresa «Inmobiliaria Zafiro» (CIMA)."),
+        (admin.pk, "Cambió la empresa «Inmobiliaria Zafiro» (CIMA)."),
     ]
 
 
@@ -251,8 +251,8 @@ def test_el_administrador_no_da_de_alta_una_empresa_sin_rfc_ni_con_el_de_otra(
     client.force_login(admin)
     url = reverse("compras:empresas")
 
-    sin_rfc = client.post(url, _datos_de_empresa("Inmobiliaria CIMA", "CIMA", ""))
-    ajeno = client.post(url, _datos_de_empresa("Inmobiliaria CIMA", "CIMA", "CAA010101AB1"))
+    sin_rfc = client.post(url, _datos_de_empresa("Inmobiliaria Zafiro", "CIMA", ""))
+    ajeno = client.post(url, _datos_de_empresa("Inmobiliaria Zafiro", "CIMA", "CAA010101AB1"))
     assert sin_rfc.status_code == ajeno.status_code == 200
     assert elemento(sin_rfc.text, "#id_rfc_error")
     assert "ya es de la empresa «Constructora Robledo»" in html.unescape(
@@ -260,29 +260,29 @@ def test_el_administrador_no_da_de_alta_una_empresa_sin_rfc_ni_con_el_de_otra(
     )
     assert list(Empresa.objects.all()) == [robledo]
 
-    propio = client.post(url, _datos_de_empresa("Inmobiliaria CIMA", "CIMA", "ida150310ka4"))
+    propio = client.post(url, _datos_de_empresa("Inmobiliaria Zafiro", "CIMA", "iza180101ab1"))
     assert propio.status_code == 302
-    assert Empresa.objects.get(clave="CIMA").rfc == "IDA150310KA4"
+    assert Empresa.objects.get(clave="CIMA").rfc == "IZA180101AB1"
 
 
 def test_el_administrador_no_le_quita_el_rfc_a_una_empresa_ni_le_pone_el_de_otra(
     client, admin, robledo
 ):
-    cima = empresas.dar_de_alta(admin, "Inmobiliaria CIMA", clave="CIMA", rfc="IDA150310KA4")
+    cima = empresas.dar_de_alta(admin, "Inmobiliaria Zafiro", clave="CIMA", rfc="IZA180101AB1")
     client.force_login(admin)
     url = reverse("compras:empresa", args=[cima.pk])
 
-    sin_rfc = client.post(url, _datos_de_empresa("Inmobiliaria CIMA SA", "CIMA", ""))
-    ajeno = client.post(url, _datos_de_empresa("Inmobiliaria CIMA SA", "CIMA", "CAA010101AB1"))
+    sin_rfc = client.post(url, _datos_de_empresa("Inmobiliaria Zafiro SA", "CIMA", ""))
+    ajeno = client.post(url, _datos_de_empresa("Inmobiliaria Zafiro SA", "CIMA", "CAA010101AB1"))
     assert sin_rfc.status_code == ajeno.status_code == 200
     assert elemento(sin_rfc.text, "#id_rfc_error")
     assert "ya es de la empresa «Constructora Robledo»" in html.unescape(
         elemento(ajeno.text, "#id_rfc_error")
     )
     cima.refresh_from_db()
-    assert (cima.nombre, cima.rfc) == ("Inmobiliaria CIMA", "IDA150310KA4")
+    assert (cima.nombre, cima.rfc) == ("Inmobiliaria Zafiro", "IZA180101AB1")
 
-    propio = client.post(url, _datos_de_empresa("Inmobiliaria CIMA SA", "CIMA", "IDA150310KA4"))
+    propio = client.post(url, _datos_de_empresa("Inmobiliaria Zafiro SA", "CIMA", "IZA180101AB1"))
     assert propio.status_code == 302
     cima.refresh_from_db()
-    assert (cima.nombre, cima.rfc) == ("Inmobiliaria CIMA SA", "IDA150310KA4")
+    assert (cima.nombre, cima.rfc) == ("Inmobiliaria Zafiro SA", "IZA180101AB1")

@@ -171,10 +171,13 @@ def traspaso(request, pk):
     elegido = _traspaso(pk)
     if not (ve_almacen(request.user, elegido.origen) or ve_almacen(request.user, elegido.destino)):
         raise PermissionDenied
+    renglones = _renglones(request.user, elegido)
     contexto = {
         "obra": _obra_de_la_liga(request, elegido),
         "traspaso": elegido,
-        "renglones": _renglones(request.user, elegido),
+        "renglones": renglones,
+        # Con faltante, la nota de recepción es el motivo (`traspasos.recibir`).
+        "con_faltante": any(r.renglon.faltante for r in renglones),
         "recibe": elegido.en_transito
         and puede(request.user, Accion.EDITAR_ALMACEN, elegido.destino),
     }

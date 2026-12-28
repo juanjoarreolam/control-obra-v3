@@ -77,7 +77,7 @@ def test_el_devengado_por_partida_y_lote_iguala_al_renglon_del_borrador_al_mismo
     capturar_con_foto(
         archivos_en_memoria, residente, obra, en_lotes(pb, 2), 100, maistro=el_maistro(obra)
     )
-    estimaciones.cambiar_periodo(del_block, inicio=_dia(5), fin=_dia(8))
+    estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(5), fin=_dia(8))
 
     del_contrato = _del(obra, del_block, _dia(8))
 

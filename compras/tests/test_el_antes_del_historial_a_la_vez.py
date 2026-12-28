@@ -1,5 +1,5 @@
-"""Dos correcciones a la vez de la misma compra previa, o de la misma cotización que ya usa un
-pedido (enmienda del 2026-12-18 al ADR 0010): la segunda espera a que la primera confirme antes de
+"""Dos correcciones a la vez de la misma compra previa, o de la misma cotización, la use un pedido
+o no (enmienda del 2026-12-18 al ADR 0010): la segunda espera a que la primera confirme antes de
 leer lo que corrige, y su renglón en el historial dice lo que la primera dejó, no lo que había
 cuando las dos se abrieron."""
 
@@ -135,3 +135,30 @@ def test_dos_correcciones_de_una_cotizacion_que_ya_usa_un_pedido(g, otra, ya_cor
         "dias_de_entrega": 9,
         "precio de MAT-CEM": "160 por bulto",
     }
+
+
+def test_dos_correcciones_de_una_cotizacion_que_nadie_pidio(g, otra, ya_corregida):
+    proveedor = proveedores.obtener_o_dar_de_alta(g.compras, "Materiales La Loma")
+    requisitar(g, (g.muros(1), "MAT-CEM", "2"))
+    cotizacion = cotizaciones.capturar(
+        g.compras,
+        g.obra,
+        proveedor,
+        [Precio(g.insumo("MAT-CEM"), D("195"))],
+        fecha=timezone.localdate(),
+        condiciones=cotizaciones.Condiciones(dias_de_entrega=2),
+    )
+
+    for hilo in hilos.la_segunda_espera(
+        ya_corregida,
+        lambda: _corregir_la_cotizacion(g.compras, g, cotizacion.pk, "210.5", 2),
+        lambda: _corregir_la_cotizacion(otra, g, cotizacion.pk, "220", 2),
+    ):
+        hilo.resultado()
+
+    primera = Cambio.objects.get(quien=g.compras, detalle__cotizacion=cotizacion.pk)
+    de_la_segunda = Cambio.objects.get(quien=otra).detalle
+    assert primera.detalle["despues"] == {"precio de MAT-CEM": "210.5 por bulto"}
+    assert de_la_segunda["antes"] == {"precio de MAT-CEM": "210.5 por bulto"}
+    assert de_la_segunda["despues"] == {"precio de MAT-CEM": "220 por bulto"}
+    assert de_la_segunda["pedidos"] == []

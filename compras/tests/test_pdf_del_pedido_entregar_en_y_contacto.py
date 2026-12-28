@@ -18,6 +18,7 @@ from django.urls import reverse
 from pypdf import PdfReader
 
 from compras import empresas, pedidos, requisiciones
+from compras.models import Pedido
 from compras.tests.hojas_del_pdf import BLANCO, hojas
 from compras.tests.logos_y_firmas import con_firma
 from compras.tests.utiles import (
@@ -254,6 +255,7 @@ def test_un_residente_dado_de_baja_no_sale(cumbres, robledo):
     assert "CONTACTO EN OBRA" in texto_del_pdf(pedidos.pdf(pedido))  # control: de alta sí
     cumbres.residente.is_active = False
     cumbres.residente.save()
+    pedido = Pedido.objects.get(pk=pedido.pk)  # como lo lee la descarga siguiente
 
     texto = texto_del_pdf(pedidos.pdf(pedido))
 

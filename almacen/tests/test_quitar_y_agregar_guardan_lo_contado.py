@@ -35,7 +35,7 @@ def _conteo_de_tres(obra, quien):
     """El conteo de las pruebas de «Quitar» y «Agregar insumo», también las de navegador."""
     conteo = conteos.crear(quien, obra)
     for clave, unidad in (("MAT-CEM", "ton"), ("MAT-ARE", "m3"), ("MAT-MAL", "m2")):
-        conteos.agregar(conteo, _insumo(obra, clave, unidad))
+        conteos.agregar(conteo.creado_por, conteo, _insumo(obra, clave, unidad))
     return conteo
 
 

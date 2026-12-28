@@ -137,7 +137,7 @@ Subtablas con datos propios: `Material` (`Marca`, `Proveedor`, `TipoMaterial`, `
 | 1 | Agrupador (partida, subpartida, vivienda, edificio, área…) | 0 a 5 | `NULL` |
 | 2 | Concepto | 2 a 6 | FK → `Concepto.RecursoId` |
 
-- Un renglón de concepto puede venir sin `RecursoConceptoId`: es un renglón que quedó en blanco en Opus, con clave, descripción y unidad en `NULL` y cantidad, precio y total en 0 (dos de 87 en «CUMBRES 450 PROTOTIPO P-90 … 1era ETAPA 2», #527). El importador no lo lleva al archivo.
+- Un renglón de concepto puede venir sin `RecursoConceptoId`: es un renglón que quedó en blanco en Opus, con clave, descripción y unidad en `NULL` y cantidad, precio y total en 0 (dos de 87 en el zip del prototipo de demostración, 1era etapa 2, #527). El importador no lo lleva al archivo.
 - Los conceptos **nunca tienen hijos**. Los agrupadores pueden mezclar hijos agrupadores y conceptos.
 - `Nivel` = nivel del padre + 1 en el 100 % de los casos.
 - `LeftIndex`/`RightIndex` (nested set) **no son confiables**: en unos respaldos son `NULL` y en otros están desfasados (3,329 de 3,489 hijos de H32 caen dentro del intervalo de su padre). Hay que usar `RenglonPadreId` + `Indice`.

@@ -18,14 +18,14 @@
     {% if cuadre.facturas %}
       <ul class="historial" aria-label="Facturas">
         {% for f in cuadre.facturas %}
-          <li data-factura{% if f.cancelado %} data-cancelada{% endif %}>{{ f.folio_mostrado }} · {{ f.fecha_emision|date:"j M Y" }} · {% include "compras/_monto_del_cfdi.html" with monto=f.consume_del_pedido moneda=f.moneda %}{% if f.sustituida %} <span class="etiqueta etiqueta--cancelada" data-sustituida>sustituida</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</li>
+          <li data-factura{% if f.cancelado %} data-cancelada{% endif %}>{{ f.folio_mostrado }} · {{ f.fecha_emision|date:"j M Y" }} · {% include "compras/_monto_del_cfdi.html" with monto=f.consume_del_pedido moneda=f.moneda %}{% if f.sustituida %} <span class="etiqueta etiqueta--cancelada" data-sustituida>sustituida</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus no_cuenta=f.no_cuenta_en_el_sat sin_novedad=f.estatus_sin_novedad %}</li>
         {% endfor %}
       </ul>
     {% endif %}
     {% if cuadre.egresos %}
       <ul class="historial" aria-label="Egresos">
         {% for e, no_resta in cuadre.egresos_y_por_que_no_restan %}
-          <li data-egreso{% if e.cancelado %} data-cancelada{% endif %}>{{ e.folio_mostrado }} · {{ e.fecha_emision|date:"j M Y" }} · −{% include "compras/_monto_del_cfdi.html" with monto=e.consume_del_pedido moneda=e.moneda %}{% if no_resta %} <span class="tenue" data-no-resta="{{ no_resta }}">{{ no_resta.label }}</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=e.estatus cancelado=e.cancelado sin_novedad=e.estatus_sin_novedad %}</li>
+          <li data-egreso{% if e.cancelado %} data-cancelada{% endif %}>{{ e.folio_mostrado }} · {{ e.fecha_emision|date:"j M Y" }} · −{% include "compras/_monto_del_cfdi.html" with monto=e.consume_del_pedido moneda=e.moneda %}{% if no_resta %} <span class="tenue" data-no-resta="{{ no_resta }}">{{ no_resta.label }}</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=e.estatus no_cuenta=e.no_cuenta_en_el_sat sin_novedad=e.estatus_sin_novedad %}</li>
         {% endfor %}
       </ul>
     {% endif %}
@@ -47,7 +47,7 @@
     {% if facturas_sin_importes %}
       <ul class="historial">
         {% for f in facturas_sin_importes %}
-          <li data-factura{% if f.cancelado %} data-cancelada{% endif %}>{{ f.folio }} · {{ f.fecha|date:"j M Y" }}{% if f.sustituida %} <span class="etiqueta etiqueta--cancelada" data-sustituida>sustituida</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.sin_novedad %}</li>
+          <li data-factura{% if f.cancelado %} data-cancelada{% endif %}>{{ f.folio }} · {{ f.fecha|date:"j M Y" }}{% if f.sustituida %} <span class="etiqueta etiqueta--cancelada" data-sustituida>sustituida</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus no_cuenta=f.no_cuenta_en_el_sat sin_novedad=f.sin_novedad %}</li>
         {% endfor %}
       </ul>
     {% else %}

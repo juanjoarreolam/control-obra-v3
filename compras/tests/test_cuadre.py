@@ -14,7 +14,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from cfdi.estatus import CANCELADO, VIGENTE
+from cfdi.estatus import CANCELADO, NO_ENCONTRADO, VIGENTE
 from compras import (
     bolsa,
     cuadre,
@@ -30,6 +30,7 @@ from compras.models import Comprobante, Pedido, SituacionDeLaFactura, TipoDeComp
 from compras.tests import test_recepciones as base
 from compras.tests.cfdis import (
     EMISOR,
+    OTRO_EMISOR,
     RECEPTOR,
     egreso_por,
     factura_por,
@@ -555,7 +556,7 @@ def test_un_egreso_con_facturas_de_dos_pedidos_sin_ligar_sin_subir_o_en_dolares_
 # Las sustituidas (#457): otra factura la relaciona con 04.
 
 
-def test_una_factura_sustituida_deja_de_contar_aunque_el_sat_aun_la_reporte_vigente(
+def test_una_ligada_deja_de_contar_cuando_se_liga_la_que_la_sustituye_aunque_siga_vigente(
     g, admin, contabilidad, demo, rosales, archivos_en_memoria
 ):
     pedido = _pedido(g, rosales, demo)
@@ -583,10 +584,11 @@ def test_una_factura_sustituida_deja_de_contar_aunque_el_sat_aun_la_reporte_vige
 
     del_pedido = cuadre.de(pedido)
 
-    assert [(f, f.sustituida) for f in del_pedido.facturas] == [(vieja, True)]
-    assert (del_pedido.sin_factura, del_pedido.diferencias) == (True, [])
+    # Mientras la que la sustituye sigue por ligar, la ligada cuenta (ADR 0035).
+    assert [(f, f.sustituida) for f in del_pedido.facturas] == [(vieja, False)]
+    assert (del_pedido.facturado, del_pedido.sin_factura) == (D("2900.00"), False)
 
-    # Control: ligada la que la sustituye, cuenta ella sola. Un egreso que la relaciona con 04 no
+    # Ligada la que la sustituye, cuenta ella sola. Un egreso que la relaciona con 04 no
     # la sustituye: solo otra factura (y este no resta, porque relaciona otra sin subir).
     facturas.ligar(g.compras, nueva, pedido)
     _subir(
@@ -597,6 +599,93 @@ def test_una_factura_sustituida_deja_de_contar_aunque_el_sat_aun_la_reporte_vige
     del_pedido = cuadre.de(pedido)
     assert [(f, f.sustituida) for f in del_pedido.facturas] == [(vieja, True), (nueva, False)]
     assert (del_pedido.facturado, del_pedido.sin_factura) == (D("2320.00"), False)
+
+
+# La regla de la sustitución vive en Python (`la_sustituye`, que lee `con_sustituta`) y en la base
+# (`sustituida`, para filtrar y anotar): de cada factura, las dos dicen lo mismo.
+
+
+def _sustituidas():
+    """De cada factura guardada, por su folio, si está sustituida: en Python y en la base."""
+    guardadas = Comprobante.objects.filter(tipo=TipoDeComprobante.FACTURA).order_by("pk")
+    en_python = {f.folio: f.sustituida for f in cuadre.con_sustituta(guardadas)}
+    en_la_base = dict(guardadas.annotate(s=cuadre.sustituida()).values_list("folio", "s"))
+    return en_python, en_la_base
+
+
+@pytest.mark.parametrize(
+    ("ligadas", "cambio", "sustituida"),
+    [
+        ({"1", "2"}, "", True),
+        ({"1"}, "", False),
+        (set(), "", True),
+        ({"2"}, "", True),
+        ({"1", "2"}, "otro_emisor", False),
+        ({"1", "2"}, "otra_empresa", False),
+        ({"1", "2"}, "cancelada", False),
+        ({"1", "2"}, "no_encontrada", False),
+    ],
+    ids=[
+        "las-dos-ligadas",
+        "la-que-la-sustituye-por-ligar",
+        "las-dos-por-ligar",
+        "solo-la-que-la-sustituye-ligada",
+        "de-otro-emisor",
+        "de-otra-empresa",
+        "la-que-la-sustituye-cancelada",
+        "la-que-la-sustituye-no-encontrada",
+    ],
+)
+def test_la_base_y_python_dicen_lo_mismo_de_que_factura_esta_sustituida(
+    g, admin, demo, rosales, archivos_en_memoria, ligadas, cambio, sustituida
+):
+    # A2 relaciona a A1 con 04; las dos llegan por ligar.
+    pedido = _pedido(g, rosales, demo)
+    _subir(
+        admin,
+        factura_por(1, "2500.00", "400.00", fecha="2026-10-20T10:00:00"),
+        factura_por(
+            2,
+            "2000.00",
+            "320.00",
+            fecha="2026-10-25T10:00:00",
+            relaciona=(("04", uuid_de_la_factura(1)),),
+        ),
+    )
+    guardadas = Comprobante.objects.filter(tipo=TipoDeComprobante.FACTURA)
+    guardadas.filter(folio__in=ligadas).update(situacion=SituacionDeLaFactura.LIGADA, pedido=pedido)
+    if cambio == "otro_emisor":
+        guardadas.filter(folio="2").update(rfc_emisor=OTRO_EMISOR)
+    elif cambio == "otra_empresa":
+        otra = empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+        guardadas.filter(folio="2").update(empresa=otra)
+    elif cambio:
+        estado = {"cancelada": CANCELADO, "no_encontrada": NO_ENCONTRADO}[cambio]
+        guardadas.filter(folio="2").update(estado=estado, consultado_en=timezone.now())
+
+    en_python, en_la_base = _sustituidas()
+
+    assert en_python == {"1": sustituida, "2": False}
+    assert en_la_base == en_python
+
+
+def test_la_factura_que_se_relaciona_a_si_misma_no_se_sustituye_tampoco_en_la_base(
+    g, admin, demo, rosales, archivos_en_memoria
+):
+    # A1, ligada, dice sustituirse a sí misma: sigue contando.
+    pedido = _pedido(g, rosales, demo)
+    (rara,) = _subir(
+        admin, factura_por(1, "2500.00", "400.00", relaciona=(("04", uuid_de_la_factura(1)),))
+    )
+    Comprobante.objects.filter(pk=rara.pk).update(
+        situacion=SituacionDeLaFactura.LIGADA, pedido=pedido
+    )
+
+    en_python, en_la_base = _sustituidas()
+
+    assert en_python == {"1": False}
+    assert en_la_base == en_python
+    assert cuadre.de(pedido).facturado == D("2900.00")
 
 
 def test_los_egresos_y_las_sustituidas_de_varios_pedidos_salen_en_un_numero_fijo_de_consultas(

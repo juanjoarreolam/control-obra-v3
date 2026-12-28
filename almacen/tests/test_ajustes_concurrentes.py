@@ -93,14 +93,16 @@ def test_no_se_cuenta_un_insumo_mientras_se_solicita_su_ajuste(monkeypatch, arbo
     ya_avisa = hilos.detener(monkeypatch, avisos, "avisar")
     cemento = _con_existencia(arboleda, almacenista, "10")
     conteo = conteos.crear(almacenista, arboleda)
-    renglon = conteos.agregar(conteo, cemento)
+    renglon = conteos.agregar(conteo.creado_por, conteo, cemento)
     conteo.renglones.all().delete()  # la solicitud no lo ve en el conteo…
 
     uno = hilos.en_otro_hilo(_solicitar(almacenista, cemento))
     ya_avisa.esperar()
     renglon.save(force_insert=True)  # …y el conteo lo agrega y lo cuenta mientras tanto
     try:
-        otro = hilos.en_otro_hilo(lambda: conteos.contar(renglon, D("8")))
+        otro = hilos.en_otro_hilo(
+            lambda: conteos.contar(renglon.conteo.creado_por, renglon, D("8"))
+        )
         hilos.esperan_un_candado(1)  # contar espera a la solicitud
         assert not otro.termina_en(0)
     finally:

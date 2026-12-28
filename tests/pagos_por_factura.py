@@ -162,12 +162,15 @@ def deben(c: "DatosComunes") -> tuple[dict[str, D], set[str], dict[str, D]]:
 
 
 def documentos_en_registrar_pago(html: str) -> dict[str, tuple[bool, str]]:
-    """Cada documento de la lista de «Registrar pago», por su clave (`pagos.registrar_pago.clave`)
-    y en su orden: si llega marcado y con qué monto (vacío si ninguno)."""
+    """Cada documento de la lista de «Registrar pago» que hoy se puede pagar, por su clave
+    (`pagos.registrar_pago.clave`) y en su orden: si llega marcado y con qué monto (vacío si
+    ninguno). El que espera autorización sale en la lista sin casilla ni campo: aquí no va."""
     hallados = {}
     for renglon in elementos(html, "[data-documento]"):
         clave = re.search(r'data-documento="([^"]*)"', renglon)[1]
-        casilla = re.search(r'<input[^>]*name="documento"[^>]*>', renglon)[0]
+        if not (casillas := re.findall(r'<input[^>]*name="documento"[^>]*>', renglon)):
+            continue
+        (casilla,) = casillas
         campo = re.search(r'<input[^>]*name="monto-[^"]*"[^>]*>', renglon)[0]
         monto = re.search(r'value="([^"]*)"', campo)
         hallados[clave] = (" checked" in casilla, unescape(monto[1]) if monto else "")

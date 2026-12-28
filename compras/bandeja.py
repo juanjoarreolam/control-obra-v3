@@ -5,8 +5,9 @@ y cuenta recibe a quien mira.
     visibles(quien) -> QuerySet[Comprobante]       # los que ve, de cualquier empresa y pestaña:
                                                    # donde las acciones buscan el que se pulsó
     por_ligar(quien) -> int                        # las facturas por ligar que ve, de todas las
-                                                   # empresas, sin las canceladas ni las
-                                                   # sustituidas: la cuenta del menú
+                                                   # empresas, sin las canceladas, las que el
+                                                   # SAT no encuentra ni las sustituidas: la
+                                                   # cuenta del menú
     proveedores_de(quien, empresa) -> list[Proveedor]  # el selector del filtro: los proveedores
                                                    # de lo que ve en `empresa`, por nombre, cada
                                                    # uno con `por_ligar`
@@ -76,7 +77,7 @@ from compras.models import (
 PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
 # Quien lee en la bandeja el folio de un pedido, por su obra: quien abre sus pedidos y quien lo
 # abre en «Pedidos por facturar» (el administrador, todos).
-_LEEN_EL_PEDIDO = acceso.PEDIDOS.quien_abre | acceso.LIGAR_AL_PEDIDO.quien_abre
+LEEN_EL_PEDIDO = acceso.PEDIDOS.quien_abre | acceso.LIGAR_AL_PEDIDO.quien_abre
 
 
 @dataclass(frozen=True)
@@ -129,9 +130,10 @@ _POR_LIGAR = PESTANAS["por_ligar"].filtro
 
 
 def _que_esperan() -> Q:
-    """Las que esperan que alguien las ligue: una cancelada en el SAT o sustituida por otra sigue
-    en la lista de por ligar, pero ya no se liga (`cuadre.ya_no_cuentan`). La sustituida va
-    marcada en la lista; la cancelada lo dice en su detalle."""
+    """Las que esperan que alguien las ligue: una cancelada o no encontrada en el SAT, o
+    sustituida por otra, sigue en la lista de por ligar, pero ya no se liga
+    (`cuadre.ya_no_cuentan`). La sustituida va marcada en la lista; la cancelada y la no
+    encontrada lo dicen en su detalle, con su estatus en el SAT."""
     return _POR_LIGAR & ~cuadre.ya_no_cuentan()
 
 
@@ -173,14 +175,15 @@ def _que_ve(quien, proveedor: Proveedor | None) -> QuerySet[Comprobante]:
 
 def por_ligar(quien) -> int:
     """Las que esperan que alguien las ligue y `quien` ve, de todas las empresas: sin las
-    canceladas ni las sustituidas."""
+    canceladas, las que el SAT no encuentra ni las sustituidas (`_que_esperan`)."""
     return visibles(quien).filter(_que_esperan()).count()
 
 
 def proveedores_de(quien, empresa: Empresa) -> list[Proveedor]:
     """Los proveedores de los comprobantes de `empresa` que `quien` ve, por nombre: las opciones
     del filtro. Cada uno con `por_ligar`: cuántas de sus facturas esperan que alguien las ligue,
-    sin las canceladas ni las sustituidas, como `por_ligar`; uno con solo un egreso sale con cero.
+    como `por_ligar` (sin las canceladas, las que el SAT no encuentra ni las sustituidas); uno con
+    solo un egreso sale con cero.
     Uno del que no ve ningún comprobante ahí, aunque tenga pedidos, no sale."""
     suyos = visibles(quien).filter(empresa=empresa)
     esperan = Counter(suyos.filter(_que_esperan()).values_list("rfc_emisor", flat=True))
@@ -243,9 +246,10 @@ def pedidos_por_facturar(
     """Los pedidos de `empresa` (de `proveedor`, si lo hay) a los que `quien` les ligaría
     facturas: emitidos o cerrados, de las obras donde liga (de todas, el administrador), con una
     falta por facturar de más de `cuadre.UN_PESO` y al menos una candidata: una factura por ligar
-    que `quien` ve, del RFC de su proveedor a la empresa, que sigue contando (sin las canceladas ni
-    las sustituidas: `_que_esperan`). Es la regla de `facturas.candidatas`, escrita aquí otra vez
-    porque `facturas` importa este módulo: las dos dicen lo mismo, y lo vigila
+    que `quien` ve, del RFC de su proveedor a la empresa, que sigue contando (sin las canceladas,
+    las que el SAT no encuentra ni las sustituidas: `_que_esperan`). Es la regla de
+    `facturas.candidatas`, escrita aquí otra vez porque `facturas` importa este módulo: las dos
+    dicen lo mismo, y lo vigila
     `test_pedidos_por_facturar.py::test_sale_con_la_regla_de_las_candidatas`.
     Van por el número de su folio, de menor a mayor (el folio es de la empresa, como la pestaña):
     el PE-98 antes que el PE-412. No compara sus candidatas con sus líneas: no dice cuáles se le
@@ -329,7 +333,7 @@ class EgresoOPago:
     moneda: str
     # De un egreso que es de un pedido, ese pedido y por qué no resta de él, como lo dice su
     # bloque «Cuadre» (`cuadre.de_su_pedido`). None, el que no es de ninguno, el complemento de
-    # pago, que no entra al cuadre, y el de un pedido que quien mira no lee (`_LEEN_EL_PEDIDO`).
+    # pago, que no entra al cuadre, y el de un pedido que quien mira no lee (`LEEN_EL_PEDIDO`).
     de_su_pedido: cuadre.DeSuPedido | None
     # Si es de un pedido que quien mira no lee: ni su folio ni si resta.
     de_otra_obra: bool
@@ -338,7 +342,7 @@ class EgresoOPago:
 def egresos_y_pagos(quien, comprobantes: QuerySet[Comprobante]) -> list[EgresoOPago]:
     """Cada egreso o complemento de pago de `comprobantes`, con las facturas que relaciona, en su
     orden y sin repetir (de las que `quien` no ve, solo el UUID), y el pedido de cada egreso con
-    por qué no resta de él (del que `quien` no lee, `_LEEN_EL_PEDIDO`, solo que es de otra
+    por qué no resta de él (del que `quien` no lee, `LEEN_EL_PEDIDO`, solo que es de otra
     obra). Siete consultas más, para todos, dos más por cada eslabón de una cadena de herencias
     que haga falta leer y una más por cada eslabón de los de después que no venga en
     `comprobantes` (`cuadre.de_su_pedido`)."""
@@ -353,7 +357,7 @@ def egresos_y_pagos(quien, comprobantes: QuerySet[Comprobante]) -> list[EgresoOP
     de_su_pedido = cuadre.de_su_pedido(
         c for c in comprobantes if c.tipo == TipoDeComprobante.EGRESO
     )
-    donde_lo_lee = set(_LEEN_EL_PEDIDO.obras(quien).values_list("pk", flat=True))
+    donde_lo_lee = set(LEEN_EL_PEDIDO.obras(quien).values_list("pk", flat=True))
     que_lee = {pk: d for pk, d in de_su_pedido.items() if d.pedido.obra_id in donde_lo_lee}
     return [
         EgresoOPago(
@@ -388,8 +392,8 @@ def siguiente(
 ) -> Comprobante | None:
     """La factura que espera (`_que_esperan`) que sigue a `factura` en la lista de su empresa que
     ve `quien` (por fecha de emisión; con `proveedor`, la de ese proveedor), sin pasar por las
-    canceladas ni las sustituidas; después de la última, la primera. None si no queda otra que
-    espere y `quien` vea: no hay «Saltar»."""
+    canceladas, las que el SAT no encuentra ni las sustituidas; después de la última, la primera.
+    None si no queda otra que espere y `quien` vea: no hay «Saltar»."""
     otras = (
         _que_ve(quien, proveedor)
         .filter(_que_esperan(), empresa=factura.empresa_id)

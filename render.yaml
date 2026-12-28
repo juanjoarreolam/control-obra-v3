@@ -3,7 +3,9 @@
 #
 # Costo al mes, sin IVA (precios de render.com/pricing del 2026-10-15):
 #   web 0.5c-512mb 7 USD + Postgres 0.5c-1g 19 USD + 5 GB de disco ~1.5 USD + dos cron ~2 USD
-#   ≈ 29.5 USD, ≈ 34 USD con IVA. Tope: 50 USD con IVA. R2 cabe en su capa gratuita (10 GB).
+#   ≈ 29.5 USD, ≈ 34 USD con IVA. Tope: 50 USD con IVA. R2 cabe en su capa gratuita (10 GB y 1
+#   millón de escrituras al mes; pasado eso, ~0.015 USD por GB al mes: cifras de Cloudflare del
+#   2026-12-18), con alerta de gasto de 5 USD en Cloudflare (scripts/asistente-despliegue.sh, etapa 2).
 
 services:
   - type: web
@@ -14,8 +16,10 @@ services:
     branch: main
     # Despliega cada commit de main, pero solo cuando el CI de GitHub pasa.
     autoDeployTrigger: checksPass
+    # UV_COMPILE_BYTECODE=1: los .pyc se compilan al construir; sin ellos, la primera factura que
+    # se sube tras cada arranque espera a que Python compile `satcfdi` (cfdi.sello).
     buildCommand: >-
-      uv sync --locked --no-dev --no-group importador --no-group sat &&
+      UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev --no-group importador --no-group sat &&
       uv run --no-sync python manage.py collectstatic --noinput
     preDeployCommand: uv run --no-sync python manage.py migrate --noinput
     startCommand: uv run --no-sync gunicorn config.wsgi  # opciones en gunicorn.conf.py
@@ -105,7 +109,7 @@ services:
     region: ohio
     branch: main
     autoDeployTrigger: checksPass
-    buildCommand: uv sync --locked --no-dev --no-group importador --no-group sat
+    buildCommand: UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev --no-group importador --no-group sat
     startCommand: uv run --no-sync python manage.py avisar_sin_programa
     schedule: "0 12 * * *"  # en UTC: 06:00 en Ciudad de México (UTC-6 todo el año)
     envVars:

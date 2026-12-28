@@ -1,9 +1,9 @@
 """Importador contra los respaldos reales de Arboleda y de Cumbres. Opcional y solo local.
 
 Se salta si no están `OPUS_ZIP_VIVIENDA` / `OPUS_ZIP_URBANIZACION` / `OPUS_ZIP_CUMBRES` (rutas a
-los zips; el de Cumbres es «CUMBRES 450 PROTOTIPO P-90 PROGRAMA 16 VIVIENDA 1era ETAPA_rev.zip»)
-y `MSSQL_SA_PASSWORD`, o si no hay docker. Los respaldos ni lo que sale de ellos entran al repo.
-Tarda unos 15 s por respaldo (restaurar en el SQL Server de Docker y explotar).
+los zips; el de Cumbres es el zip de Opus del prototipo de demostración, con su ruta real en el
+`.env`) y `MSSQL_SA_PASSWORD`, o si no hay docker. Los respaldos ni lo que sale de ellos entran al
+repo. Tarda unos 15 s por respaldo (restaurar en el SQL Server de Docker y explotar).
 """
 
 import os

@@ -1,10 +1,10 @@
 """Dos registros de pagos a un proveedor a la vez (spec #172, ticket #177; ADR 0010): registrar
 una transferencia toma los candados de todos los pedidos que toca, por pk, y después los de sus
-facturas, y lee el tope de cada renglón con ellos tomados. El primero se detiene dentro de su
-operación justo después de leer lo por pagar (`por_pagar.de_varios`), ya con sus candados; el
-segundo, en otro hilo con su propia conexión, espera el candado de un pedido que comparten. En los
-que miran el orden de los candados, o lo que cambia mientras se esperan, la prueba tiene tomado un
-pedido.
+facturas, y lee los topes, el de cada renglón y el de cada pedido, con ellos tomados. El primero se
+detiene dentro de su operación justo después de leer lo por pagar (`por_pagar.de_varios`), ya con
+sus candados; el segundo, en otro hilo con su propia conexión, espera el candado de un pedido que
+comparten. En los que miran el orden de los candados, o lo que cambia mientras se esperan, la prueba
+tiene tomado un pedido.
 
 Los datos comunes y lo que dan están en `tests.pagos_por_factura`. El reloj se queda el 12 Dic
 2026 a mediodía.

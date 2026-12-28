@@ -42,7 +42,7 @@
     {% if c.ofertas %}
       {% comment %}Las columnas de montos solo para quien los ve: a quien no, los precios ni llegan.{% endcomment %}
       {% with con_montos=ve_costos %}
-        <div class="tabla tabla--apilada tabla--comparativo">
+        <div class="tabla tabla--apilada tabla--comparativo" data-comparativo>
           <table>
             <thead>
               <tr>

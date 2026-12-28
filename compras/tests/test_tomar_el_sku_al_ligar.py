@@ -9,6 +9,7 @@ Vértice en Los Olmos, sus candidatas y Marta, Rubén, Julián, Tomás e Inés).
 L1…L5 como en el ticket; en la pantalla van por la clave de su insumo y la bolsa al final.
 """
 
+import datetime
 import re
 
 import pytest
@@ -16,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from cfdi import estatus
-from compras import comparacion_por_linea, pedidos, skus
+from compras import comparacion_por_linea, pedidos, skus, tomar_el_sku
 from compras.insumo_del_pedido import lineas_de_varios
 from compras.models import Comprobante, ConceptoDelComprobante, RenglonDePedido, SkuRecordado
 from compras.tests.ligar_en_facturas import href_en as _href
@@ -123,7 +124,9 @@ def _de_la_ligada(c, linea: str, folio: str) -> str:
     línea, como los lee la comparación por línea (la tabla de la pantalla solo pinta los de las
     marcadas); falla si no cae en ella."""
     (de_la_linea,) = [
-        x for x in comparacion_por_linea.de(c.pedido).lineas if x.linea.clave == c.lineas[linea]
+        x
+        for x in comparacion_por_linea.de(c.pedido, ve_costos=True).lineas
+        if x.linea.clave == c.lineas[linea]
     ]
     (concepto,) = [k for k in de_la_linea.conceptos if k.factura.folio_mostrado == folio]
     casillas = concepto.casillas
@@ -824,6 +827,32 @@ def test_sin_ligadas_no_avisa(client, c):
     respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
 
     assert [nivel for _, nivel in mensajes_con_su_nivel(respuesta.content.decode())] == ["success"]
+
+
+def test_las_ligadas_que_cambiaron_se_juzgan_con_la_regla_de_quien_ve_costos(c):
+    """Solo toma un SKU quien liga, que ve costos: las ligadas que cambiaron de pareja se juzgan
+    con la regla completa, también la que hoy empareja por precio (ADR 0034, enmienda del
+    2026-12-21). El codo de BV-1291 va con L2 por su precio y, con CDO-90-4 como SKU de L2, sigue
+    en ella; el de BV-1292 va con L3 por su precio y pasa a L2 por su SKU. Sin costos, el de
+    BV-1291 no tendría pareja antes y también se nombraría."""
+    nueve = timezone.make_aware(datetime.datetime(2026, 12, 2, 9))
+    c.factura(
+        "BV-1291", 1, Concepto("Codo 90 corto", "CDO-90-4", "8", "pz", "50.00"), ligada_el=nueve
+    )
+    c.factura(
+        "BV-1292",
+        1,
+        Concepto('Codo 90 4" reforzado', "CDO-90-4", "5", "pz", "35.00"),
+        ligada_el=nueve + datetime.timedelta(hours=1),
+    )
+    assert "por precio" in _de_la_ligada(c, "L2", "BV-1291")
+    assert "por precio" in _de_la_ligada(c, "L3", "BV-1292")
+
+    tomado = tomar_el_sku.tomar(c.marta, c.pedido, c.lineas["L2"], "CDO-90-4")
+
+    assert [f.folio_mostrado for f in tomado.cambiaron] == ["BV-1292"]
+    assert "por SKU" in _de_la_ligada(c, "L2", "BV-1291")
+    assert "por SKU" in _de_la_ligada(c, "L2", "BV-1292")
 
 
 # Criterio 10: quien no liga en la obra del pedido.

@@ -1,8 +1,8 @@
-"""El pago que nombra una factura que ya no cuenta (cancelada en el SAT o sustituida) y ya no está
-ligada, en General › Pagos (spec #172, historias 34 y 41): cuenta en el último pedido al que ella
-estuvo ligada, así que «Registrar pago» no vuelve a ofrecer lo que ya cubrió, lo a favor lleva al
-pedido cancelado que lo tiene, y el reporte y el filtro de empresa lo cuentan en la obra y la
-empresa de ese pedido.
+"""El pago que nombra una factura que ya no cuenta (cancelada, sustituida o que el SAT no encuentra)
+y ya no está ligada, en General › Pagos (spec #172, historias 34 y 41): cuenta en el último pedido
+al que ella estuvo ligada, así que «Registrar pago» no vuelve a ofrecer lo que ya cubrió, lo a
+favor lleva al pedido cancelado que lo tiene, y el reporte y el filtro de empresa lo cuentan en la
+obra y la empresa de ese pedido.
 
 La regla y las cifras de cada pedido están en
 `compras/tests/test_el_pago_de_una_factura_que_ya_no_cuenta.py`; los datos comunes, en

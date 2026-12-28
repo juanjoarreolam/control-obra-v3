@@ -1,8 +1,9 @@
 """Pantallas de la mano de obra propia (ADR 0015).
 
-    maistros       -> los maistros mayores de la constructora, activos primero, con sus obras
+    maistros       -> los maistros mayores de la constructora, activos primero, cada uno con sus
+                      obras donde quien lo abre los mantiene
     maistro_nuevo  -> alta de un maistro en las obras de quien lo da de alta
-    maistro        -> edición: nombre, categoría, baja lógica y obras
+    maistro        -> edición: nombre, categoría, baja lógica y obras; su último cambio
     semanal        -> la nómina semanal de una obra en una semana (`?semana=`, por omisión la en
                       curso; nunca una futura): un renglón por maistro, guardada en masa
     previa         -> la nómina previa de la obra: fecha y monto
@@ -15,7 +16,10 @@
 
 Los maistros los mantiene quien tiene «mantener los maistros» (`nomina.maistros`) en alguna obra
 (recursos humanos y control de obra de serie); solo los pone y los quita en esas obras, y solo
-edita o da de baja un maistro que esté en alguna de ellas o en ninguna obra (403 si no). La
+abre la ficha de un maistro que esté en alguna de ellas o en ninguna obra (403 si no). Su nombre,
+su categoría y su baja son de todas sus obras: los cambia quien los mantiene en todas las obras
+donde está (o en alguna, si no está en ninguna); quien los mantiene solo en parte, solo lo pone o
+lo quita en las suyas. La ficha dice quién lo cambió al último y cuándo. La
 nómina semanal, la previa y las cuotas las captura quien tiene «capturar la nómina» en la obra
 (recursos humanos de serie) y las ve, sin formulario, quien tiene «ver la nómina»; los montos
 pagados no piden «ver costos» (ADR 0015). La comparación la ve quien tiene «ver la nómina»; el
@@ -55,8 +59,11 @@ from programa.semanas import Semana
 
 
 def maistros(request):
+    """El catálogo: de cada maistro, si quien lo abre lo corrige y solo las obras suyas donde
+    está (las de `suyas`, donde mantiene los maistros); de las otras no dice el nombre: si solo
+    está en ellas, «En otras obras». La ficha sí las nombra, con su aviso."""
     suyas = set(_obras_para_maistros(request.user).values_list("pk", flat=True))
-    filas = [(m, _lo_corrige(m, suyas)) for m in catalogo.todos()]
+    filas = [(m, _lo_corrige(m, suyas), _obras_suyas(m, suyas)) for m in catalogo.todos()]
     return render(request, "nomina/maistros.html", {"filas": filas})
 
 
@@ -80,33 +87,39 @@ def maistro_nuevo(request):
 
 
 def maistro(request, pk):
+    """La ficha de un maistro: su nombre, su categoría, su baja y sus obras, con su último cambio.
+    Si está en alguna obra donde quien la abre no mantiene los maistros (`otras`), sus datos van
+    deshabilitados y solo se le pone o se le quita en las suyas (`solo_obras`): a `cambiar` no se
+    le pasan, para no comparar contra lo leído antes del candado. El rechazo de cambiar sus datos
+    va como error de todo el formulario, no en el campo del nombre."""
     obras = _obras_para_maistros(request.user)
-    elegido = get_object_or_404(Maistro, pk=pk)
-    if not _lo_corrige(elegido, set(obras.values_list("pk", flat=True))):
+    elegido = get_object_or_404(Maistro.objects.select_related("cambiado_por"), pk=pk)
+    suyas = set(obras.values_list("pk", flat=True))
+    if not _lo_corrige(elegido, suyas):
         raise PermissionDenied
+    otras = [o for o in elegido.obras.order_by("nombre", "pk") if o.pk not in suyas]
     inicial = {
         "nombre": elegido.nombre,
         "categoria": elegido.categoria,
         "activo": elegido.activo,
         "obras": list(elegido.obras.filter(pk__in=obras)),
     }
-    form = FormularioDeMaistro(request.POST or None, initial=inicial, obras=obras, con_activo=True)
+    form = FormularioDeMaistro(
+        request.POST or None, initial=inicial, obras=obras, con_activo=True, solo_obras=otras
+    )
     if request.method == "POST" and form.is_valid():
+        datos = (
+            {} if otras else {c: form.cleaned_data[c] for c in ("nombre", "categoria", "activo")}
+        )
         try:
             catalogo.cambiar(
-                elegido,
-                nombre=form.cleaned_data["nombre"],
-                categoria=form.cleaned_data["categoria"],
-                activo=form.cleaned_data["activo"],
-                obras=form.cleaned_data["obras"],
-                entre=obras,
+                request.user, elegido, **datos, obras=form.cleaned_data["obras"], entre=obras
             )
         except catalogo.MaistroRechazado as error:
-            form.add_error("nombre", str(error))
+            form.add_error(error.campo, str(error))
         else:
             messages.success(request, f"{elegido} guardado.")
             return redirect("nomina:maistros")
-    otras = [o for o in elegido.obras.all() if o not in obras]
     contexto = {"maistro": elegido, "form": form, "otras_obras": otras}
     return render(request, "nomina/maistro.html", contexto)
 
@@ -262,6 +275,11 @@ def _obras_para_maistros(usuario):
     """Las obras en las que el usuario mantiene los maistros; 403 si en ninguna."""
     acceso.MAISTROS.exigir_en_alguna(usuario)
     return acceso.MAISTROS.obras_donde_abre(usuario)
+
+
+def _obras_suyas(maistro: Maistro, suyas: set[int]) -> list[Obra]:
+    """Las obras del maistro que son de `suyas` (pks), en su orden (por nombre)."""
+    return [o for o in maistro.obras.all() if o.pk in suyas]
 
 
 def _lo_corrige(maistro: Maistro, suyas: set[int]) -> bool:

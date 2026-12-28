@@ -499,7 +499,9 @@ def test_hoy_abre_vacio_aunque_la_partida_lleve_avance(client, h):
     html = _hoja(client, h.residente, h)
 
     assert 'value=""' in hoy(html, h.a)
-    assert "17.094" not in hoy(html, h.a) and "33" not in hoy(html, h.a)
+    # Sin su `name`, que lleva el pk de la partida: puede traer un 33 (cantidad-1133).
+    campo = re.sub(r'name="[^"]*"', "", hoy(html, h.a))
+    assert "17.094" not in campo and "33" not in campo
     assert llevaba(html, h.a) == ("17.094", "33 %", True)  # control: lo que llevaba, sí
 
 

@@ -27,9 +27,16 @@ sin que `obras` la conozca. Para emitir uno:
   avisar; sin enlace no hace falta (`exigir_la_pregunta`, para el emisor que debe fallar antes de
   cambiar algo). `obras` no pregunta a ninguna app: la pregunta llega hecha.
 - El texto no lleva montos: lo lee gente que quizá no ve costos.
+- Sin obra (`obra=None`): un aviso que no es de una obra, como los de dirección al restablecer
+  una contraseña, al dar o quitar un rol en todas las obras, al dar de baja a quien tiene
+  Dirección, al reactivar a quien conserva un rol que autoriza o al agregarle una autorización a
+  un rol (`obras.asignaciones`). Solo a usuarios
+  concretos (`a`), sin `a_quienes_puedan` ni `enlace` (`ValueError`), y sin asunto. En la
+  bandeja dice «General».
 
 Para leer: `bandeja(usuario)` (más nuevo primero), `sin_leer(usuario)`, `marcar_leido(usuario,
-recibido)` y `marcar_leidos(usuario)`. Quien ya no tiene rol en la obra deja de ver sus avisos.
+recibido)` y `marcar_leidos(usuario)`. Quien ya no tiene rol en la obra deja de ver sus avisos; los
+que no son de una obra, mientras tenga algún rol.
 """
 
 from collections.abc import Callable, Iterable
@@ -45,7 +52,7 @@ from obras.models import Aviso, AvisoRecibido, Obra
 
 @transaction.atomic
 def avisar(
-    obra: Obra,
+    obra: Obra | None,
     texto: str,
     *,
     a: Iterable = (),
@@ -62,12 +69,21 @@ def avisar(
     devuelve el que lleva el enlace, o el otro si nadie la abre.
 
     Los roles de los candidatos se leen en una consulta y `abre` los contesta de memoria: en
-    una petición, la de ella; fuera, la de un ámbito que dura lo que dura el aviso."""
+    una petición, la de ella; fuera, la de un ámbito que dura lo que dura el aviso.
+
+    Sin obra, solo a `a`: con `a_quienes_puedan`, `enlace` o `asunto`, `ValueError`."""
     exigir_la_pregunta(enlace, abre)
+    a_quienes_puedan = list(a_quienes_puedan)
+    if obra is None and (a_quienes_puedan or enlace or asunto):
+        raise ValueError(
+            "Un aviso sin obra va solo a usuarios concretos (`a`), sin enlace ni asunto: no hay "
+            "obra donde preguntar permisos."
+        )
     with permisos.ambito():
         destinatarios = {u.pk: u for u in a}
-        for usuario in permisos.quienes_tienen(a_quienes_puedan, obra, excepto=de):
-            destinatarios.setdefault(usuario.pk, usuario)
+        if a_quienes_puedan:
+            for usuario in permisos.quienes_tienen(a_quienes_puedan, obra, excepto=de):
+                destinatarios.setdefault(usuario.pk, usuario)
         if de is not None:
             destinatarios.pop(de.pk, None)
         if not destinatarios:
@@ -115,11 +131,14 @@ def _retirar(obra: Obra, asunto: str, usuarios=None) -> None:
 
 
 def bandeja(usuario) -> QuerySet[AvisoRecibido]:
-    """Los avisos de `usuario` en las obras donde aún tiene algún rol, el más nuevo primero."""
+    """Los avisos de `usuario` en las obras donde aún tiene algún rol, y los que no son de una obra
+    mientras tenga alguno, el más nuevo primero."""
     if not getattr(usuario, "is_authenticated", False):
         return AvisoRecibido.objects.none()
     recibidos = AvisoRecibido.objects.filter(usuario=usuario).select_related("aviso__obra")
-    recibidos = permisos.filtrar(usuario, Accion.VER_OBRA, recibidos, campo="aviso__obra")
+    recibidos = permisos.filtrar(
+        usuario, Accion.VER_OBRA, recibidos, campo="aviso__obra", sin_obra=True
+    )
     return recibidos.order_by("-aviso__creado_en", "-aviso__pk")
 
 

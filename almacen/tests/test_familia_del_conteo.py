@@ -111,7 +111,7 @@ def test_cada_uno_captura_solo_la_clase_de_su_familia_y_ve_la_otra(
         assert set(solo_ve.renglones.values_list("contado", flat=True)) == {None}
         # Lo guardado lo deja en blanco para el siguiente de la pareja.
         for renglon in (cemento, arena):
-            conteos.contar(renglon, None)
+            conteos.contar(renglon.conteo.creado_por, renglon, None)
 
 
 def test_cada_clase_regresa_a_la_pantalla_de_su_familia(client, edita, inicial, fisico):

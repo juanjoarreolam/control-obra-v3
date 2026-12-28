@@ -13,8 +13,9 @@ import pytest
 
 from compras import por_pagar
 from compras.models import EstadoDePedido
-from pagos import lo_por_pagar
+from pagos import lo_por_pagar, registrar_pago
 from pagos.tests.casos import HOY, Casos
+from tests.pagos_por_factura import marcados_en_registrar_pago
 
 pytestmark = pytest.mark.django_db
 
@@ -52,19 +53,27 @@ def _iguales(renglones: list[tuple], esperados: list[tuple]) -> bool:
 # Un renglón por factura con saldo y uno por lo por facturar de cada pedido.
 
 
-def test_cada_renglon_propone_su_saldo_y_no_el_por_pagar_de_todo_su_pedido(c):
-    """«Registrar pago» trae marcado el documento del renglón (spec #172, ticket #178): CA-1 debe
-    $5,512.50, pero F2 propone sus $2,032.50 y lo por facturar sus $3,480.00."""
+def test_desde_cada_renglon_se_propone_su_saldo_y_no_el_por_pagar_de_todo_su_pedido(c, client):
+    """«Registrar pago» trae marcado el documento del renglón (spec #172, ticket #178), solo él:
+    CA-1 debe $5,512.50, pero desde F2 se proponen sus $2,032.50 y desde lo por facturar, sus
+    $3,480.00."""
+    client.force_login(c.contabilidad)
     lectura = lo_por_pagar.de(c.contabilidad, HOY)
 
+    propuestos = []
+    for r in lectura.renglones:
+        marcados = marcados_en_registrar_pago(client.get(r.para_registrar).text)
+        assert list(marcados) == [registrar_pago.clave(r.documento)]
+        (monto,) = marcados.values()
+        propuestos.append((r.pedido.folio, r.folio or "por facturar", monto))
     assert _iguales(
-        [(r.pedido.folio, r.folio or "por facturar", r.propuesto) for r in lectura.renglones],
+        propuestos,
         [
-            ("CA-1", "F2", D("2032.50")),
-            ("CA-1", "por facturar", D("3480.00")),
-            ("CI-2", "G1", D("1740.00")),
-            ("CI-1", "por facturar", D("2320.00")),
-            ("CN-1", "por facturar", D("580.00")),
+            ("CA-1", "F2", "2032.50"),
+            ("CA-1", "por facturar", "3480.00"),
+            ("CI-2", "G1", "1740.00"),
+            ("CI-1", "por facturar", "2320.00"),
+            ("CN-1", "por facturar", "580.00"),
         ],
     )
 

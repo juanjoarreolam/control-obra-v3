@@ -25,10 +25,15 @@
 // cada una avisa con su input. Es una ayuda: el total que manda, y el que decide si el pedido
 // rebasa el umbral, es el del servidor.
 //
-// Con el total, el aviso del motivo (spec #2): si rebasa el umbral de la obra (el data-umbral del
-// párrafo del total, en pesos), sale el aviso [data-rebasa-el-umbral] junto al motivo y el motivo
-// se vuelve obligatorio, como lo exige el servidor (`pedidos.crear`); si no, se esconde y deja de
-// serlo. El servidor pinta el aviso con el total con que abre la pantalla.
+// Con el total, el aviso del motivo (spec #2, ADR 0036). Lleva dos sumas: la real, la que se
+// muestra, y la del umbral, con IVA de 16 % por renglón (como `iva_al_centavo`) y sin el ajuste de
+// IVA. Lo que cuenta el pedido para el umbral es la mayor de las dos (`compras.umbral.valor`);
+// sumado a lo de los pedidos recientes a este proveedor en la obra (el data-recientes del párrafo
+// del total, en pesos), si rebasa el umbral de la obra (su data-umbral), sale el aviso
+// [data-rebasa-el-umbral] junto al motivo y el motivo se vuelve obligatorio, como lo exige el
+// servidor (`pedidos.crear`); si no, se esconde y deja de serlo. Todo en centavos enteros. Si lo
+// que cuenta no es el total, el aviso lo dice ([data-valor-del-umbral], con la cifra en
+// [data-valor]). El servidor pinta el aviso con lo que abre la pantalla.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -44,6 +49,7 @@
 
   var CERO = BigInt(0);
   var DIEZ = BigInt(10);
+  var DIECISEIS = BigInt(16);
 
   // Una cifra exacta, entero / 10^decimales, al centavo con la mitad hacia arriba (ROUND_HALF_UP:
   // lejos del cero), en centavos.
@@ -68,11 +74,13 @@
 
   function calcular() {
     var suma = CERO;
+    var aDieciseis = CERO;
     formulario.querySelectorAll("[data-de-insumo]").forEach(function (seccion) {
       var quitar = seccion.querySelector("input[name^=quitar]");
       var tasa = BigInt(Number(seccion.querySelector("select[name^=iva]").value) || 0);
       var sinIva = CERO;
       var conIva = CERO;
+      var conIvaDe16 = CERO;
       var pedido = window.loQueSePide(seccion);
       seccion.querySelectorAll("[data-captura][data-precio]").forEach(function (renglon) {
         var precio = window.cantidadEscrita(renglon.dataset.precio);
@@ -86,6 +94,7 @@
           var subtotal = importe(parte, precio);
           sinIva += subtotal;
           conIva += subtotal + alCentavo(subtotal * tasa, 4);
+          conIvaDe16 += subtotal + alCentavo(subtotal * DIECISEIS, 4);
         });
       });
       var suyo = formulario.querySelector(
@@ -96,6 +105,7 @@
       }
       if (!(quitar && quitar.checked)) {
         suma += conIva;
+        aDieciseis += conIvaDe16;
       }
     });
     var ajuste = formulario.querySelector("input[name=ajuste_de_iva]");
@@ -107,19 +117,28 @@
       suma += alCentavo(leido.entero, leido.decimales);
     }
     cifra.textContent = enPesos(suma);
-    avisarSiRebasa(suma);
+    avisarSiRebasa(suma, aDieciseis > suma ? aDieciseis : suma);
   }
 
   var umbral = window.cantidadEscrita(total.dataset.umbral || "");
+  var leidos = window.cantidadEscrita(total.dataset.recientes || "");
+  var recientes = leidos ? alCentavo(leidos.entero, leidos.decimales) : CERO;
   var aviso = formulario.querySelector("[data-rebasa-el-umbral]");
   var motivo = formulario.querySelector("[name=motivo_de_autorizacion]");
+  var cuentaDistinto = aviso && aviso.querySelector("[data-valor-del-umbral]");
+  var valorDelUmbral = cuentaDistinto && cuentaDistinto.querySelector("[data-valor]");
 
-  function avisarSiRebasa(suma) {
+  // `suma`: el total que se muestra; `valor`: lo que cuenta para el umbral (nunca menos).
+  function avisarSiRebasa(suma, valor) {
     if (!umbral || !aviso) {
       return;
     }
-    var rebasa = suma > alCentavo(umbral.entero, umbral.decimales);
+    var rebasa = valor + recientes > alCentavo(umbral.entero, umbral.decimales);
     aviso.hidden = !rebasa;
+    if (cuentaDistinto) {
+      cuentaDistinto.hidden = valor === suma;
+      valorDelUmbral.textContent = enPesos(valor);
+    }
     if (motivo) {
       motivo.required = rebasa;
     }

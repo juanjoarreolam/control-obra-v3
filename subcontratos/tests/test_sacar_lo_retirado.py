@@ -143,7 +143,9 @@ def test_autorizado_sacar_lo_retirado_es_un_cambio_y_la_siguiente_amortiza_con_e
     elegido = contrato(obra, control)
     con_alcance(elegido, pb, D("40000"), 1)
     con_alcance(elegido, n3, D("30000"), 1, 2)  # el monto es de 100,000
-    contratos.editar(elegido, contratos.Anticipo(D("20000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("20000"), datetime.date(2026, 10, 5))
+    )
     autorizado(elegido, control, direccion)
 
     def pb_a(paso):  # cada 25 % son 10,000 del contrato
@@ -313,7 +315,7 @@ def test_en_el_renglon_no_se_agrega_un_lote_retirado_que_el_contrato_no_tenia(
     ]
     assert contratos.monto(elegido) == D("2000")
     with pytest.raises(contratos.ContratoRechazado, match="no es de «Muro PB»"):
-        contratos.editar(elegido, contratos.Entra(pb.clave, [tres]))
+        contratos.editar(elegido.creado_por, elegido, contratos.Entra(pb.clave, [tres]))
 
 
 def test_en_el_renglon_de_una_posicion_retirada_no_se_agrega_el_lote_que_no_tenia(
@@ -333,4 +335,4 @@ def test_en_el_renglon_de_una_posicion_retirada_no_se_agrega_el_lote_que_no_teni
     assert [f.lote.nombre for f in renglon.partidas] == ["Entrega de Edificio 1"]
     assert contratos.monto(elegido) == D("700")
     with pytest.raises(contratos.ContratoRechazado, match=f"^{RETIRADA}$"):
-        contratos.editar(elegido, contratos.Entra(n3.clave, [dos]))
+        contratos.editar(elegido.creado_por, elegido, contratos.Entra(n3.clave, [dos]))

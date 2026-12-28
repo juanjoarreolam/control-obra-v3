@@ -74,7 +74,9 @@ def _del_ticket(obra, control, residente, direccion, muros, archivos, time_machi
     capturar_con_foto(
         archivos, residente, obra, en_lotes(muros["Muro PB"], 1), 100, maistro=el_maistro(obra)
     )
-    estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
+    estimaciones.agregar_deduccion(
+        elegido.creado_por, elegido, texto="Material surtido", monto=D("150")
+    )
     return elegido
 
 
@@ -185,6 +187,7 @@ def test_en_borrador_los_datos_cambian_la_lista_de_retenciones(obra, control):
     elegido = _alta(obra, control, retenciones=LAS_DOS)
 
     contratos.cambiar_datos(
+        elegido.creado_por,
         elegido,
         retenciones=[
             contratos.RetencionDelAlta(VICIOS, D("3"), D("100")),
@@ -193,17 +196,18 @@ def test_en_borrador_los_datos_cambian_la_lista_de_retenciones(obra, control):
     )
     assert _lista(elegido) == [(VICIOS, D("3.00"), D("100.00")), ("Limpieza", D("1.00"), D("0"))]
     # Sin `retenciones`, los demás datos no las tocan.
-    contratos.cambiar_datos(elegido, iva=D("8"))
+    contratos.cambiar_datos(elegido.creado_por, elegido, iva=D("8"))
     assert _lista(elegido) == [(VICIOS, D("3.00"), D("100.00")), ("Limpieza", D("1.00"), D("0"))]
     with pytest.raises(contratos.ContratoRechazado, match="«LIMPIEZA»"):
         contratos.cambiar_datos(
+            elegido.creado_por,
             elegido,
             retenciones=[
                 contratos.RetencionDelAlta("Limpieza", D("1")),
                 contratos.RetencionDelAlta("LIMPIEZA", D("2")),
             ],
         )
-    contratos.cambiar_datos(elegido, retenciones=[])
+    contratos.cambiar_datos(elegido.creado_por, elegido, retenciones=[])
     assert _lista(elegido) == []
 
 
@@ -232,7 +236,10 @@ def test_el_destajo_sin_iva_retiene_el_5_por_ciento_del_importe(
         maistro=el_maistro(obra),
     )
     estimaciones.cambiar_periodo(
-        destajo, inicio=datetime.date(2026, 10, 5), fin=datetime.date(2026, 10, 5)
+        destajo.creado_por,
+        destajo,
+        inicio=datetime.date(2026, 10, 5),
+        fin=datetime.date(2026, 10, 5),
     )
 
     fila = estimaciones.borrador(destajo).caratula.actual
@@ -286,7 +293,9 @@ def test_con_importe_negativo_ninguna_retencion_se_calcula(
 def test_vicios_sobrescrita_en_cero_con_motivo_conserva_la_calculada(con_dos):
     vicios = con_dos.retenciones.get(nombre=VICIOS)
 
-    estimaciones.sobrescribir_retencion(con_dos, vicios, monto=D("0"), motivo="Sin vicios")
+    estimaciones.sobrescribir_retencion(
+        con_dos.creado_por, con_dos, vicios, monto=D("0"), motivo="Sin vicios"
+    )
 
     fila = estimaciones.borrador(con_dos).caratula.actual
     assert [(r.retencion.nombre, r.calculada, r.aplicada) for r in fila.retenciones] == [
@@ -300,7 +309,9 @@ def test_sobrescribir_una_retencion_sin_motivo_se_rechaza(con_dos):
     vicios = con_dos.retenciones.get(nombre=VICIOS)
 
     with pytest.raises(estimaciones.EstimacionRechazada, match="motivo"):
-        estimaciones.sobrescribir_retencion(con_dos, vicios, monto=D("0"), motivo="  ")
+        estimaciones.sobrescribir_retencion(
+            con_dos.creado_por, con_dos, vicios, monto=D("0"), motivo="  "
+        )
 
     fila = estimaciones.borrador(con_dos).caratula.actual
     assert _por_retencion(fila) == [(FONDO, D("617.28")), (VICIOS, D("246.91"))]

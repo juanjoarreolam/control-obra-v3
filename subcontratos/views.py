@@ -153,6 +153,8 @@ def contrato(request, pk):
         "autorizado": autorizado,
         "envia": edita and elegido.editable,
         "autoriza": autoriza,
+        # Tiene el permiso, pero lo creó, lo llenó o lo envió: la pantalla le dice por qué no.
+        "es_su_autor": contratos.no_autoriza_por_autor(request.user, elegido),
         "espera_al_saldo": contratos.espera_al_saldo(elegido) if autoriza else None,
         "ve_estimaciones": autorizado and pantallas.ve_las_estimaciones(request.user, elegido),
         "form_de_anticipo": (
@@ -220,7 +222,7 @@ def datos(request, pk):
         datos = form.cleaned_data
         try:
             if elegido.editable:
-                contratos.cambiar_datos(elegido, **_datos(form, retenciones))
+                contratos.cambiar_datos(request.user, elegido, **_datos(form, retenciones))
                 messages.success(request, f"Datos del {elegido.folio} guardados.")
             else:
                 cambio = contratos.proponer_cambio(
@@ -363,7 +365,7 @@ def _guardar_renglon(request, elegido, posicion, datos, cargos) -> None:
         elegido, posicion, precio=datos["precio"], cargos=cargos
     )
     if elegido.editable:
-        contratos.editar(elegido, *modificaciones)
+        contratos.editar(request.user, elegido, *modificaciones)
         messages.success(request, f"Alcance del {elegido.folio} guardado.")
         return
     if not modificaciones:

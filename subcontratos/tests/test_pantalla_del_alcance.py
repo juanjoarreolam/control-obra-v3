@@ -252,7 +252,7 @@ def test_una_fila_pendiente_o_en_otro_lote_se_rotula_con_el_porque_con_que_el_en
     enviar = reverse("subcontratos:enviar", args=[elegido.pk])
     assert mensajes(client.post(enviar, follow=True).text) == [no_entran["2"][1]]
     dos = en_lotes(muros["Muro N1"], 2)[0]
-    contratos.editar(elegido, contratos.Sale([(dos, dos.lote_id)]))
+    contratos.editar(elegido.creado_por, elegido, contratos.Sale([(dos, dos.lote_id)]))
     assert mensajes(client.post(enviar, follow=True).text) == [no_entran["3"][1]]
     assert no_entran["3"][1] == pendiente
 
@@ -301,7 +301,9 @@ def test_sin_lotes_una_partida_retirada_no_habla_de_lotes():
     elegido = contrato(g.obra, control)
     for posicion in (uno, tres):
         contratos.editar(
-            elegido, contratos.Entra(posicion.clave, posicion.partidas, D(posicion.clave))
+            elegido.creado_por,
+            elegido,
+            contratos.Entra(posicion.clave, posicion.partidas, D(posicion.clave)),
         )
     publicar_sintetico(g.obra, edificio_4_en_lugar_del_3())
 

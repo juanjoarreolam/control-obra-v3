@@ -3,19 +3,23 @@
     puede(usuario, accion, obra, autor=...)   -> bool
     exigir(usuario, accion, obra, autor=...)  -> None o PermissionDenied (para vistas)
     tiene(usuario, accion, obra)              -> bool, sin autor: para mostrar o dejar entrar
-    filtrar(usuario, accion, consulta, campo="obra") -> la consulta, solo en las obras permitidas
+    filtrar(usuario, accion, consulta, campo="obra", sin_obra=False)
+                                              -> la consulta, solo en las obras permitidas
     quienes_tienen(acciones, obra, excepto=None) -> [usuario], los activos con alguno en la obra
+    titulares_del_rol(rol)                    -> [usuario], los activos con el rol en alguna obra
 
 Toda vista, plantilla o consulta que dependa de quién es el usuario pregunta aquí; nada fuera de
 este módulo lee roles ni asignaciones. Las reglas fijas viven aquí y no se pueden configurar:
 
-- Nadie autoriza lo que creó, salvo dirección.
+- Nadie autoriza lo que creó, salvo dirección. De contratos con contratistas, estimaciones de
+  subcontrato y conteos, nadie autoriza lo que creó, llenó o envió: su autor es una colección.
 - Las facultades del administrador no dependen de roles ni dan acceso a obras.
 
 `cuentas` no conoce el modelo `Obra` (es la capa más baja): la obra llega como instancia o como
 id, y las asignaciones (usuario, rol, obra) las dan las fuentes que `obras` registra al arrancar
 con `registrar_fuente_de_asignaciones` (los roles de un usuario) y `registrar_fuente_de_candidatos`
-(para `quienes_tienen`, los de todos los usuarios activos con rol en una obra).
+(para `quienes_tienen`, los de todos los usuarios activos con rol en una obra) y
+`registrar_fuente_de_titulares` (para `titulares_del_rol`).
 
 Cuándo se leen los roles asignados (spec #702):
 
@@ -44,7 +48,7 @@ from contextvars import ContextVar
 from typing import NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from cuentas.acciones import AUTORIZACIONES, DEL_ADMINISTRADOR, DIRECCION, IMPLICITAS, Accion
 
@@ -62,8 +66,12 @@ FuenteDeAsignaciones = Callable[[object], Iterable[Asignacion]]
 # algún rol en ella o en todas, con todos sus roles asignados (en cualquier obra).
 FuenteDeCandidatos = Callable[[object, object], Iterable[tuple[object, list[Asignacion]]]]
 
+# De un rol: los usuarios activos que lo tienen en alguna obra o en todas.
+FuenteDeTitulares = Callable[[object], Iterable[object]]
+
 _fuente: FuenteDeAsignaciones | None = None
 _fuente_de_candidatos: FuenteDeCandidatos | None = None
+_fuente_de_titulares: FuenteDeTitulares | None = None
 
 # Lo leído en el ámbito en curso: los roles asignados de cada usuario, por su pk. None: fuera de
 # un ámbito. Un `ContextVar` y no un global: cada hilo del servidor atiende su petición.
@@ -83,6 +91,13 @@ def registrar_fuente_de_candidatos(fuente: FuenteDeCandidatos) -> None:
     rol en una obra, con sus roles, para `quienes_tienen`."""
     global _fuente_de_candidatos
     _fuente_de_candidatos = fuente
+
+
+def registrar_fuente_de_titulares(fuente: FuenteDeTitulares) -> None:
+    """La llama `obras` al arrancar, junto a las otras dos: de dónde salen los usuarios que tienen
+    un rol, para `titulares_del_rol`."""
+    global _fuente_de_titulares
+    _fuente_de_titulares = fuente
 
 
 @contextmanager
@@ -111,7 +126,9 @@ def puede(usuario, accion: Accion, obra=None, *, autor=None) -> bool:
     """¿Puede `usuario` hacer `accion` en `obra`?
 
     `obra` es una instancia con `pk` o su id; las facultades del administrador no la usan. Para
-    las autorizaciones hay que pasar `autor` (quien creó lo que se autoriza).
+    las autorizaciones hay que pasar `autor`: quien creó lo que se autoriza (un usuario o su pk) o,
+    si lo que se autoriza tiene varios autores, una colección de ellos; quien está en ella no lo
+    autoriza, salvo dirección. Vacío o None: `TypeError`.
     """
     accion = Accion(accion)
     if not getattr(usuario, "is_authenticated", False) or not usuario.is_active:
@@ -120,8 +137,10 @@ def puede(usuario, accion: Accion, obra=None, *, autor=None) -> bool:
         return usuario.es_administrador
     if obra is None:
         raise TypeError(f"«{accion.label}» se pregunta sobre una obra.")
-    if accion in AUTORIZACIONES and autor is None:
-        raise TypeError(f"«{accion.label}» exige autor: nadie autoriza lo que creó.")
+    if accion in AUTORIZACIONES:
+        autores = _pks_de_los_autores(autor)
+        if not autores:
+            raise TypeError(f"«{accion.label}» exige autor: nadie autoriza lo que creó.")
 
     obra_id = getattr(obra, "pk", obra)
     asignaciones = [a for a in _asignaciones(usuario) if a.obra_id in (None, obra_id)]
@@ -129,9 +148,18 @@ def puede(usuario, accion: Accion, obra=None, *, autor=None) -> bool:
         return bool(asignaciones)
     if not any(accion in a.permisos for a in asignaciones):
         return False
-    if accion in AUTORIZACIONES and getattr(autor, "pk", autor) == usuario.pk:
+    if accion in AUTORIZACIONES and usuario.pk in autores:
         return any(a.clave_del_rol == DIRECCION for a in asignaciones)
     return True
+
+
+def _pks_de_los_autores(autor) -> set:
+    """Los pks de `autor`: un usuario, un pk o una colección de ellos (sin los None)."""
+    if autor is None:
+        return set()
+    if hasattr(autor, "pk") or not isinstance(autor, Iterable) or isinstance(autor, str):
+        return {getattr(autor, "pk", autor)}  # un usuario (también el de la petición) o su pk
+    return {getattr(uno, "pk", uno) for uno in autor if uno is not None}
 
 
 def exigir(usuario, accion: Accion, obra=None, *, autor=None) -> None:
@@ -150,17 +178,24 @@ def tiene(usuario, accion: Accion, obra) -> bool:
     return any(o in (None, obra_id) for o in _obras_con_el_permiso(usuario, accion))
 
 
-def filtrar(usuario, accion: Accion, consulta: QuerySet, campo: str = "obra") -> QuerySet:
+def filtrar(
+    usuario, accion: Accion, consulta: QuerySet, campo: str = "obra", *, sin_obra: bool = False
+) -> QuerySet:
     """`consulta` reducida a las obras donde `usuario` puede `accion`.
 
     `campo` es la ruta a la obra desde el modelo de la consulta (`"obra"`, `"requisicion__obra"`,
-    o `"pk"` si la consulta es de obras). No aplica la regla de autorizar lo propio: esa se
-    pregunta con `puede(..., autor=...)` registro por registro.
+    o `"pk"` si la consulta es de obras). Con `sin_obra`, también las filas que no son de ninguna
+    obra (`campo` vacío), si `usuario` puede `accion` en alguna: en la misma consulta. No aplica la
+    regla de autorizar lo propio: esa se pregunta con `puede(..., autor=...)` registro por
+    registro.
     """
     obras = _obras_con_el_permiso(usuario, accion)
     if None in obras:
         return consulta
-    return consulta.filter(**{f"{campo}__in": obras})
+    en_sus_obras = Q(**{f"{campo}__in": obras})
+    if sin_obra and obras:
+        return consulta.filter(en_sus_obras | Q(**{f"{campo}__isnull": True}))
+    return consulta.filter(en_sus_obras)
 
 
 def quienes_tienen(acciones: Iterable[Accion], obra, *, excepto=None) -> list:
@@ -184,6 +219,14 @@ def quienes_tienen(acciones: Iterable[Accion], obra, *, excepto=None) -> list:
         if any(_obras_de(asignaciones, accion) & {None, obra_id} for accion in acciones):
             quienes.append(usuario)
     return sorted(quienes, key=lambda usuario: usuario.pk)
+
+
+def titulares_del_rol(rol) -> list:
+    """Los usuarios activos que tienen `rol` en alguna obra o en todas, por su pk. Lo pregunta
+    `cuentas.roles` antes de quitarle permisos a un rol: siempre lee de la fuente."""
+    if _fuente_de_titulares is None:
+        raise ImproperlyConfigured("Ninguna app registró la fuente de titulares de un rol.")
+    return list(_fuente_de_titulares(rol))
 
 
 def _obras_con_el_permiso(usuario, accion: Accion) -> set[int | None]:

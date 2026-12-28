@@ -62,7 +62,9 @@ def de_100_000(obra, control, direccion, muros, time_machine):
     elegido = contrato(obra, control)
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     con_alcance(elegido, muros["Muro N3"], D("30000"), 1, 2)
-    contratos.editar(elegido, contratos.Anticipo(D("20000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("20000"), datetime.date(2026, 10, 5))
+    )
     return autorizado(elegido, control, direccion)
 
 
@@ -1160,7 +1162,9 @@ def test_los_saldos_negativos_de_la_caratula_llevan_el_signo_antes_del_peso(
     estimacion_autorizada(elegido, control, direccion)
     _hoy(time_machine, 7)
     capturar(en_lotes(n1, 1), 100)
-    estimaciones.sobrescribir_amortizacion(elegido, monto=D("100"), motivo="Se acordó")
+    estimaciones.sobrescribir_amortizacion(
+        elegido.creado_por, elegido, monto=D("100"), motivo="Se acordó"
+    )
     client.force_login(control)
 
     html = client.get(_url("borrador", elegido.pk)).text

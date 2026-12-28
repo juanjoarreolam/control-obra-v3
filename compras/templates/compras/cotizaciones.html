@@ -53,7 +53,7 @@
                 <td class="numero celda--monto">{{ c.cantidad|cifra }} {{ c.unidad }}</td>
                 <td class="celda--oculta por-pedir__ofertas">
                   {% for o in c.ofertas %}
-                    <span class="por-pedir__oferta">{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% endif %}</span>
+                    <span class="por-pedir__oferta" data-oferta>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% endif %}</span>
                   {% empty %}
                     <span class="tenue">Sin cotizaciones.</span>
                   {% endfor %}

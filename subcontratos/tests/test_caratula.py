@@ -38,7 +38,9 @@ def _de_100_000(obra, control, direccion, muros, *, anticipo=D("30000"), **datos
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     con_alcance(elegido, muros["Muro N1"], D("60000"), 1)
     if anticipo:
-        contratos.editar(elegido, contratos.Anticipo(anticipo, datetime.date(2026, 10, 5)))
+        contratos.editar(
+            elegido.creado_por, elegido, contratos.Anticipo(anticipo, datetime.date(2026, 10, 5))
+        )
     return autorizado(elegido, control, direccion)
 
 
@@ -117,7 +119,9 @@ def test_los_saldos_arrancan_en_los_de_la_fecha_de_alta(
     )
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     con_alcance(elegido, muros["Muro N1"], D("20000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5))
+    )
     autorizado(elegido, control, direccion)
 
     antes = estimaciones.borrador(elegido).caratula
@@ -206,11 +210,15 @@ def test_las_sobrescrituras_mandan_y_la_devolucion_suma_al_liquido(
         retencion_acumulada=D("2000"),
     )
     _a(archivos_en_memoria, obra, residente, muros, 25)
-    estimaciones.sobrescribir_amortizacion(elegido, monto=D("1000"), motivo="Acuerdo de obra")
+    estimaciones.sobrescribir_amortizacion(
+        elegido.creado_por, elegido, monto=D("1000"), motivo="Acuerdo de obra"
+    )
     suya = elegido.retenciones.get()
-    estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
-    estimaciones.agregar_devolucion(elegido, suya, monto=D("2000"))
-    estimaciones.agregar_deduccion(elegido, texto="Préstamo", monto=D("440"))
+    estimaciones.sobrescribir_retencion(
+        elegido.creado_por, elegido, suya, monto=D("0"), motivo="Se libera el fondo"
+    )
+    estimaciones.agregar_devolucion(elegido.creado_por, elegido, suya, monto=D("2000"))
+    estimaciones.agregar_deduccion(elegido.creado_por, elegido, texto="Préstamo", monto=D("440"))
 
     fila = estimaciones.borrador(elegido).caratula.actual
     assert (fila.amortizacion.calculada, fila.amortizacion.aplicada) == (D("3000.00"), D("1000"))
@@ -229,7 +237,7 @@ def test_las_sobrescrituras_mandan_y_la_devolucion_suma_al_liquido(
         D("0.00"),
     )
 
-    estimaciones.sobrescribir_amortizacion(elegido, monto=None, motivo="")
+    estimaciones.sobrescribir_amortizacion(elegido.creado_por, elegido, monto=None, motivo="")
     assert estimaciones.borrador(elegido).caratula.actual.amortizacion.aplicada == D("3000.00")
 
 

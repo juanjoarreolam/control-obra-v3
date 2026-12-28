@@ -45,6 +45,12 @@ def sembrar_demo(monkeypatch, archivos_en_memoria):
     return modulo
 
 
+def _leido(comprobante):
+    from cfdi import lector
+
+    return lector.leer(archivos.leer(comprobante.xml))
+
+
 @pytest.mark.django_db
 def test_la_demo_siembra_sus_facturas_y_todas_cumplen_la_regla(sembrar_demo, client, monkeypatch):
     from compras import proveedores
@@ -60,6 +66,10 @@ def test_la_demo_siembra_sus_facturas_y_todas_cumplen_la_regla(sembrar_demo, cli
         for c in comprobantes
         if not proveedores.permite(c.empresa.rfc, c.rfc_emisor)
     ] == []
+    # Su receptor es la empresa inventada de la demo, con su RFC inventado, en la base y en el XML.
+    assert {c.empresa.rfc for c in comprobantes} == {"IZA190202CD3"}
+    leidos = {(x.rfc_receptor, x.nombre_receptor) for x in map(_leido, comprobantes)}
+    assert leidos == {("IZA190202CD3", "INMOBILIARIA ZAFIRO")}
     # Y quedan en la bandeja del administrador.
     from django.contrib.auth import get_user_model
     from django.urls import reverse

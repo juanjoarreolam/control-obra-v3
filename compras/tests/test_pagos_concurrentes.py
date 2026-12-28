@@ -71,7 +71,7 @@ def test_mientras_se_registra_un_pago_se_crean_pedidos_de_la_misma_obra(
     monkeypatch, g, contabilidad, cemex, robledo, pedido
 ):
     _requisitar_cemento(g, "2")
-    pago_detenido = hilos.detener(monkeypatch, pagos, "saldo_por_pagar")
+    pago_detenido = hilos.detener(monkeypatch, pagos, "lo_que_se_puede_pagar")
     pago = hilos.en_otro_hilo(
         lambda: pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D("300"), referencia="1")
     )
@@ -94,7 +94,7 @@ def test_dos_pagos_a_la_vez_del_mismo_pedido_no_rebasan_su_saldo_por_pagar(
             contabilidad, pedido, fecha=HOY, monto=D(monto), referencia=referencia
         )
 
-    primero_detenido = hilos.detener(monkeypatch, pagos, "saldo_por_pagar")
+    primero_detenido = hilos.detener(monkeypatch, pagos, "lo_que_se_puede_pagar")
     # El segundo espera el candado del pedido.
     primero, segundo = hilos.la_segunda_espera(
         primero_detenido, pagar("600", "SPEI 1"), pagar("100", "SPEI 2")

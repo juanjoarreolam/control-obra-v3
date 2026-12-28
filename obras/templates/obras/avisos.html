@@ -46,7 +46,7 @@
                   <button type="submit" class="aviso__boton" data-texto-del-aviso{% if not recibido.leido_en %} aria-describedby="aviso-{{ recibido.pk }}-sin-leer"{% endif %}>{{ recibido.aviso.texto }}</button>
                 </form>
               </td>
-              <td class="aviso__obra" data-obra-del-aviso>{{ recibido.aviso.obra.nombre }}</td>
+              <td class="aviso__obra" data-obra-del-aviso>{% if recibido.aviso.obra %}{{ recibido.aviso.obra.nombre }}{% else %}General{% endif %}</td>
               <td class="aviso__fecha"><time datetime="{{ recibido.aviso.creado_en|date:'c' }}">{{ recibido.aviso.creado_en|date:"j M, H:i" }}</time></td>
             </tr>
           {% endfor %}

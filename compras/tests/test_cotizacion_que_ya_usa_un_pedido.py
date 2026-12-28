@@ -1,6 +1,7 @@
 """La cotización que ya usa un pedido: el renglón del pedido guarda la vigencia que tenía al
 crearlo, de ahí sale la señal «cotización vencida», y corregirla después queda en el historial de
-cambios."""
+cambios, con los pedidos que la usan (también la que nadie pidió queda ahí:
+`test_cotizacion_corregida_en_el_historial.py`)."""
 
 import datetime
 import importlib
@@ -166,6 +167,9 @@ def test_corregir_la_que_ya_usa_un_pedido_queda_en_el_historial(g, cemex, otra):
             "flete": "Flete incluido",
             "precio de MAT-CEM": "175.5 por bulto",
         },
+        "montos": {
+            "precio de MAT-CEM": {"nombre": f"precio de {g.insumo('MAT-CEM')}", "en_pesos": False}
+        },
     }
 
 
@@ -226,18 +230,32 @@ def test_las_otras_condiciones_que_pueden_llevar_montos_van_solo_en_el_detalle(g
     assert cambio.detalle["despues"] == {"otras_condiciones": "Maniobras $1,234 por viaje"}
 
 
-def test_guardarla_igual_o_corregir_una_que_nadie_pidio_no_deja_renglon(g, cemex, otra):
+def test_guardarla_igual_no_deja_renglon_la_use_un_pedido_o_no(g, cemex, otra):
     usada = _cotizar(g, cemex, vigencia=_dia(5))
     _pedir(g, cemex)
     libre = _cotizar(g, cemex, vigencia=_dia(5))
     antes = Cambio.objects.count()
 
     _corregir(otra, g, usada, vigencia=_dia(5))
-    _corregir(otra, g, libre, precio="180", vigencia=_dia(6))
+    _corregir(otra, g, libre, vigencia=_dia(5))
     assert Cambio.objects.count() == antes
 
     _corregir(otra, g, usada, vigencia=_dia(6))  # control: la usada, con otra vigencia, sí
     assert Cambio.objects.count() == antes + 1
+
+
+def test_corregir_una_que_nadie_pidio_deja_su_renglon(g, cemex, otra):
+    _cotizar(g, cemex, vigencia=_dia(5))
+    _pedir(g, cemex)
+    libre = _cotizar(g, cemex, vigencia=_dia(5))
+    antes = Cambio.objects.count()
+
+    _corregir(otra, g, libre, precio="180", vigencia=_dia(6))
+
+    (cambio,) = Cambio.objects.order_by("pk")[antes:]
+    assert cambio.detalle["cotizacion"] == libre.pk
+    assert cambio.detalle["pedidos"] == []
+    assert "ya usada en" not in cambio.descripcion
 
 
 def test_los_pedidos_que_ya_existian_toman_la_vigencia_de_su_cotizacion(g, cemex):

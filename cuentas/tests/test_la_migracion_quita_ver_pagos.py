@@ -14,6 +14,8 @@ VER_PAGOS = "pagos.ver"
 # Lo que las migraciones de después les dan a los roles de serie: `como_antes` migra hasta la
 # última al salir. «Fijar el % de indirectos», a dirección (`0020`, spec #36).
 DE_DESPUES = {"indirectos.fijar"}
+# Y lo que les quitan: «Ver precio de venta», que deja de existir (`0027`).
+SALE_DESPUES = {"precio_de_venta.ver"}
 PIERDEN = {"compras", "control-de-obra", "residente"}
 PROPIO = "Revisa pagos"
 
@@ -28,7 +30,7 @@ def test_compras_control_de_obra_y_residente_pierden_ver_pagos_y_nada_mas_cambia
     with como_antes(ANTES) as entonces:
         Rol = entonces.get_model("cuentas", "Rol")
         Rol.objects.create(nombre=PROPIO, permisos=[VER_PAGOS, "costos.ver"])
-        antes = {r.clave or r.nombre: set(r.permisos) for r in Rol.objects.all()}
+        antes = {r.clave or r.nombre: set(r.permisos) - SALE_DESPUES for r in Rol.objects.all()}
         # Control: antes, los tres sí lo tenían.
         assert all(VER_PAGOS in antes[clave] for clave in PIERDEN)
 

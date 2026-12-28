@@ -1,8 +1,9 @@
 """El RFC de un proveedor que ya tiene comprobantes en la bandeja: el proveedor de un comprobante
 no se guarda, es el que tiene el RFC de su emisor (`proveedores.comprobantes`). Con facturas
-ligadas a sus pedidos, su RFC no se cambia ni se quita; sin ellas, se cambia, y el proveedor
-validado pierde la validación y sus facturas, egresos y complementos de pago salen de la app (la
-confirmación y los avisos, en `test_cambiar_el_rfc_de_un_validado`).
+ligadas a sus pedidos, su RFC no se cambia ni se quita; sin ellas, el administrador (el único que
+cambia el RFC de un validado) lo cambia, y el proveedor validado pierde la validación y sus
+facturas, egresos y complementos de pago salen de la app (la confirmación y los avisos, en
+`test_cambiar_el_rfc_de_un_validado`).
 
 Los XML son los inventados de `compras.tests.cfdis` (`factura_por`, `egreso_por`, `xml`), de María
 Rosales a Constructora Obra Demo; el pedido, el de `test_ligar_facturas`.
@@ -132,7 +133,14 @@ def test_con_una_factura_ligada_su_rfc_no_se_cambia_ni_se_quita(
     _tres_facturas(admin, obra, compras, demo, rosales)
 
     with pytest.raises(proveedores.ProveedorRechazado) as error:
-        proveedores.cambiar(compras, rosales, rosales.nombre, correo=rosales.correo, rfc=rfc)
+        proveedores.cambiar(
+            admin,
+            rosales,
+            rosales.nombre,
+            correo=rosales.correo,
+            rfc=rfc,
+            puede_cambiar_el_rfc=True,
+        )
 
     assert error.value.campo == "rfc"
     assert "1 factura ligada" in str(error.value)
@@ -149,7 +157,14 @@ def test_con_dos_facturas_ligadas_el_rechazo_dice_las_dos(
     facturas.ligar(compras, otra, _pedido(admin, obra, rosales, demo, 13, "2000.00"))
 
     with pytest.raises(proveedores.ProveedorRechazado) as error:
-        proveedores.cambiar(compras, rosales, rosales.nombre, correo=rosales.correo, rfc=NUEVO)
+        proveedores.cambiar(
+            admin,
+            rosales,
+            rosales.nombre,
+            correo=rosales.correo,
+            rfc=NUEVO,
+            puede_cambiar_el_rfc=True,
+        )
 
     assert str(error.value).startswith(
         "El proveedor «María Rosales Gómez» tiene 2 facturas ligadas a sus pedidos:"
@@ -182,7 +197,9 @@ def test_sin_facturas_ligadas_el_rfc_cambia_y_sus_comprobantes_salen_de_la_app(
     rosales_marcada, *_ = proveedores.comprobantes(rosales)
     facturas.marcar(compras, rosales_marcada)  # «no es de pedido»: también sale
 
-    salieron = proveedores.cambiar(compras, rosales, rosales.nombre, rfc=NUEVO, confirmado=True)
+    salieron = proveedores.cambiar(
+        admin, rosales, rosales.nombre, rfc=NUEVO, confirmado=True, puede_cambiar_el_rfc=True
+    )
 
     assert salieron == 2
     rosales.refresh_from_db()
@@ -210,7 +227,7 @@ def test_en_su_pantalla_el_rechazo_dice_cuantas_ligadas_y_las_dos_salidas(
     client, admin, obra, compras, demo, rosales, rfc, archivos_en_memoria
 ):
     _tres_facturas(admin, obra, compras, demo, rosales)
-    client.force_login(compras)
+    client.force_login(admin)  # el RFC de un validado solo lo cambia el administrador
 
     respuesta = _editar(client, rosales, rfc=rfc)
 
@@ -243,7 +260,9 @@ def test_lo_que_sale_es_lo_que_la_bandeja_deja_de_mostrar(
 
     assert folios(pestana("egresos_y_pagos"), "[data-egreso-o-pago]") == ["88", "89", "P41"]
 
+    client.force_login(admin)  # el RFC de un validado solo lo cambia el administrador
     _editar(client, rosales, rfc=NUEVO, confirmar=True)
+    client.force_login(compras)
 
     assert folios(pestana("egresos_y_pagos"), "[data-egreso-o-pago]") == []
     # Control: la factura de Aceros del Arboleda sigue en la bandeja; las de Rosales, ya no.
@@ -299,7 +318,9 @@ def test_al_cambiar_el_rfc_el_candado_es_del_proveedor_y_luego_de_sus_facturas_p
     _de_todo(admin)
 
     with CaptureQueriesContext(connection) as consultas:
-        proveedores.cambiar(compras, rosales, rosales.nombre, rfc=NUEVO, confirmado=True)
+        proveedores.cambiar(
+            admin, rosales, rosales.nombre, rfc=NUEVO, confirmado=True, puede_cambiar_el_rfc=True
+        )
 
     del_proveedor, de_sus_facturas = [c["sql"] for c in consultas if " FOR " in c["sql"]]
     proveedor = Proveedor._meta.db_table

@@ -1,7 +1,8 @@
 """Pantallas del almacén. Ver: `VER_ALMACEN` o `EDITAR_ALMACEN` en la obra. Los costos solo
 con `VER_COSTOS`. «Otra unidad…» para dar de alta una unidad de compra desde aquí: la regla
 única (`almacen.acceso.da_de_alta_unidades`, en `almacen.otra_unidad.enlaces`). Abrir el
-inventario inicial: quien edita su familia (`almacen.acceso.INVENTARIO_INICIAL`)."""
+inventario inicial: quien edita su familia (`almacen.acceso.INVENTARIO_INICIAL`). Existencias dice
+en qué va el de la obra: sin hacer, en captura, esperando autorización o hecho, con su fecha."""
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -13,7 +14,7 @@ from almacen import conteos, libro, otra_unidad, unidades
 from almacen.acceso import INVENTARIO_INICIAL, exigir_ver_almacen
 from almacen.cifras import cifra
 from almacen.forms import VER_EN, FormularioDeVerEn
-from almacen.models import UnidadDeCompra
+from almacen.models import INVENTARIO_INICIAL_HECHO, UnidadDeCompra
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -51,6 +52,7 @@ def existencias(request, obra_pk):
     )
     enlaces = otra_unidad.enlaces(request, insumos)
     costos = libro.costos_promedio(obra) if ve_costos else {}
+    inicial = conteos.inventario_inicial(obra)
     filas = []
     for insumo in insumos:
         cantidad = cantidades[insumo.pk]
@@ -77,7 +79,8 @@ def existencias(request, obra_pk):
         "ver_en": VER_EN,
         "da_de_alta": any(enlaces.values()),
         "ve_costos": ve_costos,
-        "inicial": conteos.inventario_inicial(obra),
+        "inicial": inicial,
+        "inicial_hecho": inicial is not None and inicial.estado in INVENTARIO_INICIAL_HECHO,
         "abre_inventario": INVENTARIO_INICIAL.edita(request.user, obra),
     }
     return render(request, "almacen/existencias.html", contexto)

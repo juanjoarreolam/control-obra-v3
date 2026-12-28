@@ -321,7 +321,9 @@ def _ajuste(d: Emision):
 
 def _conteo(d: Emision):
     conteo = conteos.crear(d.almacenista, d.g.obra)
-    conteos.contar(conteos.agregar(conteo, d.g.insumo("MAT-ARE")), D("8"))
+    conteos.contar(
+        conteo.creado_por, conteos.agregar(conteo.creado_por, conteo, d.g.insumo("MAT-ARE")), D("8")
+    )
     return lambda: conteos.terminar(d.almacenista, conteo)
 
 

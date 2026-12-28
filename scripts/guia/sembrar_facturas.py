@@ -3,7 +3,8 @@ empresas (#447): CFDI 4.0 inventados que suben el administrador y el script, y q
 
     uv run python scripts/guia/sembrar_cortes.py     # la llama `sembrar_cortes.sembrar()`
 
-Nada sale al SAT: la consulta de estatus es el doble `cfdi.memoria.SatEnMemoria` mientras corre.
+Nada sale al SAT: la consulta de estatus es el doble `cfdi.memoria.SatEnMemoria` mientras corre, y
+la verificación del sello, el doble `cfdi.memoria.SelloEnMemoria`, que acepta los inventados.
 Las tomas de la guía no pulsan «Revisar estatus», «Subir» ni el token: el servidor de las capturas
 sí consultaría al SAT de verdad.
 """
@@ -25,9 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import sembrar_demo as base
 
-from cfdi import estatus
+from cfdi import estatus, sello
 from cfdi.estatus import Estatus
-from cfdi.memoria import CANCELADO, SatEnMemoria
+from cfdi.memoria import CANCELADO, SatEnMemoria, SelloEnMemoria
 from compras import bandeja, cuadre, facturas, proveedores, recepciones, token_del_script
 from compras import pagos as pagos_de_compras
 from compras.facturas import QuePaso
@@ -90,8 +91,8 @@ class Abono:
 @dataclass(frozen=True)
 class Cfdi:
     """Un CFDI 4.0 inventado, con la forma que lee `cfdi.lector` (no lleva XSD ni sello válido:
-    el lector no los revisa; lo que el sello protege lo cubre la consulta de estatus, que aquí es
-    el doble `SatEnMemoria`). `tipo`: I factura, E egreso, P complemento de pago."""
+    al sembrar, la verificación del sello es el doble `SelloEnMemoria`, y la consulta de estatus,
+    `SatEnMemoria`). `tipo`: I factura, E egreso, P complemento de pago."""
 
     tipo: str
     emisor: tuple  # (RFC, nombre como en el CFDI, régimen fiscal)
@@ -291,7 +292,7 @@ def del_pedido(pedido, *, solo=None, precio=None, cantidades=None, retencion=D(0
 
 
 def sembrar_facturas(d):
-    """Las facturas de proveedores de Inmobiliaria CIMA, de septiembre al 20 de octubre: compras
+    """Las facturas de proveedores de Inmobiliaria Zafiro, de septiembre al 20 de octubre: compras
     pone los RFC y el administrador valida a esos proveedores (ADR 0033: solo así llegan sus
     comprobantes); el administrador sube a mano un ZIP de septiembre, genera el token del script y
     el script sube lo demás de noche; compras liga, marca y revisa estatus. Queda una bandeja con
@@ -306,7 +307,7 @@ def sembrar_facturas(d):
     if Comprobante.objects.exists():
         return
     cima = Empresa.objects.get(clave="CIMA")
-    receptor = (cima.rfc, "INMOBILIARIA CIMA")
+    receptor = (cima.rfc, "INMOBILIARIA ZAFIRO")
     prov = {p.nombre: p for p in Proveedor.objects.all()}
     ACN, LAGUNA, MEC, FID = EMISORES.values()
 
@@ -439,6 +440,7 @@ def sembrar_facturas(d):
 
     sat = SatEnMemoria()  # responde «Vigente» a todo, salvo lo que se le pida
     anterior = estatus.usar(sat)
+    sello_anterior = sello.usar(SelloEnMemoria())  # los inventados no traen un sello de verdad
     try:
         # 1 oct, 16:00 · compras pone el RFC a los proveedores que facturan (#447).
         with el_dia(10, 1, 16):
@@ -510,6 +512,7 @@ def sembrar_facturas(d):
             assert guardado(mec_4398).cancelado
             assert not guardado(mec_4410).sin_consultar and not guardado(mec_4410).cancelado
     finally:
+        sello.usar(sello_anterior)
         estatus.usar(anterior)
 
     # Lo que las tomas esperan encontrar.

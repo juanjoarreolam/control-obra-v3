@@ -69,6 +69,8 @@
         </details>
       </div>
     </section>
+  {% elif es_su_autor %}
+    <p class="espera" data-por-autorizar data-es-su-autor><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>No puedes autorizarlo: lo creaste, lo llenaste o lo enviaste tú. Lo autoriza dirección u otra persona con ese permiso.</span></span></p>
   {% elif contrato.estado == "por_autorizar" %}
     <p class="espera" data-por-autorizar><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>Por autorizar: no se edita mientras dirección lo revisa.</span></span></p>
   {% endif %}

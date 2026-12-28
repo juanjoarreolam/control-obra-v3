@@ -840,8 +840,9 @@ def tomas() -> list[Toma]:
     )
 
     # 15. Facturas de proveedores (spec #446, ADR 0025) y el RFC (#447). Ninguna toma pulsa
-    # «Revisar estatus», «Subir» ni el token: el runserver consultaría al SAT de verdad o
-    # cambiaría la base.
+    # «Revisar estatus», «Subir» ni el token: el runserver consultaría al SAT de verdad, rechazaría
+    # los XML inventados por su sello (`cfdi.sello`: `sembrar_facturas.py` los sube con su doble)
+    # o cambiaría la base.
     toma(
         "facturas",
         "bandeja",

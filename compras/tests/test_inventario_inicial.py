@@ -1,7 +1,7 @@
 """Inventario inicial de punta a punta: lo recibido en la app entra a las existencias, el
-almacenista cuenta en el celular y cierra el inventario inicial, y las existencias quedan como
-se contaron. El faltante es consumo previo (sin partida); el sobrante entra al precio de las
-compras previas, que da `compras`, o al costo de Opus.
+almacenista cuenta en el celular y envía el inventario inicial, Dirección lo autoriza, y las
+existencias quedan como se contaron. El faltante es consumo previo (sin partida); el sobrante
+entra al precio de las compras previas, que da `compras`, o al costo de Opus.
 
 En el sintético el cemento gris (MAT-CEM) va en bulto (500 kilos son 10 bultos) y la arena
 (MAT-ARE) en m3.
@@ -15,6 +15,8 @@ from django.urls import reverse
 
 import archivos
 from almacen import conteos, libro
+from almacen.models import EstadoDeConteo
+from almacen.tests.inventario_inicial import direccion_de
 from compras import empresas, previas, proveedores, recepciones
 from compras.tests.test_recepciones import FOTO
 from compras.tests.utiles import arboleda, pedido_de_cemento_en_kilos
@@ -61,14 +63,19 @@ def _texto(respuesta) -> str:
 
 def _inventario_inicial(client, g, contado: dict, agregar=()) -> str:
     """Abre el inventario inicial desde la pantalla, agrega `agregar`, captura `contado`
-    ({insumo: texto}) y lo cierra. Devuelve el texto de la pantalla que queda."""
+    ({insumo: texto}) y lo envía a autorizar; Dirección lo autoriza. Devuelve el texto de la
+    pantalla que quedó al enviarlo."""
     abierto = client.post(reverse("almacen:inventario_inicial", args=[g.obra.pk]))
     conteo = conteos.inventario_inicial(g.obra)
     for insumo in agregar:
         client.post(reverse("almacen:agregar_al_conteo", args=[conteo.pk]), {"insumo": insumo.pk})
     renglones = {r.insumo_id: r.pk for r in conteo.renglones.all()}
     datos = {f"c-{renglones[i.pk]}": cantidad for i, cantidad in contado.items()}
-    return _texto(client.post(abierto.url, {**datos, "accion": "terminar"}, follow=True))
+    enviado = _texto(client.post(abierto.url, {**datos, "accion": "terminar"}, follow=True))
+    conteo.refresh_from_db()
+    if conteo.estado == EstadoDeConteo.POR_AUTORIZAR:
+        conteos.autorizar(direccion_de(g.obra), conteo)
+    return enviado
 
 
 def test_50_recibidos_y_30_contados_registran_20_de_consumo_previo_sin_partida(

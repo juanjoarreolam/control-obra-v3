@@ -200,6 +200,10 @@ def test_el_cuadre_de_todos_los_pedidos_sale_en_un_numero_fijo_de_consultas(
         assert all(_texto(elemento(r, "[data-cifra=facturado]")) == "$1,160.00" for r in renglones)
         return len(hechas)
 
+    # Los 12 al mismo proveedor se miden juntos contra el umbral (ADR 0036): se sube para que se
+    # emitan al crearse.
+    g.obra.umbral_de_autorizacion = D("1000000.00")
+    g.obra.save()
     client.force_login(contabilidad)
     agregar(3)
     con_3 = consultas(3)

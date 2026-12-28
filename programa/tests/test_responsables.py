@@ -59,10 +59,16 @@ def test_cada_partida_del_lote_dice_de_que_contratista_es_o_si_es_propia(g):
 
 def test_un_borrador_o_un_contrato_por_autorizar_no_hace_responsable_a_nadie(g):
     borrador = contrato(g.obra, g.residente)
-    contratos.editar(borrador, contratos.Entra(_clave(g, g.muros(1)), [g.muros(1)], 1000))
+    contratos.editar(
+        borrador.creado_por, borrador, contratos.Entra(_clave(g, g.muros(1)), [g.muros(1)], 1000)
+    )
     por_autorizar = contrato(g.obra, g.residente, HERRERIA)
     cimentacion = g.cimentacion(1)
-    contratos.editar(por_autorizar, contratos.Entra(_clave(g, cimentacion), [cimentacion], 1))
+    contratos.editar(
+        por_autorizar.creado_por,
+        por_autorizar,
+        contratos.Entra(_clave(g, cimentacion), [cimentacion], 1),
+    )
     contratos.enviar(g.residente, por_autorizar)
 
     assert _responsables(g, 1) == {"Cimentación": "propia", "Muros": "propia"}

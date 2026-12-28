@@ -11,6 +11,9 @@ from tests.migraciones import como_antes
 ANTES = ("cuentas", "0019_pagos_sale_de_compras")
 FIJAR = "indirectos.fijar"
 PROPIO = "Revisa costos"
+# Lo que una migración de después les quita a los roles: `como_antes` migra hasta la última al
+# salir. «Ver precio de venta», que deja de existir (`0027`).
+SALE_DESPUES = {"precio_de_venta.ver"}
 
 
 def _permisos() -> dict[str, set[str]]:
@@ -23,7 +26,7 @@ def test_solo_direccion_lo_recibe_y_nada_mas_cambia():
     with como_antes(ANTES) as entonces:
         Rol = entonces.get_model("cuentas", "Rol")
         Rol.objects.create(nombre=PROPIO, permisos=["costos.ver"])
-        antes = {r.clave or r.nombre: set(r.permisos) for r in Rol.objects.all()}
+        antes = {r.clave or r.nombre: set(r.permisos) - SALE_DESPUES for r in Rol.objects.all()}
         # Control: antes, nadie lo tenía.
         assert all(FIJAR not in permisos for permisos in antes.values())
 

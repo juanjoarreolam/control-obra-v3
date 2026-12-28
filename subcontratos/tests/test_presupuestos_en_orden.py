@@ -53,7 +53,9 @@ def elegido(obra, control):
     for nombre, precio in PRECIOS.items():
         posicion = vigente.posiciones(presupuestos[nombre])[0]
         contratos.editar(
-            elegido, contratos.Entra(posicion.clave, _partidas(posicion, nombre), precio)
+            elegido.creado_por,
+            elegido,
+            contratos.Entra(posicion.clave, _partidas(posicion, nombre), precio),
         )
     return elegido
 
@@ -146,7 +148,9 @@ def test_los_lotes_retirados_de_la_estimacion_tambien_siguen_el_orden_comun(
     for nombre in ("Prototipo 10", "Prototipo 2"):
         posicion = vigente.posiciones(presupuestos[nombre])[0]
         contratos.editar(
-            elegido, contratos.Entra(posicion.clave, en_lotes(posicion, 1, 3), PRECIOS[nombre])
+            elegido.creado_por,
+            elegido,
+            contratos.Entra(posicion.clave, en_lotes(posicion, 1, 3), PRECIOS[nombre]),
         )
     autorizado(elegido, control, direccion)
     for renglon in contratos.alcance(elegido):

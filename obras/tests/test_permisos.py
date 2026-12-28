@@ -174,20 +174,18 @@ def test_la_matriz_por_defecto_es_la_de_la_resolucion_de_5(modulo):
 
 
 def test_montos_por_defecto():
-    # Almacenista sin «ver costos» ni «ver precio de venta»; residente solo «ver costos»; la bolsa
-    # solo la ven compras y dirección (#37).
+    # Almacenista sin «ver costos»; la bolsa solo la ven compras y dirección (#37).
     arboleda = crear_obra()
     esperado = {
-        "direccion": (True, True, True),
-        "control-de-obra": (True, True, False),
-        "residente": (True, False, False),
-        "compras": (True, True, True),
-        "almacenista": (False, False, False),
-        "contabilidad": (True, True, False),
+        "direccion": (True, True),
+        "control-de-obra": (True, False),
+        "residente": (True, False),
+        "compras": (True, True),
+        "almacenista": (False, False),
+        "contabilidad": (True, False),
     }
-    for clave, (costos, venta, bolsa) in esperado.items():
+    for clave, (costos, bolsa) in esperado.items():
         usuario = crear_usuario(clave)
         asignar(usuario, clave, arboleda)
         assert puede(usuario, Accion.VER_COSTOS, arboleda) == costos, clave
-        assert puede(usuario, Accion.VER_PRECIO_DE_VENTA, arboleda) == venta, clave
         assert puede(usuario, Accion.VER_BOLSA, arboleda) == bolsa, clave

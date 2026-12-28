@@ -28,7 +28,9 @@
     VEN_COSTOS       # los montos de un pedido: quien ve costos en su obra (la falta por
                      # facturar de la pestaña «Pedidos por facturar», para todos sus pedidos)
     PROVEEDORES      # la lista y la edición de proveedores (en alguna obra): la abre quien abre
-                     # los pedidos y la edita quien los edita; las dos, quien sube facturas
+                     # los pedidos y la edita quien los edita; las dos, quien sube facturas. El
+                     # RFC de un proveedor validado solo lo cambia quien sube facturas: la vista
+                     # se lo dice a `proveedores.cambiar` (`puede_cambiar_el_rfc`)
     UNIDADES         # la página de unidades de una clave: la abre quien ve o edita
                      # requisiciones, pedidos o almacén, o da de alta unidades, en alguna obra
                      # que la comparte, y el administrador; da de alta quien da de alta

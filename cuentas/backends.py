@@ -10,11 +10,16 @@ class BackendConBloqueo(ModelBackend):
     """ModelBackend que rechaza cualquier entrada bloqueada, también la del admin.
 
     Anota el intento antes de revisar la contraseña y lo borra si acierta, o si la base falla antes
-    de que la revisión conteste (`cuentas.acceso`). Si ya hay bloqueo, lo deja dicho en la petición
-    (`entrada_bloqueada`) para quien pinta el error."""
+    de que la revisión conteste (`cuentas.acceso`), en la cuenta del navegador de la petición si
+    ese usuario ya entró desde él. Si ya hay bloqueo, lo deja dicho en la petición
+    (`entrada_bloqueada`) para quien pinta el error. Sin petición, el navegador es desconocido."""
 
     def authenticate(self, request, username=None, password=None, **kwargs):
-        intento = acceso.anotar_intento(username, acceso.ip_del_cliente(request))
+        intento = acceso.anotar_intento(
+            username,
+            acceso.ip_del_cliente(request),
+            navegador=acceso.navegador_conocido(request, username),
+        )
         if intento is None:
             if request is not None:
                 request.entrada_bloqueada = True

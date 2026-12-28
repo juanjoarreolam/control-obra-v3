@@ -65,7 +65,7 @@ def test_el_conteo_se_aplica_sobre_lo_que_salio_mientras_se_autorizaba(g, direcc
     cemento = g.entra("MAT-CEM", "10")
     conteo = conteos.crear(g.almacenista, g.obra, todos=True)
     (renglon,) = conteo.renglones.all()
-    conteos.contar(renglon, D("8"))
+    conteos.contar(renglon.conteo.creado_por, renglon, D("8"))
     conteos.terminar(g.almacenista, conteo)
     salidas.registrar(g.almacenista, cemento, g.muros(1), D("3"), recibe=cuadrilla)
     _enviar_a_alameda(g, cemento, "1")
@@ -82,8 +82,8 @@ def test_un_conteo_que_ya_no_alcanza_por_salidas_y_traspasos_se_rechaza_completo
     arena = g.entra("MAT-ARE", "5")
     conteo = conteos.crear(g.almacenista, g.obra, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
-    conteos.contar(renglones[cemento.pk], D("8"))
-    conteos.contar(renglones[arena.pk], D("6"))
+    conteos.contar(renglones[cemento.pk].conteo.creado_por, renglones[cemento.pk], D("8"))
+    conteos.contar(renglones[arena.pk].conteo.creado_por, renglones[arena.pk], D("6"))
     conteos.terminar(g.almacenista, conteo)
     salidas.registrar(g.almacenista, cemento, g.muros(1), D("5"), recibe=cuadrilla)
     _enviar_a_alameda(g, cemento, "4")
@@ -105,7 +105,7 @@ def test_lo_que_esta_en_transito_no_cuenta_en_ninguna_de_las_dos_obras(g, direcc
 
     en_origen = conteos.crear(g.almacenista, g.obra, todos=True)
     (renglon,) = en_origen.renglones.all()
-    conteos.contar(renglon, D("6"))
+    conteos.contar(renglon.conteo.creado_por, renglon, D("6"))
     conteos.terminar(g.almacenista, en_origen)
     assert en_origen.estado == EstadoDeConteo.CERRADO  # sin diferencias: los 4 ya salieron
 
@@ -113,7 +113,11 @@ def test_lo_que_esta_en_transito_no_cuenta_en_ninguna_de_las_dos_obras(g, direcc
     asignar(almacenista_de_alameda, "almacenista", alameda)
     en_destino = conteos.crear(almacenista_de_alameda, alameda, todos=True)
     assert not en_destino.renglones.exists()  # aún no entra a Alameda
-    conteos.contar(conteos.agregar(en_destino, en_alameda), D("0"))
+    conteos.contar(
+        en_destino.creado_por,
+        conteos.agregar(en_destino.creado_por, en_destino, en_alameda),
+        D("0"),
+    )
     conteos.terminar(almacenista_de_alameda, en_destino)
     assert en_destino.estado == EstadoDeConteo.CERRADO
 

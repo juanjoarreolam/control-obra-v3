@@ -1,6 +1,6 @@
 """Lo que dirección lee para autorizar un pedido, en su sección de autorización (spec #2): el
-motivo de quien lo creó, cuánto rebasa el umbral de la obra y las señales, que solo informan: no
-mandan a autorizar ni bloquean.
+motivo de quien lo creó, cuánto rebasa el umbral de la obra, con qué se midió (ADR 0036) y las
+señales, que solo informan: no mandan a autorizar ni bloquean.
 
     para_autorizar(pedido, insumos, *, ve_costos) -> ParaAutorizar
     para_autorizar.hay_senales -> bool
@@ -15,16 +15,22 @@ pueden traer costos distintos (el de la versión vigente del presupuesto de cada
 insumo es su promedio por lo que sigue pedido en cada uno, lo de Opus de todos entre su cantidad.
 Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal. El
 excedente del pedido (spec #78) también es una señal por insumo: su cantidad, su unidad y su
-motivo; no es un monto, así que la ve quien no ve costos, y no manda a autorizar (el umbral de la
-obra, contra el total con el excedente, es el único criterio).
+motivo; no es un monto, así que la ve quien no ve costos, y no manda a autorizar: lo que manda
+es la medida contra el umbral de la obra (`compras.umbral`), que cuenta el excedente.
 
-Lo que rebasa, el precio y el costo de Opus (y con ellos la diferencia y el porcentaje) son
-montos: sin `ve_costos` quedan en None y la señal dice solo su nombre. Lo que rebasa es el total
-menos el umbral de hoy: si el umbral subió después de crear el pedido, ya no es positivo.
+La medida es la que `pedidos.crear` guardó al crearlo: lo que contó el pedido (con IVA de 16 % y
+sin restar ajustes, o su total si es mayor), lo que contaron los pedidos recientes de la obra al
+mismo proveedor y cuáles fueron, con su estado de hoy (`sumados`: los ve también quien no ve
+costos, sin cifras). Lo que rebasa es lo que contó él más lo de los recientes, menos el umbral de
+hoy: si el umbral subió después de crear el pedido, ya no es positivo. Los pedidos creados antes
+de que se guardara la medida se leen con su total de hoy menos el umbral, sin recientes.
+
+Lo que rebasa, lo que contaron, el total, el precio y el costo de Opus (y con ellos la diferencia y
+el porcentaje) son montos: sin `ve_costos` quedan en None y la señal dice solo su nombre.
 """
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from compras.insumo_del_pedido import InsumoDelPedido
@@ -75,21 +81,31 @@ class Excedente:
 @dataclass(frozen=True)
 class ParaAutorizar:
     motivo: str
-    rebasa: Decimal | None  # el total menos el umbral de hoy; None sin ver costos
+    rebasa: Decimal | None  # lo que contó con los recientes, menos el umbral de hoy
     sobre_opus: list[SobreOpus]
     vencidas: list[Vencida]
     excedentes: list[Excedente]
+    # La medida contra el umbral (ADR 0036). Sin ver costos, las cifras en None.
+    total: Decimal | None = None
+    valor: Decimal | None = None  # lo que contó el pedido; None también en los de antes
+    recientes: Decimal | None = None  # lo que contaron los sumados
+    sumados: list[Pedido] = field(default_factory=list)  # con su estado de hoy
 
     @property
     def hay_senales(self) -> bool:
         return bool(self.sobre_opus or self.vencidas or self.excedentes)
+
+    @property
+    def cuenta_distinto(self) -> bool:
+        """¿Contó para el umbral otra cifra que su total (por el IVA de 0 u 8 %, o un ajuste)?"""
+        return self.valor is not None and self.valor != self.total
 
 
 def para_autorizar(
     pedido: Pedido, insumos: list[InsumoDelPedido], *, ve_costos: bool
 ) -> ParaAutorizar:
     """Lo de la sección de autorización de `pedido` (por autorizar), con sus insumos del pedido
-    ya leídos."""
+    ya leídos. Los pedidos sumados al umbral se leen aquí, en una consulta."""
     sobre_opus = []
     vencidas = []
     for insumo in insumos:
@@ -106,12 +122,21 @@ def para_autorizar(
             )
         if (vencio := insumo.vigencia_vencida) is not None:
             vencidas.append(Vencida(insumo.descripcion, vencio))
+    total = pedido.total
+    medido = pedido.valor_para_el_umbral is not None
+    contado = pedido.valor_para_el_umbral + pedido.recientes_para_el_umbral if medido else total
     return ParaAutorizar(
         motivo=pedido.motivo_de_autorizacion,
-        rebasa=pedido.total - pedido.obra.umbral_de_autorizacion if ve_costos else None,
+        rebasa=contado - pedido.obra.umbral_de_autorizacion if ve_costos else None,
         sobre_opus=sobre_opus,
         vencidas=vencidas,
         excedentes=[e for insumo in insumos if (e := _excedente(insumo)) is not None],
+        total=total if ve_costos else None,
+        valor=pedido.valor_para_el_umbral if ve_costos else None,
+        recientes=pedido.recientes_para_el_umbral if ve_costos else None,
+        sumados=list(
+            pedido.sumados_al_umbral.select_related("empresa").order_by("creado_en", "pk")
+        ),
     )
 
 

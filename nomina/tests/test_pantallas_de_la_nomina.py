@@ -154,7 +154,7 @@ def test_una_semana_futura_o_que_no_es_de_la_obra_no_existe(client, obra, rh, ch
 
 def test_quien_ya_salio_de_la_obra_aparece_solo_en_las_semanas_con_monto(client, obra, rh, chuy):
     semanal.guardar(rh, obra, semanas.de(obra, SEMANA_PASADA), {chuy: D("4500")})
-    maistros.cambiar(chuy, nombre=chuy.nombre, activo=False, obras=[obra], entre=[obra])
+    maistros.cambiar(rh, chuy, nombre=chuy.nombre, activo=False, obras=[obra], entre=[obra])
     client.force_login(rh)
 
     pasada = client.get(_semanal(obra, SEMANA_PASADA)).text

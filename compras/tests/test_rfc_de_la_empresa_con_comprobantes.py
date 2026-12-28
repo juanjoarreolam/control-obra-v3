@@ -194,7 +194,7 @@ def test_con_comprobantes_lo_demas_de_la_empresa_si_se_edita(
 def test_sin_comprobantes_su_rfc_se_corrige_aunque_otra_empresa_los_tenga(
     admin, rosales, constructora, archivos_en_memoria
 ):
-    cima = empresas.dar_de_alta(admin, "Inmobiliaria CIMA", clave="CIMA", rfc="IDA150310KA4")
+    cima = empresas.dar_de_alta(admin, "Inmobiliaria Zafiro", clave="CIMA", rfc="IZA180101AB1")
     proveedor_validado(cima, EMISOR, quien=admin)
     _subir(admin, xml("ingreso", receptor=cima.rfc))
     assert Comprobante.objects.filter(empresa=cima).count() == 1
@@ -204,8 +204,10 @@ def test_sin_comprobantes_su_rfc_se_corrige_aunque_otra_empresa_los_tenga(
 
     assert _guardada(constructora).rfc == NUEVO
     # Control: la de los comprobantes, no.
-    with pytest.raises(empresas.EmpresaRechazada, match="«Inmobiliaria CIMA» tiene 1 comprobante:"):
-        _cambiar(admin, cima, rfc="IDA150310KB5")
+    with pytest.raises(
+        empresas.EmpresaRechazada, match="«Inmobiliaria Zafiro» tiene 1 comprobante:"
+    ):
+        _cambiar(admin, cima, rfc="IZA180101AB2")
 
 
 # La pantalla de la empresa.

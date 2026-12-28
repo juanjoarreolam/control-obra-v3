@@ -35,19 +35,21 @@ def _campo_de_monto(etiqueta: str, marca: str, **opciones) -> forms.DecimalField
 class _Marcados(forms.MultipleChoiceField):
     """Las claves de los documentos marcados: las de la lista y cualquier otra bien escrita, la
     de un documento que salió de la lista entre abrir y enviar (lo desligaron, lo cancelaron, ya
-    no tiene saldo), para que el registro diga por qué ya no se paga."""
+    no tiene saldo) o que ya no se puede pagar (espera autorización), para que el registro diga por
+    qué ya no se paga."""
 
     def valid_value(self, value) -> bool:
         return super().valid_value(value) or registrar_pago.bien_escrita(value)
 
 
 class FormularioDePago(doble_envio.ConToken):
-    """Un pago a un proveedor (spec #172): la transferencia (su fecha, su referencia y su monto
-    con IVA) y, por cada documento de lo que se le debe (`pagos.registrar_pago.Documento`), su
-    casilla en `documento` (marcada, la nombra por su clave) y su monto en `monto-<clave>`. Con
-    los documentos marcados en la dirección, llega con ellos marcados y, a quien ve costos, con su
-    saldo propuesto. `filas` da cada documento con su casilla y su campo, en el orden de la
-    lista. Lleva el token del registro común (`cuentas.doble_envio.ConToken`, ADR 0032).
+    """Un pago a un proveedor (spec #172): la transferencia (su fecha, su referencia y su monto con
+    IVA) y, por cada documento de lo que se le debe (`pagos.registrar_pago.Documento`), su casilla
+    en `documento` (marcada, la nombra por su clave) y su monto en `monto-<clave>`. Con los
+    documentos marcados en la dirección, llega con ellos marcados y, a quien ve costos, con lo que
+    se puede pagar ya de cada uno propuesto. El que hoy no se puede pagar (`Documento.se_paga`) no
+    tiene casilla ni campo. `filas` da cada documento con los suyos, en el orden de la lista. Lleva
+    el token del registro común (`cuentas.doble_envio.ConToken`, ADR 0032).
 
     Enviado, `renglones` da cada documento marcado con su monto, también el de uno que ya no está
     en la lista (su monto se lee de lo enviado: no tiene campo). Lo que el monto de cada marcado
@@ -69,10 +71,11 @@ class FormularioDePago(doble_envio.ConToken):
     def __init__(self, *args, documentos, hoy, **kwargs):
         super().__init__(*args, **kwargs)
         self.documentos = documentos
-        self.fields["documento"].choices = [(d.clave, d.folio) for d in documentos]
+        self.se_pagan = [d for d in documentos if d.se_paga]
+        self.fields["documento"].choices = [(d.clave, d.folio) for d in self.se_pagan]
         self.initial.setdefault("fecha", hoy)
-        self.initial.setdefault("documento", [d.clave for d in documentos if d.marcado])
-        for d in documentos:
+        self.initial.setdefault("documento", [d.clave for d in self.se_pagan if d.marcado])
+        for d in self.se_pagan:
             nombre = self.nombre_del_monto(d)
             self.fields[nombre] = _campo_de_monto(
                 f"Monto de {d.folio}" if d.factura else f"Monto por facturar de {d.folio}",
@@ -96,14 +99,12 @@ class FormularioDePago(doble_envio.ConToken):
         """Enviado, la suma de los montos de los marcados de la lista, como llegaron (lo que se
         lee); sin enviar, la de lo propuesto a los marcados."""
         if not self.is_bound:
-            return sum(
-                (d.propuesto or Decimal(0) for d in self.documentos if d.marcado), Decimal(0)
-            )
+            return sum((d.propuesto or Decimal(0) for d in self.se_pagan if d.marcado), Decimal(0))
         marcados = set(self.data.getlist("documento"))
         return sum(
             (
                 _leido(self.data.get(self.nombre_del_monto(d))) or Decimal(0)
-                for d in self.documentos
+                for d in self.se_pagan
                 if d.clave in marcados
             ),
             Decimal(0),
@@ -122,11 +123,12 @@ class FormularioDePago(doble_envio.ConToken):
         return _leido(self.data.get(nombre))
 
     def filas(self) -> list[tuple]:
-        """Cada documento con su casilla y el campo de su monto."""
-        casillas = list(self["documento"])
+        """Cada documento con su casilla y el campo de su monto; None y None en el que hoy no se
+        puede pagar."""
+        casillas = dict(zip((d.clave for d in self.se_pagan), list(self["documento"]), strict=True))
         return [
-            (d, casilla, self[self.nombre_del_monto(d)])
-            for d, casilla in zip(self.documentos, casillas, strict=True)
+            (d, casillas[d.clave], self[self.nombre_del_monto(d)]) if d.se_paga else (d, None, None)
+            for d in self.documentos
         ]
 
 

@@ -7,9 +7,8 @@ sigue protegiendo sus lotes y partidas: el interruptor solo cierra pantallas. En
 queda como siempre.
 
 Las demás apps lo leen directo de `settings.COBRO_AL_CLIENTE`. El editor de roles, apagado, no
-ofrece los permisos que no abren nada (`cuentas.acciones.SIN_EL_COBRO_NO_SE_OFRECEN`: los del
-cobro, `DEL_COBRO_AL_CLIENTE`, y «Ver precio de venta», #720) y los roles conservan los que ya
-tenían (#488).
+ofrece los permisos que no abren nada (los del cobro, `cuentas.acciones.DEL_COBRO_AL_CLIENTE`) y
+los roles conservan los que ya tenían (#488).
 """
 
 from django.conf import settings

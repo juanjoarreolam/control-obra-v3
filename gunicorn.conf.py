@@ -35,7 +35,9 @@ workers = int(os.environ.get("WEB_CONCURRENCY", "2"))
 # Con hilos: un envío del script o una subida a mano espera al SAT hasta 25 s (compras/facturas.py)
 # y, en un proceso que atiende de uno en uno, mientras tanto nadie contestaba /salud/ (5 s de
 # plazo): Render reinició la instancia. Con `threads` de más de 1 gunicorn ya usaría gthread; se
-# escribe para que se vea.
+# escribe para que se vea. A lo más dos hilos esperan al SAT a la vez (`cfdi.estatus.LUGARES`) y
+# tres cargan un archivo pesado (`archivos.turno`): quedan al menos tres para lo demás. Los dos
+# topes son por proceso; con WEB_CONCURRENCY=1, los de toda la app (ADR 0035).
 worker_class = "gthread"
 threads = 8
 # Una petición por conexión, como con sync: que el proxy de Render no reuse una que gunicorn está
@@ -54,6 +56,10 @@ raw_env = ["PGCONNECT_TIMEOUT=5", "PGOPTIONS=-c statement_timeout=60s"]
 # sin tope, ocupando un hilo: tras estos segundos sin recibir nada se le suelta (en la bitácora, un
 # «Socket error processing request» con BlockingIOError). No es un tope total: quien manda un byte
 # cada tanto conserva su hilo.
+#
+# Con Cloudflare delante, este tope no ve las pausas de quien manda: el 21 dic 2026 un envío de 44 s
+# con una pausa de 12 s llegó junto a gunicorn (888 ms en su bitácora), porque Cloudflare junta el
+# cuerpo antes de pasarlo.
 SEGUNDOS_SIN_DATOS = 10
 
 

@@ -658,14 +658,50 @@ def test_el_administrador_que_liga_en_una_obra_recibe_solo_su_falta(client, d):
     assert "PE-404" in _pedidos(respuesta.text)
 
 
-def test_el_administrador_abre_el_pedido_sin_sus_montos(client, d):
-    html = _bandeja(client, d.paula, d.e.promotora).text
+def _pe404_con_sku_y_una_ligada(d: Datos) -> None:
+    """El PE-404 con el SKU de su línea y una factura ligada de $5,800.00."""
+    pe404 = d.pedido("PE-404")
+    RenglonDePedido.objects.filter(pedido=pe404).update(sku="TUB-HID-2")
+    d.e.factura("BV-1340", "5800.00", dia(10, 20), pedido=pe404, situacion=LIGADA)
+
+
+def _el_pe404(client, quien, d: Datos) -> str:
+    html = _bandeja(client, quien, d.e.promotora).text
     href = re.search(r'href="([^"]*)"', _renglon(html, "PE-404"))[1]
-    elegido = elemento(_seguir(client, href).text, "[data-pedido-elegido]")
+    return elemento(_seguir(client, href).text, "[data-pedido-elegido]")
+
+
+def test_el_administrador_abre_el_pedido_sin_sus_montos(client, d):
+    """Sin rol en la obra ve, para dar soporte, el proveedor, las cantidades y las facturas con sus
+    importes, pero no los precios del pedido, su total ni su falta (ADR 0002)."""
+    _pe404_con_sku_y_una_ligada(d)
+
+    elegido = _el_pe404(client, d.paula, d)
+
     assert texto(elemento(elegido, "[data-dato=folio]")) == "PE-404"
-    assert texto(elemento(elegido, "[data-dato=obra]")) == "Torre Mirador"  # control
+    assert texto(elemento(elegido, "[data-dato=obra]")) == "Torre Mirador"
+    assert texto(elemento(elegido, "[data-dato=proveedor]")) == "Tubos y Conexiones del Bajío"
+    assert texto(elemento(elegido, "[data-de-linea=sku]")) == "SKU TUB-HID-2"
+    assert texto(elemento(elegido, "[data-de-linea=cantidad]")) == "100 tramo"
+    (ligada,) = elementos(elegido, "[data-ligada]")
+    assert texto(elemento(ligada, "[data-importe]")) == "$5,800.00"
+    assert not elementos(elegido, "[data-de-linea=precio]")
+    assert "145.00" not in elegido
     assert not elementos(elegido, "[data-cifras]")
     assert not elementos(elegido, "[data-dato=falta]")
+
+
+def test_quien_liga_en_la_obra_ve_tambien_los_montos_del_pedido(client, d):
+    """El control del anterior: con un rol que ve costos en la obra, el mismo pedido trae su
+    total, su falta y el precio de la línea."""
+    _pe404_con_sku_y_una_ligada(d)
+
+    elegido = _el_pe404(client, d.hugo, d)
+
+    assert elementos(elegido, "[data-cifras]")
+    assert "$11,020.00" in texto(elemento(elegido, "[data-dato=falta]"))
+    assert texto(elemento(elegido, "[data-de-linea=precio]")) == "$145.00"
+    assert texto(elemento(elegido, "[data-de-linea=cantidad]")) == "100 tramo"
 
 
 # Las consultas.

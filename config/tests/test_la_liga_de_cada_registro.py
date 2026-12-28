@@ -163,7 +163,9 @@ def _armar(memoria) -> Mundo:
     subcontratos.autorizar(g.direccion, con_contratista)
     capturar_con_foto(memoria, g.residente, g.obra, [g.cimentacion(1)], 100)
     hoy = _MARTES.date()
-    estimaciones_de_subcontrato.cambiar_periodo(con_contratista, inicio=hoy, fin=hoy)
+    estimaciones_de_subcontrato.cambiar_periodo(
+        con_contratista.creado_por, con_contratista, inicio=hoy, fin=hoy
+    )
     de_subcontrato = estimaciones_de_subcontrato.enviar(control, con_contratista)
 
     return Mundo(

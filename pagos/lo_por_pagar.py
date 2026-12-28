@@ -26,11 +26,16 @@ saldo, también los que entraron por un cambio al contrato, con el IVA de hoy (A
 del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
-Cada renglón lleva el monto que propone la página donde se registra su pago (#45,
-`compras.pagos.monto_propuesto`): el saldo de su factura o de lo por facturar de su pedido, que
-«Registrar pago» trae marcado (spec #172), el saldo de la estimación o lo que falta de todo el
-anticipo de su contrato; ninguno con saldo cero. Aquí siempre se propone, porque solo entran obras
-donde el usuario ve costos.
+Cada renglón dice dónde se registra su pago (#45, `Renglon.para_registrar`). El monto lo propone esa
+página, no el renglón: «Registrar pago» (`pagos.registrar_pago`), lo que se puede pagar ya de la
+factura o de lo por facturar, que trae marcado (spec #172); la de pagos de un contrato, el saldo de
+la estimación o lo que falta de todo el anticipo.
+
+Con facturado de más en espera de autorización (`compras.facturado_de_mas`), el renglón conserva su
+lugar, su color, sus fechas y su saldo, y el total también. La nota va solo en los que detiene, cada
+uno con lo suyo: el que espera lleva cuánto espera de él (`espera`), y el que por él se podría
+pagar pero detiene o limita su pedido, cuánto se le puede pagar hoy al pedido
+(`pagable_del_pedido`). Al cierre de un día no espera nada: se ve todo lo que se debía.
 
 Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44), las de
 `pagos.fechas`. Vence:
@@ -80,7 +85,7 @@ from django.utils import timezone
 
 from compras import cuadre, por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
-from compras.pagos import en_la_obra_de_su_pedido, monto_propuesto
+from compras.pagos import en_la_obra_de_su_pedido
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
 from cuentas.models import Contratista
@@ -157,8 +162,12 @@ class Renglon(_DeUnPedidoOUnContrato):
     estimacion: EstimacionDeSubcontrato | None = None  # de un contrato; None: un anticipo
     anticipo: AnticipoDelContrato | None = None
     color: Color | None = None  # contra el día de la consulta; lo pone `de`
-    # Con el que se abre el registro de su pago (`para_registrar`); ninguno sin saldo.
-    propuesto: Decimal | None = None
+    # Lo que de su saldo espera autorización, por facturado de más (`compras.facturado_de_mas`);
+    # None si nada de él espera.
+    espera: Decimal | None = None
+    # Lo que se le puede pagar hoy a su pedido, si es menos de lo que se podría pagar de sus
+    # documentos: lo detiene o lo limita lo facturado de más de otra factura. None si no.
+    pagable_del_pedido: Decimal | None = None
 
     @property
     def documento(self) -> fechas.Documento:
@@ -222,10 +231,11 @@ class Renglon(_DeUnPedidoOUnContrato):
 
     @property
     def para_registrar(self) -> str:
-        """Dónde se registra su pago, con su documento ya elegido y su saldo propuesto: la de un
+        """Dónde se registra su pago, con su documento ya elegido y lo suyo propuesto: la de un
         pedido, en «Registrar pago» de su empresa y su proveedor con su factura, o su lo por
-        facturar, marcado (`registrar_pago.direccion`); la de un contrato, en su página de pagos
-        con la estimación o el anticipo elegido."""
+        facturar, marcado (`registrar_pago.direccion`; el que hoy no se puede pagar se ve ahí, sin
+        casilla); la de un contrato, en su página de pagos con la estimación o el anticipo
+        elegido."""
         if self.pedido:
             return registrar_pago.direccion(
                 self.pedido.empresa, self.pedido.proveedor, self.factura or self.pedido
@@ -328,13 +338,15 @@ def _de_los_pedidos(
         for d in lectura.documentos:
             if d.factura is not None:
                 d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-        # Cada documento propone su saldo: el que «Registrar pago» trae marcado.
         renglones += [
             Renglon(
                 d.saldo,
                 pedido=pedido,
                 factura=d.factura,
-                propuesto=monto_propuesto(d.saldo, ve_costos=True),
+                espera=d.espera or None,
+                pagable_del_pedido=max(lectura.pagable, CERO)
+                if lectura.lo_detiene_el_pedido(d)
+                else None,
             )
             for d in lectura.documentos
             if d.saldo > 0
@@ -362,10 +374,8 @@ def _de_los_contratos(
     for los in del_contrato.los_anticipos(
         autorizados.order_by("obra__nombre", "obra", "numero"), al
     ):
-        # Desde cualquiera de sus anticipos se propone lo que falta de todo el anticipo.
-        propuesto = monto_propuesto(los.por_pagar, ve_costos=True)
         renglones += [
-            Renglon(a.saldo, contrato=los.contrato, anticipo=a.anticipo, propuesto=propuesto)
+            Renglon(a.saldo, contrato=los.contrato, anticipo=a.anticipo)
             for a in los.anticipos
             if a.saldo > 0
         ]
@@ -377,10 +387,9 @@ def _de_los_contratos(
         .select_related("contrato__obra", "contrato__empresa", "contrato__contratista")
         .order_by("numero")
     )
-    for e in estimaciones:
-        saldo = e.liquido - e.pagado
-        propuesto = monto_propuesto(saldo, ve_costos=True)
-        renglones.append(Renglon(saldo, contrato=e.contrato, estimacion=e, propuesto=propuesto))
+    renglones += [
+        Renglon(e.liquido - e.pagado, contrato=e.contrato, estimacion=e) for e in estimaciones
+    ]
     # Por obra y contrato; dentro, los anticipos antes que las estimaciones, cada uno en su orden.
     renglones.sort(key=lambda r: (r.obra.nombre, r.obra.pk, r.contrato.numero, r.anticipo is None))
     return renglones, a_favor

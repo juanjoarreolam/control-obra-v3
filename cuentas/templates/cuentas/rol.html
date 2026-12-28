@@ -19,7 +19,7 @@
   <section class="seccion permisos-del-rol" aria-label="Nombre y permisos del rol">
     <form method="post" class="formulario" id="formulario-del-rol">
       {% csrf_token %}
-      {{ form.non_field_errors }}
+      {% if form.non_field_errors %}<div data-errores-del-rol>{{ form.non_field_errors }}</div>{% endif %}
       {{ form.nombre.as_field_group }}
       <fieldset class="permisos" id="permisos-del-rol">
         <legend>{{ form.campo_de_permisos.label }}</legend>

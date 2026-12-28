@@ -123,14 +123,16 @@ class Casos:
         pedidos.cancelar(g.compras, self.ca7, "Ya no se necesita")
         self.ca7.refresh_from_db()
 
-        self.ca8 = self._por_autorizar(g, self.robledo, "58000.00")
-
         self.ci2 = self._pedido(g, self.cima, 2, "1740.00")
         self.g1 = self._factura(self.ci2, "G", 1, 3, "1740.00", fecha="2026-10-15T12:00:00")
 
         self.cs1 = self._pedido(g, self.sierra, 1, "580.00")
         self.s1 = self._factura(self.cs1, "S", 1, 4, "580.00", fecha="2026-10-10T12:00:00")
         self._pagar(self.cs1, "580.00")
+
+        # Al final: un pedido al mismo proveedor en la misma obra se mide junto con los de los
+        # últimos 7 días (ADR 0036), y los de arriba se emiten al crearse.
+        self.ca8 = self._por_autorizar(g, self.robledo, "58000.00")
 
     def _pedido(self, g, empresa, folio: int, con_iva: str, *, bultos: int = 1) -> Pedido:
         """El pedido `<clave>-<folio>` de `con_iva` en la obra de `g`, emitido: antes crea y

@@ -29,8 +29,8 @@
 
 Autorizar abre lo que se autoriza: quien autoriza contratos con contratistas los abre, sin la
 regla de autorizar lo propio (`tiene`); si le toca autorizar o rechazar cada uno lo responde el
-dominio: el contrato, `contratos.le_toca_autorizar` (ni quien lo capturó ni quien lo envió); el
-cambio y la estimación, `puede(..., autor=...)` con quien lo propuso o la envió. Editar exige
+dominio: el contrato y la estimación, su `le_toca_autorizar` (ninguno de sus autores: quien
+los creó, llenó o envió); el cambio, `puede(..., autor=...)` con quien lo propuso. Editar exige
 ver los costos: capturar el alcance y los anticipos es ver sus montos. Una estimación es toda
 montos: verla exige `ve_los_contratos` y «ver costos»; su borrador se captura con
 `exigir_que_lo_edite`, y su liga en un aviso la lleva quien `abre_el_borrador`. Los pagos de un

@@ -111,6 +111,7 @@ def con_todo(
     con_alcance(elegido, n2, D("300.60"), 1, 2)
     con_alcance(elegido, n1, D("20.10"), 1, 2, 3)
     contratos.editar(
+        elegido.creado_por,
         elegido,
         contratos.Anticipo(D("20000.11"), datetime.date(2026, 10, 5)),
         contratos.Anticipo(D("7777.22"), datetime.date(2026, 10, 4)),

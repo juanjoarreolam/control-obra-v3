@@ -180,7 +180,9 @@ def _pesos(d: Datos) -> dict[str, D]:
     """Los pesos emparejados de cada candidata en pesos, comparada sola contra las ligadas, con
     los que la ordena `facturas.en_el_orden_del_pedido`."""
     en_pesos = [f for f in facturas.candidatas(d.marta, d.pe412) if f.moneda == cuadre.PESOS]
-    comparaciones = comparacion_por_linea.de_varios([(d.pe412, [f]) for f in en_pesos])
+    comparaciones = comparacion_por_linea.de_varios(
+        [(d.pe412, [f]) for f in en_pesos], ve_costos=True
+    )
     return {
         f.folio_mostrado: comparacion.factura(f.pk).cifra_de_orden
         for f, comparacion in zip(en_pesos, comparaciones, strict=True)
@@ -201,18 +203,22 @@ ORDEN_COMPLETO = [
     "BV-1309",
     "BV-1340",
 ]
+# A quien no ve costos solo se le empareja por SKU y por cantidad, y cada grupo va de la más
+# antigua a la más reciente, sin los pesos emparejados (ADR 0034, enmienda del 2026-12-21): se le
+# parecen los codos (L2), el alambre (L4), el anticipo y los 10 tubos de BV-1313 (L1); los 500
+# tubos de BV-1301, el lote de BV-1306 y el de BV-1312, sin desglose a quien ve costos, no.
 ORDEN_DE_INES = [
-    "BV-1312",
-    "BV-1313",
     "BV-1302",
     "BV-1303",
     "BV-1304",
-    "BV-1301",
     "BV-1305",
-    "BV-1306",
     "BV-1307",
+    "BV-1313",
+    "BV-1301",
+    "BV-1306",
     "BV-1308",
     "BV-1309",
+    "BV-1312",
     "BV-1340",
 ]
 
@@ -393,10 +399,10 @@ def test_sin_la_ligada_la_repetida_sube_al_primer_lugar(client, d):
     assert _orden(_pagina(client, d.marta, d)) == ["BV-1302", "BV-1305", "BV-1308"]
 
 
-# La administradora sin rol: por pesos emparejados y antigüedad, sin la distancia.
+# La administradora sin rol: por SKU y cantidad y por antigüedad, sin los pesos ni la distancia.
 
 
-def test_la_administradora_sin_rol_ve_el_orden_por_pesos_y_antiguedad(client, d):
+def test_la_administradora_sin_rol_ve_el_orden_por_antiguedad(client, d):
     d.todas()
 
     assert _orden(_pagina(client, d.ines, d)) == ORDEN_DE_INES
@@ -415,7 +421,13 @@ def test_sin_parecerse_la_administradora_ve_la_mas_antigua_y_quien_liga_la_mas_c
     d.con(*(f for f in DE_LOS_DATOS_COMUNES if f != "BV-1309"))
     d.factura("BV-1309", emitida=en_la_app(1))
 
-    assert _orden(_pagina(client, d.ines, d))[9:11] == ["BV-1309", "BV-1308"]
+    assert _orden(_pagina(client, d.ines, d))[6:11] == [
+        "BV-1309",
+        "BV-1301",
+        "BV-1306",
+        "BV-1308",
+        "BV-1312",
+    ]
     assert _orden(_pagina(client, d.marta, d))[9:11] == ["BV-1308", "BV-1309"]
 
 

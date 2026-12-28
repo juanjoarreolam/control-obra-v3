@@ -265,7 +265,9 @@ def _contrato_por_autorizar(g, quien, posicion: str, edificio: int):
         retenciones=[subcontratos.RetencionDelAlta(subcontratos.RETENCION, D("5"))],
     )
     subcontratos.editar(
-        elegido, subcontratos.Entra(elegida.clave, en_lotes(elegida, edificio), D("1500"))
+        elegido.creado_por,
+        elegido,
+        subcontratos.Entra(elegida.clave, en_lotes(elegida, edificio), D("1500")),
     )
     subcontratos.enviar(quien, elegido)
     return elegido

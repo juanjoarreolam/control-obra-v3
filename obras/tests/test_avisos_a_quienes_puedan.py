@@ -81,7 +81,8 @@ def test_a_quienes_autorizan_pedidos_en_real_de_minas_no_hay_nadie_y_en_arboleda
     )
 
     assert en_real_de_minas is None
-    assert not Aviso.objects.exists()
+    # El caso base ya dejó uno: dirección supo que «autoriza» recibió un rol que autoriza pedidos.
+    assert not Aviso.objects.filter(obra=g.real_de_minas).exists()
 
     avisos.avisar(g.obra, "P-5 espera autorización.", a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS])
 

@@ -141,7 +141,7 @@ def test_agregar_albanil_al_conteo_lo_rechaza_nombrandolo(arboleda, almacenista,
     conteo = conteos.crear(almacenista, arboleda)
 
     with pytest.raises(conteos.ConteoRechazado) as error:
-        conteos.agregar(conteo, albanil)
+        conteos.agregar(conteo.creado_por, conteo, albanil)
 
     assert str(error.value) == NO_PASA
     assert not conteo.renglones.exists()
@@ -152,16 +152,16 @@ def test_agregar_otra_vez_el_que_ya_esta_en_el_conteo_devuelve_su_renglon_aunque
 ):
     """El cemento se agregó como material sin existencia y después pasó a mano de obra."""
     conteo = conteos.crear(almacenista, arboleda)
-    renglon = conteos.agregar(conteo, cemento)
+    renglon = conteos.agregar(conteo.creado_por, conteo, cemento)
     Insumo.objects.filter(pk=cemento.pk).update(tipo=TipoRecurso.MANO_DE_OBRA)
     cemento.refresh_from_db()
 
-    otra_vez = conteos.agregar(conteo, cemento)
+    otra_vez = conteos.agregar(conteo.creado_por, conteo, cemento)
 
     assert otra_vez == renglon
     # Control: el que no pasa y no está en el conteo se sigue rechazando.
     with pytest.raises(conteos.ConteoRechazado):
-        conteos.agregar(conteo, albanil)
+        conteos.agregar(conteo.creado_por, conteo, albanil)
     assert list(conteo.renglones.all()) == [renglon]
 
 

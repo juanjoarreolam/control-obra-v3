@@ -156,6 +156,11 @@ urlpatterns = [
     path("obra/<int:obra_pk>/pedidos/nuevo/", views_pedidos.nuevo_pedido, name="nuevo_pedido"),
     path("pedidos/<int:pk>/", views_pedidos.pedido, name="pedido"),
     path("pedidos/<int:pk>/autorizar/", views_pedidos.autorizar_pedido, name="autorizar_pedido"),
+    path(
+        "pedidos/<int:pk>/autorizar-lo-facturado-de-mas/",
+        views_pedidos.autorizar_facturado_de_mas,
+        name="autorizar_facturado_de_mas",
+    ),
     path("pedidos/<int:pk>/rechazar/", views_pedidos.rechazar_pedido, name="rechazar_pedido"),
     path("pedidos/<int:pk>/cancelar/", views_pedidos.cancelar_pedido, name="cancelar_pedido"),
     path("pedidos/<int:pk>/sku/", views_pedidos.corregir_sku, name="corregir_sku"),
@@ -189,6 +194,7 @@ urlpatterns = [
     path("facturas/<int:pk>/marcar/", views_facturas.marcar_factura, name="marcar_factura"),
     path("facturas/<int:pk>/regresar/", views_facturas.regresar_factura, name="regresar_factura"),
     path("facturas/<int:pk>/desligar/", views_facturas.desligar_factura, name="desligar_factura"),
+    path("facturas/<int:pk>/sacar/", views_facturas.sacar_comprobante, name="sacar_comprobante"),
     path(
         "facturas/<int:pk>/estatus/",
         views_facturas.revisar_estatus_de_la_factura,

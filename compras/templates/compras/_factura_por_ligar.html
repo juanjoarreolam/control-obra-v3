@@ -6,7 +6,7 @@
       <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
       · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
       · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.consume_del_pedido moneda=f.moneda %}</span>
-      {% if not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+      {% if not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus no_cuenta=f.no_cuenta_en_el_sat sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
       {% if candidata.con_pagos %}· <span class="tenue" data-con-pagos>con pagos de {{ candidata.con_pagos|pesos }}</span>{% endif %}
       {% if not f.moneda|en_pesos %}· <span class="tenue" data-otra-moneda>en otra moneda: no se suma ni se compara</span>{% endif %}
       {% include "compras/_desplegar.html" with pk=f.pk desplegada=candidata.desplegada alternar=candidata.alternar oob=False %}

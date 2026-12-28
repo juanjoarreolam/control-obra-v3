@@ -56,7 +56,9 @@ def _destajo(g: Arboleda, control, de: str, partida, precio=D("1000")) -> Contra
     """Un destajo en borrador de `de` con la partida a ese precio, sin lo ya estimado."""
     elegido = contrato(g.obra, control, de, tipo="destajo", iva=D("0"), retencion=D("0"))
     posicion = next(p for p in vigente.posiciones(g.presupuesto) if partida in p.partidas)
-    contratos.editar(elegido, contratos.Entra(posicion.clave, [partida], precio))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Entra(posicion.clave, [partida], precio)
+    )
     return elegido
 
 

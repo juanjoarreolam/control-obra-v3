@@ -72,6 +72,7 @@ def test_corregir_el_precio_dice_quien_y_que_y_deja_las_cifras_en_el_detalle(g, 
         "insumo": "MAT-CEM",
         "antes": {"precio": "210.5"},
         "despues": {"precio": "99.75"},
+        "montos": {"precio": {"nombre": "precio", "en_pesos": True}},
     }
     compra.refresh_from_db()
     assert (compra.capturada_por, compra.precio) == (g.compras, D("99.75"))
@@ -155,6 +156,7 @@ def test_quitar_una_compra_previa_dice_lo_que_tenia(g, otra, compra):
             "referencia": "F-1234",
             "partida": "Arboleda sintético · Muros · Entrega de Edificio 1",
         },
+        "montos": {"precio": {"nombre": "precio", "en_pesos": True}},
     }
 
 
