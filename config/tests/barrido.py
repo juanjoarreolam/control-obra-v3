@@ -158,6 +158,8 @@ _CON_CONSULTA = 3
 PROBADAS_POR_RUTA = 2  # de esas, las que se piden como cada actor
 _LIGA = re.compile(r'\s(href|action|formaction|hx-[a-z]+|data-[a-z0-9-]+)="(/[^"]*)"')
 _DE_ENVIO = {"action", "formaction", "hx-post", "hx-put", "hx-patch", "hx-delete"}
+# El botón que lo declara envía con GET: su dirección se abre, como una liga (`_ligas`).
+_BOTON_DE_CONSULTA = re.compile(r'\sformaction="(/[^"]*)" formmethod="get"')
 # El admin de Django (ADR 0004): solo para emergencias técnicas, con su propia entrada de
 # personal; no es parte de la app que se barre.
 _FUERA = ("admin:",)
@@ -637,11 +639,12 @@ def _recorrer(hecho: Barrido, usuario, inicios: list[str], *, fuera, de_entrada=
 
 def _ligas(respuesta: Respuesta) -> list[tuple[str, str]]:
     """Cada dirección interna de una pantalla de 200, con el atributo que la lleva y sin su
-    `#fragmento`."""
+    `#fragmento`. La del botón que envía con GET sale como `href`."""
     if respuesta.estado != 200 or not respuesta.es_html:
         return []
+    de_consulta = set(_BOTON_DE_CONSULTA.findall(respuesta.texto))
     return [
-        (atributo, unescape(destino).split("#")[0])
+        ("href" if destino in de_consulta else atributo, unescape(destino).split("#")[0])
         for atributo, destino in _LIGA.findall(respuesta.texto)
         if not destino.startswith(("/static/", "/media/", "//"))
     ]

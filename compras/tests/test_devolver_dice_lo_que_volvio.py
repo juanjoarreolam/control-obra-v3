@@ -94,7 +94,9 @@ def test_llegan_110_y_se_devuelven_10_de_mas_no_cambia_el_pedido_y_luego_5_si_vu
     client, de_100, almacenista, archivos_en_memoria
 ):
     pedido, a = de_100
-    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
+    recepcion = base._recibir(
+        client, almacenista, pedido, archivos_en_memoria, "110", confirma=True
+    )
 
     mensaje = _devolver(client, almacenista, recepcion, "10")
 
@@ -119,7 +121,9 @@ def test_llegan_110_y_se_devuelven_15_de_una_vez_vuelven_5_y_las_otras_10_eran_d
     client, de_100, almacenista, archivos_en_memoria
 ):
     pedido, a = de_100
-    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
+    recepcion = base._recibir(
+        client, almacenista, pedido, archivos_en_memoria, "110", confirma=True
+    )
 
     mensaje = _devolver(client, almacenista, recepcion, "15")
 
@@ -136,7 +140,9 @@ def test_llegan_110_y_se_devuelven_4_solo_esas_4_eran_de_mas_y_luego_8_con_las_6
 ):
     """Lo de más no pasa de lo devuelto: de las 10 que llegaron de más salen 4 y quedan 6."""
     pedido, a = de_100
-    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
+    recepcion = base._recibir(
+        client, almacenista, pedido, archivos_en_memoria, "110", confirma=True
+    )
 
     mensaje = _devolver(client, almacenista, recepcion, "4")
 
@@ -219,7 +225,9 @@ def test_se_devuelven_1_5_de_los_dos_renglones_y_se_dicen_juntos_en_un_insumo(
 def llegan_5_2(client, g, cemex, robledo, caso, almacenista, archivos_en_memoria):
     """El pedido de 5 TON con 5.2 recibidas: B con 1.45, 0.2 de más; da (pedido, recepción)."""
     pedido = base._emitido_de_5(g, cemex, robledo, caso)
-    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "5.2")
+    recepcion = base._recibir(
+        client, almacenista, pedido, archivos_en_memoria, "5.2", confirma=True
+    )
     assert base._acreditado(recepcion, *caso) == [(D("3.75"), False), (D("1.45"), False)]
     return pedido, recepcion
 
@@ -334,11 +342,11 @@ def cemento_y_arena(g, cemex, robledo):
     return pedido, a, b, arena
 
 
-def _recibidos(client, almacenista, pedido, archivos_en_memoria, cemento: str, arena: str):
+def _recibidos(client, almacenista, pedido, archivos_en_memoria, cemento, arena, *, confirma=()):
+    """Recibe ese `cemento` y esa `arena`; de los insumos de `confirma`, más de lo que falta."""
     client.force_login(almacenista)
-    return directo._recibir(
-        client, pedido, archivos_en_memoria, {"Cemento gris": cemento, "Arena": arena}
-    )
+    llegan = {"Cemento gris": cemento, "Arena": arena}
+    return directo._recibir(client, pedido, archivos_en_memoria, llegan, confirma=confirma)
 
 
 def test_la_arena_vuelve_y_el_cemento_que_solo_cubria_el_excedente_dice_que_no_vuelve(
@@ -362,7 +370,9 @@ def test_la_arena_vuelve_y_el_cemento_que_solo_era_de_mas_dice_que_no_cambia_el_
 ):
     """Llegan 5.2 TON de cemento: B con 1.45, 0.2 de más."""
     pedido, a, b, arena = cemento_y_arena
-    recepcion = _recibidos(client, almacenista, pedido, archivos_en_memoria, "5.2", "2")
+    recepcion = _recibidos(
+        client, almacenista, pedido, archivos_en_memoria, "5.2", "2", confirma=["Cemento gris"]
+    )
 
     mensaje = _devolver(client, almacenista, recepcion, {"Cemento gris": "0.2", "Arena": "0.5"})
 
@@ -380,7 +390,15 @@ def test_la_arena_y_el_cemento_que_solo_eran_de_mas_dicen_una_vez_aparte_que_nad
     """Llegan 5.2 TON de cemento (0.2 de más) y 3 m3 de arena (1 de más)."""
     pedido, a, b, arena = cemento_y_arena
     total = _total(pedido)
-    recepcion = _recibidos(client, almacenista, pedido, archivos_en_memoria, "5.2", "3")
+    recepcion = _recibidos(
+        client,
+        almacenista,
+        pedido,
+        archivos_en_memoria,
+        "5.2",
+        "3",
+        confirma=["Cemento gris", "Arena"],
+    )
 
     mensaje = _devolver(client, almacenista, recepcion, {"Cemento gris": "0.2", "Arena": "1"})
 

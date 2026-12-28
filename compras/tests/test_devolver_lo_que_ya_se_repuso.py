@@ -47,7 +47,7 @@ def repuesto(client, pedido_de_20, almacenista, archivos_en_memoria):
     """Las dos recepciones del caso; da (la de los 12, la de los 10)."""
     pedido, a, b = pedido_de_20
     primera = base._recibir(client, almacenista, pedido, archivos_en_memoria, "12")
-    segunda = base._recibir(client, almacenista, pedido, archivos_en_memoria, "10")
+    segunda = base._recibir(client, almacenista, pedido, archivos_en_memoria, "10", confirma=True)
     assert base._acreditado(primera, a, b) == [(D("12"), False), None]
     assert base._acreditado(segunda, a, b) == [None, (D("10"), False)]
     pedido.refresh_from_db()
@@ -130,7 +130,7 @@ def test_con_lo_de_mas_en_otro_lote_lo_devuelto_vuelve_primero_del_ultimo(
     pedidas = zip(lotes, ("4", "6", "5"), strict=True)
     pedido = base._pedido(g, cemex, robledo, {o: (cantidad, "0") for o, cantidad in pedidas})
     primera = base._recibir(client, almacenista, pedido, archivos_en_memoria, "10")
-    segunda = base._recibir(client, almacenista, pedido, archivos_en_memoria, "7")
+    segunda = base._recibir(client, almacenista, pedido, archivos_en_memoria, "7", confirma=True)
     assert base._acreditado(primera, *lotes) == [(D("4"), False), (D("6"), False), None]
     assert base._acreditado(segunda, *lotes) == [None, None, (D("7"), False)]
 
@@ -193,7 +193,7 @@ def con_arena_pendiente(client, g, cemex, robledo, almacenista, archivos_en_memo
     arena = RenglonDeRequisicion.objects.get(insumo=g.insumo("MAT-ARE"))
     pedido = base._pedido(g, cemex, robledo, {a: ("12", "0"), b: ("8", "0"), arena: ("3", "0")})
     primera = base._recibir(client, almacenista, pedido, archivos_en_memoria, "12")
-    base._recibir(client, almacenista, pedido, archivos_en_memoria, "10")
+    base._recibir(client, almacenista, pedido, archivos_en_memoria, "10", confirma=True)
     assert dice._devolver(client, almacenista, primera, "2") == ERAN_DE_MAS
     pedido.refresh_from_db()
     assert pedido.estado == EstadoDePedido.EMITIDO

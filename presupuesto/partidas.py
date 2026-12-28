@@ -57,7 +57,7 @@
     anidadas(presupuesto, arbol)          -> [Anidada]: las que el archivo deja dentro de otra
     conceptos_que_salen(presupuesto, arbol) -> [ConceptosQueSalen]: los conceptos que el archivo
                                           saca de cada partida de varios conceptos, y las que
-                                          deja sin ninguno
+                                          deja sin ninguno, con los que ya no trae
     quitar(quien, partida)                -> la quita (con sus réplicas); rechazado si tiene usos
     usos(presupuesto)                     -> {PartidaDeControl: ["requisiciones", …]}
     registrar_usos_de_partidas(nombre, fuente) -> otra app declara qué partidas usa
@@ -251,6 +251,7 @@ from presupuesto.models import (
     PartidaDeControl,
     Presupuesto,
     Renglon,
+    RenglonDeVersion,
     TipoDeRenglon,
     con_su_agrupador,
     nombre_de_la_partida,
@@ -1955,6 +1956,9 @@ class ConceptosQueSalen:
     # Los que pasan a otro agrupador o dejan de ser conceptos, en el orden del archivo.
     conceptos: list[Nodo]
     retirada: bool
+    # De la que queda retirada, sus conceptos de la vigente que el archivo ya no trae: siguen
+    # ligados a ella (no salen), pero dicen por qué se quedó sin ninguno.
+    ya_no_trae: list[RenglonDeVersion] = field(default_factory=list)
 
 
 def conceptos_que_salen(presupuesto: Presupuesto, arbol: Arbol) -> list[ConceptosQueSalen]:
@@ -1985,8 +1989,23 @@ def conceptos_que_salen(presupuesto: Presupuesto, arbol: Arbol) -> list[Concepto
         .select_related(*vigente.para_nombrar(partida=""))
         .order_by("pk")
     )
+    perdidos: dict[int, list[RenglonDeVersion]] = {}
+    for fila in RenglonDeVersion.objects.filter(
+        version=versiones.vigente_de(presupuesto),
+        renglon__in=[
+            renglon
+            for renglon, (partida, _) in ligados.items()
+            if partida not in con_conceptos and renglon not in arbol
+        ],
+    ).order_by("orden"):
+        perdidos.setdefault(ligados[fila.renglon_id][0], []).append(fila)
     return [
-        ConceptosQueSalen(partida, salen.get(partida.pk, []), partida.pk not in con_conceptos)
+        ConceptosQueSalen(
+            partida,
+            salen.get(partida.pk, []),
+            partida.pk not in con_conceptos,
+            perdidos.get(partida.pk, []),
+        )
         for partida in [*vigentes, *ya_retiradas]
         if partida.pk in salen or partida.pk not in con_conceptos
     ]

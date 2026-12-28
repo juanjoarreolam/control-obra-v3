@@ -58,15 +58,7 @@
             <button type="submit" class="boton">Autorizar contrato</button>
           </form>
         {% endif %}
-        <details class="accion">
-          <summary class="boton boton--peligro">Rechazar</summary>
-          <form method="post" action="{% url 'subcontratos:rechazar' contrato.pk %}" class="formulario">
-            {% csrf_token %}
-            <label for="rechazar">Motivo (vuelve a borrador y se avisa a quien lo capturó y a quien lo envió)</label>
-            <input type="text" name="motivo" id="rechazar" required>
-            <button type="submit" class="boton boton--peligro">Rechazar contrato</button>
-          </form>
-        </details>
+        {% url 'subcontratos:rechazar' contrato.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar contrato" pista="Motivo (vuelve a borrador y se avisa a quien lo capturó y a quien lo envió)" %}
       </div>
     </section>
   {% elif es_su_autor %}
@@ -280,15 +272,7 @@
                           <button type="submit" class="boton">Autorizar cambio</button>
                         </form>
                       {% endif %}
-                      <details class="accion">
-                        <summary class="boton boton--peligro">Rechazar</summary>
-                        <form method="post" action="{% url 'subcontratos:rechazar_cambio' cambio.pk %}" class="formulario">
-                          {% csrf_token %}
-                          <label for="rechazar-{{ cambio.pk }}">Motivo</label>
-                          <input type="text" name="motivo" id="rechazar-{{ cambio.pk }}" required>
-                          <button type="submit" class="boton boton--peligro">Rechazar cambio</button>
-                        </form>
-                      </details>
+                      {% url 'subcontratos:rechazar_cambio' cambio.pk as rechazar %}{% with pk=cambio.pk|stringformat:"s" %}{% include "_rechazar.html" with id="rechazar-"|add:pk accion=rechazar que="Rechazar cambio" pista="Motivo" cual=cambio.descripcion %}{% endwith %}
                     </div>
                   {% endif %}
                 </li>

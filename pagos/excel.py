@@ -5,7 +5,8 @@ pantalla y Excel no se separen.
     del_reporte(reporte, *, empresa=None, obra=None) -> bytes   # con los filtros de la pantalla
 
 Sin formato especial, como los de Reportes: arriba, lo de cada empresa en cada obra (lo pagado, lo
-programado, lo vencido, lo por vencer y lo retenido por devolver), con su total; debajo, tras una
+programado, lo vencido y lo por vencer al cierre, con su fecha en el encabezado, y lo retenido por
+devolver), con su total; debajo, tras una
 fila vacía, el detalle de lo programado; y al final los datos del reporte (el periodo, sus días y
 los filtros). Los importes van como números a centavos y las fechas, como fechas; sin fórmulas. La
 hoja es la común (`presupuesto.hoja_de_excel`): un `Decimal` es un importe.
@@ -15,15 +16,6 @@ from pagos import filtro
 from pagos.reporte import Reporte
 from presupuesto.hoja_de_excel import Hoja
 
-GRUPOS = (
-    "Obra",
-    "Empresa",
-    "Pagado",
-    "Programado",
-    "Vencido",
-    "Por vencer",
-    "Retenido por devolver",
-)
 PROGRAMADO = (
     "Obra",
     "Empresa",
@@ -41,7 +33,15 @@ IMPORTES = "Con IVA; lo retenido, sin IVA, como se retuvo"
 
 def del_reporte(reporte: Reporte, *, empresa=None, obra=None) -> bytes:
     hoja = Hoja("Reporte de pagos")
-    hoja.fila(*GRUPOS)
+    hoja.fila(
+        "Obra",
+        "Empresa",
+        "Pagado",
+        "Programado",
+        f"Vencido {reporte.al_cierre}",
+        f"Por vencer {reporte.al_cierre}",
+        "Retenido por devolver",
+    )
     for grupo in reporte.grupos:
         hoja.fila(
             grupo.obra.nombre,

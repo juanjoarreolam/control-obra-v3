@@ -273,7 +273,8 @@ viven por diseño.
 
 ## Presupuestos publicados
 
-El administrador sube el archivo del importador en **Presupuesto → Publicar versión**, en el menú de la obra,
+El administrador sube el archivo del importador en **Presupuesto → Publicar versión**, en el menú de la obra
+(sin rol en ella no lo tiene: entra por **Administración → Obras → Publicar versión**),
 revisa a qué presupuesto va y qué cambia, y publica: la versión queda vigente al instante
 ([ADR 0005](docs/adr/0005-versiones-heredan-por-id-de-opus-sin-bloquear.md)).
 
@@ -642,8 +643,9 @@ saldo menos lo que espera). Sin validación de CFDI.
   puede pagar ya son los dos topes de un pago (el de cada factura y el del pedido) y lo que se
   propone: en «Registrar pago», la factura de la que hoy no se puede pagar nada sale sin casilla ni
   monto y dice por qué, y en **Pagos** la nota va solo en las detenidas. El pedido lleva la sección
-  «Facturado de más por autorizar» con las facturas que esperan (los montos, solo a quien ve costos)
-  y el botón «Autorizar lo facturado de más» a quien puede; sale también en sus pendientes, y al
+  «Facturado de más por autorizar» con las facturas que esperan y, bajo cada una, en qué difiere de
+  lo pedido según la comparación por línea (los montos y los precios, solo a quien ve costos), y el
+  botón «Autorizar lo facturado de más» a quien puede; sale también en sus pendientes, y al
   ligar lo que deja algo en espera les llega un aviso sin montos. Al autorizar, cada factura guarda
   su parte de más de ese momento y qué facturas contaban: lo que llegue después vuelve a esperar, y
   si una de esas facturas se desliga, se cancela, se sustituye o el SAT no la encuentra, todo lo que

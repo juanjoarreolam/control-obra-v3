@@ -6,7 +6,7 @@
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
-        <li><a href="{% if la_ve %}{% url 'obras:obra' obra.pk %}{% else %}{% url 'obras:lista' %}{% endif %}">{{ obra.nombre }}</a></li>
+        {% include "obras/_miga_de_la_obra.html" %}
         <li><span aria-current="page">Ficha de la obra</span></li>
       </ol>
     </nav>

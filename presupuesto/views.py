@@ -52,7 +52,8 @@ def subir(request, obra_pk):
                     request.user, obra, form.cleaned_data["archivo"].name, form.contenido
                 )
                 return redirect("presupuesto:revisar", pk=archivo.pk)
-    return render(request, "presupuesto/subir.html", {"obra": obra, "form": form})
+    la_ve = puede(request.user, Accion.VER_OBRA, obra)
+    return render(request, "presupuesto/subir.html", {"obra": obra, "la_ve": la_ve, "form": form})
 
 
 @turno.de_uno_en_uno()  # al verla y al publicar, vuelve a leer el archivo
@@ -113,6 +114,7 @@ def revisar(request, pk):
     contexto = {
         "archivo": archivo,
         "obra": archivo.obra,
+        "la_ve": puede(request.user, Accion.VER_OBRA, archivo.obra),
         "revision": revision,
         "origen": origen,
         "fecha_del_respaldo": _como_la_escribio_opus(origen.fecha_respaldo),
@@ -173,6 +175,7 @@ def presupuesto(request, pk):
     version = _version(request, elegido)
     contexto = {
         "presupuesto": elegido,
+        "la_ve": puede(request.user, Accion.VER_OBRA, elegido.obra),
         "version": version,
         "es_vigente": version.pk == elegido.vigente_id,
         "historia": versiones.cambios_por_version(elegido),

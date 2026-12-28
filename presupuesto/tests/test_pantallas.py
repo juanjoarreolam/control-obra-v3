@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from decimal import Decimal as D
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -150,6 +151,108 @@ def test_la_revision_cuenta_los_renglones_nuevos_y_retirados_en_singular_y_en_pl
     assert ") y 1 retirado respecto de la versión vigente." in cambios
 
 
+def _revision(client, obra, contenido) -> str:
+    return client.get(_subir(client, obra, contenido).url).text
+
+
+def _que_cambian(revision: str, marca: str) -> list[str]:
+    """Lo que dice cada renglón nuevo (`data-nuevo`) o retirado de la revisión."""
+    detalle = elemento(revision, "[data-que-renglones]")
+    return [texto(fila) for fila in elementos(detalle, f"[{marca}]")]
+
+
+def test_la_revision_nombra_los_renglones_nuevos_y_los_retirados_con_su_lote(como_admin, obra):
+    publicar_sintetico(obra, nivel_de_lotificacion=2)
+
+    revision = _revision(como_admin, obra, modificado_en_opus())
+
+    assert _que_cambian(revision, "data-nuevo") == [
+        "C-MURO Muro de block Entrega de Edificio 1 Nuevo"
+    ]
+    assert _que_cambian(revision, "data-retirado") == [
+        "Muros Entrega de Edificio 3 Retirado",
+        "C-MURO Muro de block Entrega de Edificio 3 Retirado",
+    ]
+    # Sin montos: el del muro nuevo, 10 m2 a $113.40, no sale.
+    la_version = elemento(revision, "[data-la-version]")
+    assert "$" not in la_version
+    assert not muestra_monto(la_version, "1134.00")
+
+
+def test_la_revision_de_un_presupuesto_sin_lotes_los_nombra_sin_lote(como_admin, obra):
+    publicar_sintetico(obra)
+
+    revision = _revision(como_admin, obra, modificado_en_opus())
+
+    assert _que_cambian(revision, "data-nuevo") == ["C-MURO Muro de block — Nuevo"]
+
+
+# El muro del Edificio 1, de 40 m2 a 41.
+UN_M2_MAS = {"Cantidad": D("41"), "Total": D("4649.40")}
+
+
+def _con_otras_cifras(importe: str = "53690.40", **de_cada_renglon) -> bytes:
+    """El sintético con los campos dados en cada renglón («r22» → {"Cantidad": D("41")}) y el
+    `importe` del proyecto."""
+    proyecto = {**opus_sintetico.tablas().proyecto, "ImporteTotal": D(importe)}
+    renglones = [
+        {**r, **de_cada_renglon.get(f"r{r['RenglonDePresupuestoId']}", {})}
+        for r in opus_sintetico.renglones()
+    ]
+    return archivo_sintetico(renglones=renglones, proyecto=proyecto)
+
+
+@pytest.mark.parametrize(
+    ("cambia", "dice"),
+    [
+        (
+            {"importe": "53803.80", "r22": UN_M2_MAS},
+            "Además, 1 concepto cambia de cantidad o de precio.",
+        ),
+        (
+            {"importe": "53803.80", "r22": UN_M2_MAS, "r32": {"PrecioUnitario": D("113.41")}},
+            "Además, 2 conceptos cambian de cantidad o de precio.",
+        ),
+        # La base guarda seis decimales: el séptimo no es un cambio. Tampoco el nombre, pero ya no
+        # es el mismo archivo.
+        (
+            {"r22": {"Cantidad": D("40.0000001"), "Descripcion": "Muro de block"}},
+            "Los conceptos que siguen no cambian de cantidad ni de precio.",
+        ),
+        ({}, "Este archivo es igual a la versión vigente."),
+    ],
+    ids=["cantidad", "cantidad_y_precio", "solo_el_nombre", "igual"],
+)
+def test_la_revision_dice_cuantos_conceptos_cambian_de_cantidad_o_de_precio(
+    como_admin, obra, cambia, dice
+):
+    publicar_sintetico(obra)
+
+    revision = _revision(como_admin, obra, _con_otras_cifras(**cambia))
+
+    assert texto(elemento(revision, "[data-cambios]")).startswith("0 renglones nuevos")
+    assert texto(elemento(revision, "[data-cantidad-o-precio]")) == dice
+    assert not elementos(revision, "[data-que-renglones]")
+
+
+def test_un_respaldo_de_otra_fecha_sin_cambios_no_es_el_mismo_archivo(como_admin, obra):
+    publicar_sintetico(obra)
+    respaldo = {**opus_sintetico.tablas().respaldo, "BackupFinishDate": "2026-11-19T23:30:00"}
+
+    revision = _revision(como_admin, obra, archivo_sintetico(respaldo=respaldo))
+
+    assert texto(elemento(revision, "[data-cantidad-o-precio]")) == (
+        "Los conceptos que siguen no cambian de cantidad ni de precio."
+    )
+
+
+def test_la_revision_de_la_version_base_no_compara(como_admin, obra):
+    revision = _revision(como_admin, obra, archivo_sintetico())
+
+    assert "Versión base" in revision
+    assert not elementos(revision, "[data-cantidad-o-precio]")
+
+
 def test_la_revision_muestra_la_fecha_del_respaldo_como_la_escribio_opus(como_admin, obra):
     respaldo = {**opus_sintetico.tablas().respaldo, "BackupFinishDate": "2026-10-19T23:30:00"}
     respuesta = _subir(como_admin, obra, archivo_sintetico(respaldo=respaldo))
@@ -249,6 +352,28 @@ def test_subir_y_revisar_un_presupuesto_van_de_uno_en_uno_con_lo_demas_pesado(
     assert ArchivoSubido.objects.count() == 1
     assert como_admin.get(revision).status_code == 200
     assert _subir(como_admin, obra, modificado_en_opus()).status_code == 302
+
+
+def test_la_ruta_de_publicar_lleva_a_la_obra_solo_a_quien_la_ve(client, obra):
+    """El administrador publica sin rol en la obra: su ruta va a la lista de obras, que sí abre."""
+    administrador = crear_administrador()
+    client.force_login(administrador)
+    presupuesto = reverse("presupuesto:presupuesto", args=[publicar_sintetico(obra).presupuesto.pk])
+    revision = _subir(client, obra, modificado_en_opus()).url
+    pantallas = [reverse("presupuesto:subir", args=[obra.pk]), revision, presupuesto]
+    a_la_obra = f'href="{reverse("obras:obra", args=[obra.pk])}">{obra.nombre}</a>'
+    a_la_lista = f'href="{reverse("obras:lista")}">{obra.nombre}</a>'
+
+    def rutas():
+        return [elemento(client.get(url).text, "[data-migas]") for url in pantallas]
+
+    for ruta in rutas():
+        assert a_la_lista in ruta and a_la_obra not in ruta
+
+    asignar(administrador, "residente", obra)  # control: con rol en la obra
+
+    for ruta in rutas():
+        assert a_la_obra in ruta and a_la_lista not in ruta
 
 
 def test_solo_el_administrador_publica(client, obra):

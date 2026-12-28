@@ -1,6 +1,7 @@
 """Pantallas de ajustes de inventario y conteos físicos: el almacenista los captura en el
 celular sin ver costos; quien autoriza los resuelve desde la bandeja de ajustes."""
 
+import datetime
 import re
 from decimal import Decimal as D
 
@@ -1000,3 +1001,149 @@ def test_lo_contado_dice_su_equivalente_si_se_conto_en_una_unidad_de_compra(
     celda = elemento(elemento(html, f"#insumo-{cemento.pk}"), "[data-etiqueta=Contado]")
 
     assert texto(celda) == esperado
+
+
+def _pantalla(client, quien, vista, pk) -> str:
+    client.force_login(quien)
+    return client.get(reverse(f"almacen:{vista}", args=[pk])).content.decode()
+
+
+@pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
+def test_un_ajuste_del_insumo_en_un_conteo_enviado_dice_cuando_se_podra(
+    client, arboleda, almacenista, direccion, time_machine, inicial
+):
+    """El conteo enviado ya no se edita: ni al abrir el ajuste ni al solicitarlo se manda a
+    corregirlo ahí."""
+    # Las 23:30 del 17/10/2026 en Durango; en UTC ya es el 18.
+    time_machine.move_to(datetime.datetime(2026, 10, 18, 5, 30, tzinfo=datetime.UTC), tick=False)
+    cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
+    arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
+    if inicial:
+        conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
+    else:
+        conteo = conteos.crear(almacenista, arboleda, todos=True)
+    conteos.quitar(almacenista, conteo.renglones.get(insumo=arena))
+    renglon = conteo.renglones.get()
+    en_captura = elemento(
+        _pantalla(client, almacenista, "solicitar_ajuste", cemento.pk), "[data-en-un-conteo]"
+    )
+    conteos.contar(almacenista, renglon, D("7"))
+    conteos.terminar(almacenista, conteo)
+
+    al_abrirlo = elemento(
+        _pantalla(client, almacenista, "solicitar_ajuste", cemento.pk), "[data-en-un-conteo]"
+    )
+    pedido = client.post(
+        reverse("almacen:solicitar_ajuste", args=[cemento.pk]),
+        {"en_mas": "0", "cantidad": "2", "unidad": "", "motivo": "merma", "detalle": ""},
+    )
+
+    esperado = (
+        f"Insumo MAT-CEM está en el {'inventario inicial' if inicial else 'conteo físico'} del "
+        "17/10/2026, que espera autorización. Podrás ajustarlo cuando se autorice o se rechace."
+    )
+    assert texto(al_abrirlo) == esperado
+    assert esperado in _texto(pedido)
+    assert not Ajuste.objects.filter(conteo=None).exists()
+    # Mientras se captura sí se corrige en el conteo.
+    assert "corrígelo en el conteo" in texto(en_captura)
+    # Control: la arena no está en el conteo.
+    assert "data-en-un-conteo" not in _pantalla(client, almacenista, "solicitar_ajuste", arena.pk)
+    # Y resuelto el conteo, el cemento vuelve a ajustarse.
+    conteos.rechazar(direccion, conteo, "Cuenta otra vez")
+    assert "data-en-un-conteo" not in _pantalla(client, almacenista, "solicitar_ajuste", cemento.pk)
+
+
+QUIEN_AUTORIZA = "dirección u otra persona con ese permiso"
+
+
+def test_a_quien_espera_se_le_dice_quien_autoriza_su_ajuste(
+    client, arboleda, almacenista, direccion
+):
+    otro = crear_usuario("otro-almacenista")
+    asignar(otro, "almacenista", arboleda)
+    cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
+    arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
+    suyo = ajustes.solicitar(almacenista, cemento, D("2"), en_mas=False, motivo="merma")
+    ajeno = ajustes.solicitar(otro, arena, D("1"), en_mas=False, motivo="merma")
+    client.force_login(almacenista)
+
+    assert f"Autoriza Pendiente {QUIEN_AUTORIZA}" in texto(
+        _renglon_del_ajuste(client, arboleda, suyo)
+    )
+    del_ajeno = texto(_renglon_del_ajuste(client, arboleda, ajeno))
+    assert "Autoriza Pendiente" in del_ajeno and QUIEN_AUTORIZA not in del_ajeno
+    client.force_login(direccion)
+    de_direccion = texto(_renglon_del_ajuste(client, arboleda, suyo))
+    assert "Autoriza Pendiente" in de_direccion and QUIEN_AUTORIZA not in de_direccion
+
+
+def test_a_quien_envio_el_conteo_se_le_dice_quien_lo_autoriza(
+    client, arboleda, almacenista, direccion
+):
+    conteo, _ = _conteo_enviado(arboleda, almacenista)
+
+    firmas = texto(elemento(_pantalla(client, almacenista, "conteo", conteo.pk), "[data-firmas]"))
+    de_direccion = texto(
+        elemento(_pantalla(client, direccion, "conteo", conteo.pk), "[data-firmas]")
+    )
+
+    assert f"Autoriza Pendiente {QUIEN_AUTORIZA}" in firmas
+    assert "Autoriza Pendiente" in de_direccion and QUIEN_AUTORIZA not in de_direccion
+
+
+def _conteo_enviado(arboleda, almacenista):
+    cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    conteos.contar(almacenista, conteo.renglones.get(), D("7"))
+    conteos.terminar(almacenista, conteo)
+    return conteo, cemento
+
+
+def test_autorizar_el_conteo_va_en_la_banda_como_en_los_demas(
+    client, arboleda, almacenista, direccion
+):
+    """Primero «Autorizar» y después «Rechazar», en rojo, en la banda de lo que espera."""
+    conteo, _ = _conteo_enviado(arboleda, almacenista)
+
+    html = _pantalla(client, direccion, "conteo", conteo.pk)
+
+    banda = elemento(html, "[data-autorizacion]")
+    assert banda.startswith('<section class="espera"')
+    rechazar = '<button type="button" class="boton boton--peligro" popovertarget="rechazar-conteo">'
+    assert banda.index("Autorizar el conteo completo") < banda.index(rechazar)
+    assert "cabecera__acciones" not in elemento(html, "#contenido")
+    # Control: a quien lo envió no se le ofrece.
+    assert "data-autorizacion" not in _pantalla(client, almacenista, "conteo", conteo.pk)
+
+
+def test_rechazar_un_ajuste_pide_el_motivo_en_su_ventana(client, arboleda, almacenista, direccion):
+    cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
+    ajuste = ajustes.solicitar(almacenista, cemento, D("2"), en_mas=False, motivo="merma")
+    client.force_login(direccion)
+
+    renglon = _renglon_del_ajuste(client, arboleda, ajuste)
+
+    assert f'popovertarget="rechazar-{ajuste.pk}">Rechazar<' in renglon
+    ventana = elemento(renglon, f"#rechazar-{ajuste.pk}")
+    assert texto(elemento(ventana, f"#rechazar-{ajuste.pk}-titulo")) == "Rechazar ajuste"
+    assert texto(elemento(ventana, f"#rechazar-{ajuste.pk}-cual")) == "Insumo MAT-CEM"
+    assert reverse("almacen:rechazar_ajuste", args=[ajuste.pk]) in ventana
+
+
+def test_descartar_el_conteo_pregunta_antes(client, arboleda, almacenista):
+    _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    descartar = reverse("almacen:descartar_conteo", args=[conteo.pk])
+
+    zona = elemento(_pantalla(client, almacenista, "conteo", conteo.pk), "[data-descartar]")
+
+    ventana = elemento(zona, "#descartar-conteo")
+    assert 'popovertarget="descartar-conteo">Descartar el conteo<' in zona
+    assert "¿Descartar el conteo? Se borra lo contado y no se puede recuperar." in texto(ventana)
+    assert descartar in ventana and zona.count("<form") == 1  # ninguno fuera de la ventana
+
+    # Sin insumos no hay nada que perder: se descarta directo.
+    conteos.quitar(almacenista, conteo.renglones.get())
+    vacia = elemento(_pantalla(client, almacenista, "conteo", conteo.pk), "[data-descartar]")
+    assert descartar in vacia and "popover" not in vacia

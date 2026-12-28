@@ -1,0 +1,15 @@
+{% comment %}El botón «Rechazar» de lo que espera autorización, después de «Autorizar», y su ventana con el motivo, la misma en todas: pedido, contrato, cambio al contrato, estimación, ajuste y conteo. Recibe `id` (de la ventana), `accion` (la URL), `que` (el título y el botón que envía: «Rechazar pedido»), `pista` (la etiqueta del motivo) y, si se repite por renglón, `cual` (la línea que dice de cuál).{% endcomment %}
+<button type="button" class="boton boton--peligro" popovertarget="{{ id }}">Rechazar</button>
+<div id="{{ id }}" class="emergente" popover role="dialog" aria-labelledby="{{ id }}-titulo"{% if cual %} aria-describedby="{{ id }}-cual"{% endif %}>
+  <form method="post" action="{{ accion }}" class="formulario">
+    {% csrf_token %}
+    <h2 id="{{ id }}-titulo">{{ que }}</h2>
+    {% if cual %}<p class="tenue" id="{{ id }}-cual">{{ cual }}</p>{% endif %}
+    <label for="{{ id }}-motivo">{{ pista }}</label>
+    <input type="text" name="motivo" id="{{ id }}-motivo" required autofocus>
+    <div class="acciones">
+      <button type="submit" class="boton boton--peligro">{{ que }}</button>
+      <button type="button" class="boton boton--secundario" popovertarget="{{ id }}" popovertargetaction="hide">Volver</button>
+    </div>
+  </form>
+</div>

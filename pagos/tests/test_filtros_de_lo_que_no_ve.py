@@ -125,10 +125,11 @@ def test_el_periodo_del_reporte_se_queda_al_quitar_la_empresa(client, c):
 
     for url in ("pagos:reporte", EXCEL):
         html = _sin_el_filtro(client, c.repartido, url, empresa=c.norte.pk, **periodo)
-        # La liga al Excel ya no lleva la empresa que se quitó: baja lo que se ve.
-        liga = etiqueta(html, "[data-descargar-excel]")
-        assert "periodo=quincena" in liga and "dia=2026-10-20" in liga
-        assert "empresa=" not in liga
+        # El Excel envía los filtros, que ya no llevan la empresa que se quitó: baja lo que se ve.
+        assert 'form="filtros-de-pagos"' in etiqueta(html, "[data-descargar-excel]")
+        assert _elegidas(html, "[data-filtro-de-periodo]") == ["Quincena"]
+        assert 'value="2026-10-20"' in etiqueta(html, "[data-filtro-del-dia]")
+        assert _elegidas(html, "[data-filtro-de-empresa]") in ([], ["Todas"])
 
 
 @pytest.mark.parametrize("url", [*CON_EMPRESA, EXCEL])

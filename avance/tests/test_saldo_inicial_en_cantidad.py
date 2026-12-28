@@ -14,6 +14,7 @@ trabes de «LOSA N1», 40 M2 en el Edificio 1 y 36 M2 en el 2) y «Aplanado» (l
 Las cantidades se leen con el formateador común (`cifras.con_sus_decimales`), sin ceros de
 relleno: 51.80 se lee «51.8» y 498.80, «498.8», como en la partida en un lote (#23)."""
 
+import datetime
 import re
 from decimal import Decimal as D
 from types import SimpleNamespace
@@ -196,6 +197,14 @@ def test_junto_al_campo_se_leen_el_total_y_la_unidad_de_la_partida_en_su_lote(cl
     # Con medida también se elige el %: los atajos y «Otra».
     assert f'name="paso-{s.muros[1].pk}" value="25"' in _renglon(uno, s.muros[1])
     assert f'name="otro-{s.muros[1].pk}"' in _renglon(uno, s.muros[1])
+
+
+def test_la_cantidad_del_saldo_se_pide_a_la_fecha_de_corte_y_no_a_hoy(client, s):
+    muros = elemento(_renglon(_pantalla(client, s), s.muros[1]), "[data-cantidad]")
+
+    assert s.obra.fecha_de_corte == datetime.date(2026, 10, 1)
+    assert texto(muros).startswith("Cantidad hecha al 01/10/2026")
+    assert "hasta hoy" not in muros
 
 
 def test_el_agrupador_solo_se_captura_en_porcentaje_y_muros_si_tiene_el_campo(client, s):

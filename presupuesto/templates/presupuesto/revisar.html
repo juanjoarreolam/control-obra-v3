@@ -7,7 +7,7 @@
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
-        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        {% include "obras/_miga_de_la_obra.html" %}
         <li><span aria-current="page">Publicar versión</span></li>
       </ol>
     </nav>
@@ -64,6 +64,22 @@
         {% else %}
           <div class="seccion__cab"><h2 id="la-version">Versión {{ revision.numero }} de {{ revision.presupuesto.nombre_con_tipo }}</h2></div>
           <p data-cambios>{{ revision.nuevos }} rengl{{ revision.nuevos|pluralize:"ón,ones" }} nuevo{{ revision.nuevos|pluralize }} (los que no caen dentro de una partida de control quedarán pendientes para control de obra) y {{ revision.retirados }} retirado{{ revision.retirados|pluralize }} respecto de la versión vigente. La versión nueva queda vigente al publicarla.</p>
+          {% comment %}Sin montos: quien publica no siempre ve costos (ADR 0002).{% endcomment %}
+          <p data-cantidad-o-precio>{% if revision.igual_a_la_vigente %}Este archivo es igual a la versión vigente.{% elif revision.cambios.conceptos %}Además, {{ revision.cambios.conceptos }} concepto{{ revision.cambios.conceptos|pluralize }} cambia{{ revision.cambios.conceptos|pluralize:"n" }} de cantidad o de precio.{% else %}Los conceptos que siguen no cambian de cantidad ni de precio.{% endif %}</p>
+          {% if revision.cambios.nuevos or revision.cambios.retirados %}
+            <details class="desplegable" data-que-renglones>
+              <summary>Ver los renglones nuevos y los retirados</summary>
+              <div class="tabla tabla--apilada">
+                <table>
+                  <thead><tr><th scope="col">Renglón</th><th scope="col">Lote</th><th scope="col">Cambio</th></tr></thead>
+                  <tbody>
+                    {% for cambio in revision.cambios.nuevos %}<tr data-nuevo><td>{{ cambio }}</td><td data-etiqueta="Lote">{% if cambio.lote %}{{ cambio.lote.descripcion }}{% else %}—{% endif %}</td><td data-etiqueta="Cambio">Nuevo</td></tr>{% endfor %}
+                    {% for cambio in revision.cambios.retirados %}<tr data-retirado><td>{{ cambio }}</td><td data-etiqueta="Lote">{% if cambio.lote %}{{ cambio.lote.descripcion }}{% else %}—{% endif %}</td><td data-etiqueta="Cambio">Retirado</td></tr>{% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          {% endif %}
           {% if revision.cambio_de_archivo %}
             <p class="mensaje mensaje--warning">El archivo viene de otro archivo de Opus (posible copia o restauración). Se hereda por ID y, desde esta versión, ese archivo es el origen del presupuesto.</p>
           {% endif %}
@@ -247,7 +263,7 @@
                   {% for cambio in revision.conceptos_que_salen %}
                     <tr data-partida="{{ cambio.partida.pk }}">
                       <td>{{ cambio.partida }}</td>
-                      <td data-etiqueta="Conceptos que salen" data-salen>{% for concepto in cambio.conceptos %}{{ concepto.descripcion }}{% if not forloop.last %}; {% endif %}{% empty %}—{% endfor %}</td>
+                      <td data-etiqueta="Conceptos que salen" data-salen>{% for concepto in cambio.conceptos %}{{ concepto.descripcion }}{% if not forloop.last %}; {% endif %}{% endfor %}{% if cambio.ya_no_trae %}<div data-ya-no-trae>El archivo ya no trae: {% for concepto in cambio.ya_no_trae %}{{ concepto.descripcion }}{% if not forloop.last %}; {% endif %}{% endfor %}</div>{% endif %}</td>
                       <td data-etiqueta="Queda" data-retirada>{% if cambio.retirada %}Queda retirada{% else %}Vigente{% endif %}</td>
                     </tr>
                   {% endfor %}
