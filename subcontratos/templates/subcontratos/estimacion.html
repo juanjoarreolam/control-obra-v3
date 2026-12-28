@@ -28,7 +28,7 @@
       <span class="folio">{{ estimacion.folio }}</span>
       <span>{{ contrato.get_tipo_display }} {{ contrato.folio }} en {{ obra.nombre }}</span>
       <span>del {{ estimacion.inicio|date:"j M Y" }} al {{ estimacion.fin|date:"j M Y" }}</span>
-      <span class="titulo__total">${{ estimacion.liquido|floatformat:"2g" }} líquido a pagar</span>
+      <span class="titulo__total" data-liquido-del-titulo>${{ estimacion.liquido|floatformat:"2g" }} líquido a pagar</span>
     </p>
   </div>
 
@@ -44,8 +44,9 @@
         </div>
       </div>
       <div class="acciones">
-        <form method="post" action="{% url 'subcontratos:autorizar_estimacion' estimacion.pk %}">
+        <form method="post" action="{% url 'subcontratos:autorizar_estimacion' estimacion.pk %}" data-autorizar-estimacion>
           {% csrf_token %}
+          <input type="hidden" name="huella" value="{{ huella }}">
           <button type="submit" class="boton">Autorizar estimación</button>
         </form>
         {% url 'subcontratos:rechazar_estimacion' estimacion.pk as rechazar %}{% include "_rechazar.html" with id="rechazar" accion=rechazar que="Rechazar estimación" pista="Motivo (vuelve a borrador y se recalcula al abrirlo)" %}

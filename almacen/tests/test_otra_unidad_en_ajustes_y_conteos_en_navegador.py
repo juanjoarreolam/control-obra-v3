@@ -13,8 +13,9 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import conteos, unidades
+from almacen import conteos, libro, unidades
 from almacen.models import Ajuste
+from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from cuentas.acciones import Accion
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra, crear_usuario
@@ -110,6 +111,72 @@ def test_con_una_coma_que_no_es_de_miles_el_selector_del_conteo_regresa_sin_conv
     contado.fill("12.5")
     selector.select_option(str(kilo.pk))
     expect(contado).to_have_value("12500")
+
+
+@pytest.mark.parametrize(
+    "cambios",
+    [[("BULTO", "10")], [("TARIMA", "0.3333333333"), ("BULTO", "9.999999999")]],
+    ids=["un-cambio", "dos-cambios"],
+)
+def test_lo_que_convierte_el_selector_del_conteo_no_es_volver_a_contar(
+    navegador, arboleda, almacenista, cambios
+):
+    """El almacenista contó 500 KG de 500 y después entraron 100. Uriel solo cambia la unidad, una
+    vez o dos antes de guardar: lo registrado se queda en 500 y él no es autor del conteo."""
+    cemento = _con_existencia(arboleda, almacenista, "500", "4", "MAT-CEM", "KG")
+    de_compra = {
+        nombre: unidades.definir(almacenista, cemento, nombre, D(factor))
+        for nombre, factor in (("BULTO", "50"), ("TARIMA", "1500"))
+    }
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    renglon = conteo.renglones.get()
+    conteos.contar(almacenista, renglon, D("500"))
+    libro.registrar_entrada(
+        cemento,
+        unidades.Cantidad(D("100")),
+        costo_unitario=D("4"),
+        origen=arboleda,
+        quien=almacenista,
+    )
+    uriel = crear_usuario("uriel")
+    asignar(uriel, "almacenista", arboleda)
+    pagina = navegador(uriel)
+    pagina.goto(conteos.enlace(conteo))
+    en_pantalla = pagina.locator(f"#insumo-{cemento.pk}")
+
+    for nombre, convertido in cambios:
+        en_pantalla.locator("select").select_option(str(de_compra[nombre].pk))
+        expect(en_pantalla.locator("input[data-cantidad]")).to_have_value(convertido)
+    pagina.get_by_role("button", name="Guardar").click()
+
+    expect(pagina.get_by_text("Se guardó lo contado.")).to_be_visible()
+    renglon.refresh_from_db()
+    assert (renglon.contado, renglon.unidad) == (D(cambios[-1][1]), "BULTO")
+    assert (renglon.contado_en_opus, renglon.registrado) == (D("500"), D("500"))
+    assert conteos.autores(conteo) == {almacenista.pk}
+
+
+def test_el_selector_del_conteo_convierte_con_el_factor_con_que_se_conto(
+    navegador, arboleda, almacenista
+):
+    """Contó 10 BULTO de 50 KG, y después el BULTO se corrigió a 40: siguen siendo 500 KG."""
+    cemento = _con_existencia(arboleda, almacenista, "500", "4", "MAT-CEM", "KG")
+    bulto = unidades.definir(almacenista, cemento, "BULTO", D("50"))
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    conteos.contar(almacenista, conteo.renglones.get(), D("10"), unidad=bulto)
+    unidades.cambiar_factor(almacenista, bulto, D("40"), obra=arboleda)
+    pagina = navegador(almacenista)
+    pagina.goto(conteos.enlace(conteo))
+    en_pantalla = pagina.locator(f"#insumo-{cemento.pk}")
+    contado, selector = en_pantalla.locator("input[data-cantidad]"), en_pantalla.locator("select")
+
+    selector.select_option("")
+
+    expect(contado).to_have_value("500")
+    # Control: escrito otra vez y de regreso, también con el suyo.
+    contado.fill("600")
+    selector.select_option(str(bulto.pk))
+    expect(contado).to_have_value("12")
 
 
 def test_quien_solo_solicita_ajustes_cambia_de_unidad_y_se_convierte_lo_escrito(

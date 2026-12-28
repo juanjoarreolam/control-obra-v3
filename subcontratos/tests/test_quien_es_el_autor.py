@@ -28,9 +28,11 @@ from subcontratos.tests.utiles import (
     contrato,
     empresa,
     en_lotes,
+    envio_del_contrato,
     solo_la_retencion,
 )
 from tests.elementos import elemento, texto
+from tests.envio import envio_al_abrir
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -58,11 +60,6 @@ def gente(obra, direccion):
         nombre: con_rol(direccion, crear_usuario(nombre), obra, *CAPTURA_Y_AUTORIZA)
         for nombre in ("marta", "luis", "ana", "beto", "carla", "diego")
     }
-
-
-@pytest.fixture
-def pb(muros):
-    return muros["Muro PB"]
 
 
 def _hoy(time_machine, dia: int):
@@ -114,7 +111,7 @@ def test_quien_lo_creo_lo_lleno_o_lo_envio_no_lo_autoriza_y_marta_si(client, obr
     de_marta = client.get(_url("contrato", c1.pk)).content.decode()
     assert "data-es-su-autor" not in de_marta
     assert "Autorizar contrato" in texto(elemento(de_marta, "[data-autorizacion]"))
-    client.post(_url("autorizar", c1.pk))
+    client.post(_url("autorizar", c1.pk), envio_del_contrato(client, c1))
     c1.refresh_from_db()
     assert (c1.estado, c1.autorizado_por) == (EstadoDeContrato.AUTORIZADO, gente["marta"])
 
@@ -390,7 +387,8 @@ def test_quien_la_lleno_o_la_envio_no_la_autoriza_y_marta_si(client, gente, del_
     de_marta = client.get(_url("estimacion", enviada.pk)).content.decode()
     assert "data-es-su-autor" not in de_marta
     assert "Autorizar estimación" in texto(elemento(de_marta, "[data-autorizacion]"))
-    client.post(_url("autorizar_estimacion", enviada.pk))
+    envio = envio_al_abrir(client, _url("estimacion", enviada.pk), "[data-autorizar-estimacion]")
+    client.post(_url("autorizar_estimacion", enviada.pk), envio)
     enviada.refresh_from_db()
     assert (enviada.estado, enviada.autorizada_por) == (
         EstadoDeEstimacion.AUTORIZADA,

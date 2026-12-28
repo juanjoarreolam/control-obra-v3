@@ -3,7 +3,9 @@
 Las ve quien tiene «ver contratos con contratistas» y «ver costos» (una estimación es toda
 montos; `pantallas.ve_la_estimacion` es el único punto que decide quién ve una enviada). Captura
 y envía el borrador quien además tiene «editar». Autoriza o rechaza quien tiene «autorizar»,
-salvo la que llenó o envió (dirección sí) (ADR 0002 y 0004).
+salvo la que llenó o envió (dirección sí) (ADR 0002 y 0004). El formulario de autorizar lleva la
+huella de lo que la página muestra (`estimaciones.huella`): si la estimación cambió desde que se
+abrió, no se autoriza. Rechazar no la lleva.
 
     estimaciones  -> las del contrato, la más nueva primero, y la liga a su borrador
     borrador      -> renglones por lote (sin lotes, por etiqueta) con sus subtotales, carátula,
@@ -271,7 +273,8 @@ def estimacion(request, pk):
         "estimacion": elegida,
         "contenido": (contenido := estimaciones.de(elegida)),
         "agrupada": _agrupada(request, contrato, contenido),
-        "autoriza": estimaciones.autorizable(request.user, elegida),
+        "autoriza": (autoriza := estimaciones.autorizable(request.user, elegida)),
+        "huella": estimaciones.huella(contenido) if autoriza else "",
         # Tiene el permiso, pero la llenó o la envió: la pantalla le dice por qué no.
         "es_su_autor": estimaciones.no_autoriza_por_autor(request.user, elegida),
         # Quien ve la estimación ve sus montos: sus pagos, con monto.
@@ -290,9 +293,10 @@ def estimacion(request, pk):
 @require_POST
 def autorizar(request, pk):
     elegida = _para_autorizar(request, pk)
+    vista = pantallas.huella_vista(request)
     _capturar(
         request,
-        lambda: estimaciones.autorizar(request.user, elegida),
+        lambda: estimaciones.autorizar(request.user, elegida, huella_vista=vista),
         f"{elegida} autorizada.",
     )
     return redirect("subcontratos:estimacion", elegida.pk)

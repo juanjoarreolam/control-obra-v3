@@ -404,8 +404,11 @@
           datos.set("tope_a", destino.dataset.tope);
         }
       }
+      // La dirección puede traer ya lo suyo (el conteo, ?renglon=): lo escrito se le suma.
       var direccion = new URL(componente.dataset.convertir, window.location.href);
-      direccion.search = datos.toString();
+      datos.forEach(function (valor, clave) {
+        direccion.searchParams.append(clave, valor);
+      });
       fetch(direccion, { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then(function (respuesta) {
           if (!respuesta.ok) {

@@ -1141,17 +1141,24 @@ dirección (`almacen.ajustes`).
   Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
   existencia, y un insumo no tiene dos ajustes por autorizar a la vez.
 - **Conteo físico** (`almacen.conteos`): de todo el almacén o de algunos insumos (se agregan
-  buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste
-  por cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga
-  mientras se autoriza no se pierde) y el conteo se autoriza o rechaza **completo**: si un ajuste
-  ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
-  renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta un
-  insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
-  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó
-  o vació un renglón; guardar sin cambios no cuenta) y quien lo envió no lo autorizan ni lo
-  rechazan, salvo dirección; la pantalla les dice por qué. En la captura, «Quitar» y «Agregar insumo» guardan
-  antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
-  avisa y la acción sigue.
+  buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste por
+  cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga mientras
+  se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en pantalla se
+  lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza **completo**: si
+  un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se
+  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta
+  un insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
+  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó o
+  vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no lo
+  autorizan ni lo rechazan, salvo dirección; la pantalla les dice por qué. Cambiar solo la unidad de
+  un renglón ya contado (500 KG a 10 BULTO) conserva lo contado en la unidad de Opus y lo
+  registrado, y convierte con el factor con que se contó, aunque se haya corregido después; sin
+  JavaScript la cifra no se convierte, y eso sí es volver a contar. En la captura, «Quitar» y
+  «Agregar insumo» guardan antes lo contado en los demás renglones, como «Guardar»; lo que no se
+  puede guardar se avisa y la acción sigue, salvo que otra persona haya cambiado lo mismo: «Quitar»
+  deja el renglón que otra contó después de abrir la pantalla y dice cuánto dice ahora; «Agregar
+  insumo» y «Enviar a autorizar» guardan lo demás y se quedan en la pantalla. El renglón que otra ya
+  quitó no se vuelve a meter: se dice que ya no está. Al oprimir otra vez, la acción sigue.
 - **Lo que se mueve mientras esperan autorización** (salidas, traspasos enviados, devoluciones a
   proveedor): la diferencia queda fija al capturar o solicitar y se aplica sobre la existencia
   del momento de autorizar, así que esos movimientos no se pierden ni se cuentan dos veces. Si
@@ -1235,11 +1242,19 @@ amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
   su empresa y sus días de crédito antes de autorizarse) lo autoriza o lo rechaza con motivo, con lo que vuelve a
   borrador y les llega un aviso con el motivo a quien lo capturó y a quien lo envió esa vez.
   Al autorizarse, cada partida × lote guarda su **paso base** (el validado ese día) y su fecha.
+  El formulario de autorizar lleva la huella con clave de lo que se autoriza (tipo, contratista,
+  alcance con sus precios y su avance base, IVA, retenciones, empresa, días de crédito, anticipos y
+  saldos a la fecha de alta; la referencia de Opus no): si cambió desde que se abrió la página, no
+  se autoriza y pide revisarlo; reenviado idéntico, sí. Rechazar no la lleva.
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
   IVA, retenciones, anticipos) son **cambios al contrato** con descripción, que dirección autoriza
   o rechaza (nadie autoriza el que propuso, salvo dirección; el rechazo le avisa, con su motivo,
-  a quien lo propuso). Autorizar no avisa. Lo que sale queda quitado con fecha y el paso validado ese día (lo que se le sigue
-  estimando a ese contrato) y queda libre para otro desde ese mismo día.
+  a quien lo propuso). Su formulario de autorizar lleva la huella con clave de lo que aplicaría hoy,
+  con el precio y el avance de hoy y, si cambia el IVA, lo que falta por pagar del anticipo: si otro
+  cambio, una captura o un pago lo movió desde que se abrió la página, no se autoriza y pide
+  revisarlo; rechazar no la lleva. Autorizar no avisa. Lo que sale queda quitado con fecha y el paso
+  validado ese día (lo que se le sigue estimando a ese contrato) y queda libre para otro desde ese
+  mismo día.
 - **Cambiar IVA o retenciones** (`subcontratos:datos` de un contrato autorizado) nombra cada
   retención del contrato con su % de hoy: el cambio le propone otro % (también cero), la quita o
   agrega una nueva con nombre y %, y de cada una dice una sola cosa. Solo se quita la que no tiene
@@ -1336,7 +1351,10 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   devoluciones, también quitarlas, no el avance) la **autoriza** o la **rechaza** con motivo desde la pantalla
   imprimible (`subcontratos:estimacion`) o la bandeja de pendientes; rechazada vuelve a borrador,
   se recalcula y quien la envió recibe un aviso con el motivo y la liga al borrador de la
-  siguiente (sin liga si ya no ve o no edita los contratos). Autorizada no se edita ni se cancela y va al historial de cambios. Quién ve una
+  siguiente (sin liga si ya no ve o no edita los contratos). El formulario de autorizar lleva la
+  huella con clave de lo que la página muestra (periodo, renglones y carátula): si la estimación
+  cambió desde que se abrió, no se autoriza y pide revisarla; reenviada idéntica, sí. Rechazar no
+  la lleva. Autorizada no se edita ni se cancela y va al historial de cambios. Quién ve una
   estimación lo decide solo `pantallas.ve_la_estimacion`.
   El candado es el del contrato (`contratos.bloquear`).
 
@@ -1500,7 +1518,7 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos con la cuenta aparte del navegador conocido (`cuentas/acceso.py`: el único que lee su cookie, firmada), **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»), **lo que mostraba una pantalla al abrirla** (`cuentas/lo_mostrado.py`: al guardar un usuario, un rol, los parámetros de una obra, un proveedor, una empresa, la firma de una obra o la corrección de un gasto indirecto, lo que la persona no tocó no se reescribe, y si otra cambió lo mismo mientras tanto no se guarda nada y se dice lo de ahora) y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos con la cuenta aparte del navegador conocido (`cuentas/acceso.py`: el único que lee su cookie, firmada), **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»), **lo que mostraba una pantalla al abrirla** (`cuentas/lo_mostrado.py`: al guardar un usuario, un rol, los parámetros de una obra, un proveedor, una empresa, la firma de una obra o la corrección de un gasto indirecto, lo que la persona no tocó no se reescribe, y si otra cambió lo mismo mientras tanto no se guarda nada y se dice lo de ahora; en el conteo físico y el inventario inicial, el programa de un lote, el saldo inicial de avance y la nómina con sus cuotas se juzga renglón por renglón: se rechaza solo el que otra cambió, menos en la nómina y sus cuotas, donde gana lo último), **la huella de lo que una pantalla mostraba** (`cuentas/huella.py`, con clave y sin cifras legibles: al autorizar una estimación de subcontrato, un contrato con contratista, un cambio al contrato o lo facturado de más de un pedido, si lo que se ve ya cambió no se autoriza y se pide revisar de nuevo) y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
 | `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. Su nombre, su categoría y su baja son de todas sus obras: `cambiar` los cambia solo si quien cambia toca todas las obras donde está, comparando con la fila del maistro tomada (su único candado, ADR 0010), y guarda el último cambio con quién y cuándo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
@@ -1512,7 +1530,7 @@ avisos.avisar(
 | `almacen/` (cont.) | Las unidades de compra son de la clave, compartidas entre obras (ADR 0019): el catálogo de unidades (`NombreDeUnidad`, su página `almacen:catalogo` en General), la corrección de factor que propone compras y autoriza el administrador, y la unidad por omisión con que arranca cada captura (`UnidadPorOmision`). La ventana «Otra unidad…» es un componente del almacén (`almacen/_selector_de_unidad.html`, `almacen/_ventana_de_unidad.html`, sus rutas JSON en `almacen/views_unidades.py` y el enlace sin JavaScript en `almacen/otra_unidad.py`). |
 | `avance/` | Capturas de avance por partida de control y lote (con el maistro mayor en lo que no es de un contratista), porcentajes y saldo inicial de avance. El avance es un % entero que se captura en % o en la cantidad de la medida del avance de la partida (ADR 0031): la conversión vive en `avance/reglas.py`, y el navegador la repite para el % en vivo (`static/js/avance-en-vivo.js`). La hoja de avance de un lote (`avance/hoja.py`) se captura en una rejilla que registra todo en un solo envío (`avance/rejilla.py`). |
 | `cobro/` | Cobro al cliente: contratos con sus lotes, anticipos, apoyo complementario, convenios modificatorios, firmantes y planos de conjunto; el catálogo del contrato con sus conceptos ligados a posiciones y sus unidades de conteo terminadas; el borrador de estimación al cliente (unidades estimables, conceptos a mano, fotos) y su carátula (sus fotos, JPEG, PNG o WebP, y sus planos, PNG o PDF, los abre `compras.imagenes.abrir`; lo que no abre sale en el PDF como ilegible); emitir (PDF definitivo guardado), cancelar y el historial del contrato. Apagado de momento, con el programa de entregas: lo enciende `COBRO_AL_CLIENTE` (ver «Variables de entorno»). |
-| `subcontratos/` | Contratos con contratistas (subcontratos y destajos): alcance por posición, anticipos, saldos a la fecha de alta, autorización y cambios al contrato (`subcontratos/contratos.py`); qué partida × lote es de qué contratista (`subcontratos/alcance.py`, la fuente de alcance de `avance`); la estimación de subcontrato con su borrador calculado, envío y autorización (`subcontratos/estimaciones.py`) y su carátula con IVA, retenciones al contratista y devoluciones de retención (`subcontratos/caratula.py`); la aritmética de lo retenido a los contratistas de varias obras (`subcontratos/retenido.py`), cuya pantalla está en Pagos. |
+| `subcontratos/` | Contratos con contratistas (subcontratos y destajos): alcance por posición, anticipos, saldos a la fecha de alta, autorización y cambios al contrato (`subcontratos/contratos.py`); qué partida × lote es de qué contratista (`subcontratos/alcance.py`, la fuente de alcance de `avance`); la estimación de subcontrato con su borrador calculado, envío y autorización, que solo vale para lo que la pantalla mostraba (`subcontratos/estimaciones.py`, con la huella con clave de `cuentas/huella.py`), y su carátula con IVA, retenciones al contratista y devoluciones de retención (`subcontratos/caratula.py`); la aritmética de lo retenido a los contratistas de varias obras (`subcontratos/retenido.py`), cuya pantalla está en Pagos. |
 | `programa/` | El programa (corte 5): la aritmética de la semana de la obra (`programa/semanas.py`: la semana de una fecha, las 5 visibles y cuál está congelada); las actividades programadas (`programa/actividades.py`) con sus reglas en un solo lugar (`programa/reglas.py`), la hoja por lote y «Programar en varios lotes» (`programa/varios_lotes.py`: varias partidas, cada una a su paso, en la misma semana y en los lotes marcados, con un solo guardado); y el aviso diario de obra sin programa (`programa/avisos.py`, comando `avisar_sin_programa`). |
 | `programa/` (cont.) | El cumplimiento semanal, calculado al vuelo desde las capturas de avance (`programa/cumplimiento.py`: cumplidas / programadas por lote, presupuesto y obra en una semana congelada), y la reprogramación sugerida de lo no cumplido en la hoja del lote (`programa/sugerencia.py`), que se acepta de golpe o se descarta. Con el saldo inicial de avance de la obra abierto (`programa/reglas.py`, `avance_conocido`), el programa lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento ni sugerencia hasta el cierre. |
 | `programa/` (cont.) | El programa de entregas por contrato (`programa/entregas.py`): la fecha comprometida de cada lote con su historial, la entrega con la fecha del acta, el semáforo y la leyenda de entregas para imprimir. Un lote con fecha o entrega ya no sale del contrato (lo registra `programa` en `cobro/contratos.py`). |

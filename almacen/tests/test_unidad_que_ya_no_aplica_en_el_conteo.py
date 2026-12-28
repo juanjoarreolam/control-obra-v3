@@ -26,7 +26,8 @@ from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto.models import Insumo
 from presupuesto.publicacion import TOMAR_LA_DEL_ARCHIVO, publicar, subir
 from presupuesto.tests.utiles import con_unidades_de_opus, publicar_sintetico
-from tests.elementos import elegida, elemento, elementos, mensajes, opciones
+from tests.elementos import elegida, elemento, elementos, mensajes, opciones, texto
+from tests.envio import como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -80,7 +81,7 @@ def conteo_con_pza(*, inicial: bool = False) -> Escenario:
         return conteo.renglones.get(insumo__clave=clave)
 
     capturado = {renglon("MAT-CEM"): (D("10"), pza), renglon("MAT-ARE"): (D("7"), None)}
-    assert conteos.capturar(conteo.creado_por, conteo, capturado) == []
+    assert conteos.capturar(conteo.creado_por, conteo, capturado).errores == []
 
     archivo = subir(administrador, obra, "v2.json.gz", con_unidades_de_opus({"MAT-CEM": "KG"}))
     publicar(administrador, archivo, resoluciones={"MAT-CEM": TOMAR_LA_DEL_ARCHIVO})
@@ -222,6 +223,15 @@ def test_la_unidad_de_opus_nueva_se_guarda_en_ella_sin_convertir(client, e):
     _manda_la_tabla(client, e, {f"c-{e.del_cemento.pk}": "3.5", f"u-{e.del_cemento.pk}": ""})
 
     assert _contado(e.del_cemento) == (None, "KG", D("1"), D("3.5"), D("3.5"), D("6"))
+
+
+def test_dejar_la_que_ya_no_aplica_es_volver_a_contar_aunque_la_cifra_sea_la_de_convertir(
+    client, e
+):
+    """10 PZA eran 0.0672 TON; la de Opus ya es KG, y 0.0672 KG no son lo mismo."""
+    _manda_la_tabla(client, e, {f"c-{e.del_cemento.pk}": "0.0672", f"u-{e.del_cemento.pk}": ""})
+
+    assert _contado(e.del_cemento) == (None, "KG", D("1"), D("0.0672"), D("0.0672"), D("6"))
 
 
 def test_una_que_aun_aplica_tambien_conserva_el_nombre_y_el_factor_guardados(client, e):
@@ -368,3 +378,67 @@ def test_volver_a_contar_en_la_que_ya_no_aplica_no_cambia_con_que_arranca_lo_sig
     assert _contado(e.del_cemento)[0] == e.pza
     _se_abre_otro_conteo(e)
     assert elegida(_renglon_de(_captura(client, e), e.cemento)) == str(e.costal.pk)
+
+
+def _abre_vacio_en_costal(client, e: Escenario) -> dict:
+    """Lo que manda la pantalla que abre el cemento, sin contar, en COSTAL, la última unidad usada;
+    después, el presupuesto regresa el cemento a TON y COSTAL deja de aplicarle."""
+    renglon = _se_abre_otro_conteo(e)
+    conteos.agregar(e.almacenista, e.conteo, e.arena)
+    unidades.anotar(e.cemento, TipoDeDocumento.CONTEO, e.costal)
+    envio = como_datos(lo_que_manda(_captura(client, e), "[data-captura-del-conteo]"))
+    assert (envio[f"c-{renglon.pk}"], envio[f"u-{renglon.pk}"]) == ([""], [str(e.costal.pk)])
+    archivo = subir(e.administrador, e.obra, "v3.json.gz", con_unidades_de_opus({"MAT-CEM": "TON"}))
+    publicar(e.administrador, archivo, resoluciones={"MAT-CEM": TOMAR_LA_DEL_ARCHIVO})
+    e.del_cemento, e.de_la_arena = renglon, e.conteo.renglones.get(insumo=e.arena)
+    return envio | {"accion": "guardar"}
+
+
+def test_uno_sin_contar_que_nadie_toco_no_da_error_si_su_unidad_dejo_de_aplicar(client, e):
+    envio = _abre_vacio_en_costal(client, e)
+
+    respuesta = client.post(e.url(), {**envio, f"c-{e.de_la_arena.pk}": "8"}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Se guardó lo contado."]
+    assert _contado(e.de_la_arena)[3] == D("8")
+    assert _contado(e.del_cemento)[3] is None
+    # Control: escrito en ella, sí es un error.
+    con_cifra = {**envio, f"c-{e.del_cemento.pk}": "2"}
+    respuesta = client.post(e.url(), con_cifra, follow=True)
+    assert mensajes(respuesta.text) == ["Cemento gris: esa unidad no es del insumo."]
+    assert _contado(e.del_cemento)[3] is None
+
+
+def _abre_y_otro_lo_pasa_a_costal(client, e: Escenario) -> dict:
+    """Lo que manda la pantalla abierta con 10 PZA de cemento; después, otro lo deja en 0.05
+    COSTAL, y PZA, que ya no aplica, deja de poder elegirse."""
+    envio = como_datos(lo_que_manda(_captura(client, e), "[data-captura-del-conteo]"))
+    conteos.contar(e.administrador, e.del_cemento, D("0.05"), unidad=e.costal)
+    return envio | {"accion": "guardar"}
+
+
+def test_sin_tocar_el_que_otro_saco_de_la_que_ya_no_aplica_no_da_error(client, e):
+    envio = _abre_y_otro_lo_pasa_a_costal(client, e)
+
+    respuesta = client.post(e.url(), {**envio, f"c-{e.de_la_arena.pk}": "8"}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Se guardó lo contado."]
+    assert _contado(e.del_cemento)[:4] == (e.costal, "COSTAL", D("50"), D("0.05"))
+    assert _contado(e.de_la_arena)[3] == D("8")
+
+
+def test_el_que_vuelve_en_la_que_ya_no_aplica_la_conserva_y_no_pasa_a_la_de_opus(client, e):
+    envio = _abre_y_otro_lo_pasa_a_costal(client, e)
+
+    respuesta = client.post(e.url(), {**envio, f"c-{e.del_cemento.pk}": "12"})
+
+    del_cemento = _renglon_de(respuesta.text, e.cemento)
+    assert "ahora dice 0.05 COSTAL" in texto(elemento(del_cemento, "[data-cambio]"))
+    assert 'value="12"' in del_cemento
+    assert elegida(del_cemento) == str(e.pza.pk)
+    assert (str(e.pza.pk), "PZA (ya no aplica)") in opciones(del_cemento)
+    # Reenviado así no se guarda: ya no es una unidad del insumo.
+    de_nuevo = como_datos(lo_que_manda(respuesta.text, "[data-captura-del-conteo]"))
+    otra_vez = client.post(e.url(), de_nuevo | {"accion": "guardar"}, follow=True)
+    assert mensajes(otra_vez.text) == ["Cemento gris: esa unidad no es del insumo."]
+    assert _contado(e.del_cemento)[:4] == (e.costal, "COSTAL", D("50"), D("0.05"))

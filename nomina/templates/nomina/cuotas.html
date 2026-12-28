@@ -34,7 +34,7 @@
     </div>
 
     {% if captura %}
-      <form method="post" class="formulario">
+      <form method="post" class="formulario" data-cuotas-del-mes>
         {% csrf_token %}
         {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
         <div class="tabla tabla--nomina tabla--nomina-captura">

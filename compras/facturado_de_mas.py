@@ -60,12 +60,12 @@ dice.
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.crypto import salted_hmac
 
 from compras import comparacion_por_linea, facturas, pedidos, por_pagar
 from compras.acceso import PEDIDOS
 from compras.models import Comprobante, Pedido
 from cuentas import historial
+from cuentas import huella as huellas
 from cuentas.acciones import Accion
 from cuentas.permisos import ambito, puede, quienes_tienen
 from cuentas.pesos import pesos
@@ -86,10 +86,10 @@ def por_autorizar(pedido: Pedido) -> por_pagar.PorPagar | None:
 
 
 def huella(lectura: por_pagar.PorPagar) -> str:
-    """La huella de lo que espera: qué facturas y cuánto de cada una, con clave (`salted_hmac`):
+    """La huella de lo que espera: qué facturas y cuánto de cada una, con clave (`cuentas.huella`):
     no deja leer las cifras."""
     vista = ";".join(f"{d.factura.pk}:{d.espera:.2f}" for d in lectura.esperan)
-    return salted_hmac(_SAL, f"{lectura.pedido.pk}|{vista}", algorithm="sha256").hexdigest()
+    return huellas.con_clave(_SAL, f"{lectura.pedido.pk}|{vista}")
 
 
 def diferencias(

@@ -9,11 +9,13 @@ obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0
     cerrar_saldo           -> lo cierra: sus pasos quedan como capturas a la fecha de corte
     saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos; cada
                               partida con los atajos y «Otra», para un % entero libre, y si
-                              tiene medida del avance, la cantidad hecha contra ella
+                              tiene medida del avance, la cantidad hecha contra ella. Manda lo
+                              que mostraba cada una: si otra persona cambió una mientras tanto,
+                              esa no se guarda y la pantalla vuelve sin redirigir
     saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.contrib import messages
 from django.http import Http404
@@ -21,11 +23,14 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from almacen.cifras import exacta
 from avance import reglas, saldo_inicial
 from avance.acceso import SALDO_INICIAL
+from avance.models import PasoDelSaldoInicial
 from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha
 from cuentas.listas import en_lista
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.agrupar import agrupar
@@ -179,30 +184,38 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         if lote
         else reverse("avance:saldo_del_presupuesto", args=[presupuesto.pk])
     )
-    error = ""
+    error, resultado = "", None
     if request.method == "POST":
         try:
             if request.POST.get("copiar") and lote and anterior is None:
                 # La pantalla de hoy no ofrece copiar (el primer lote, o el anterior sin nada
                 # guardado): lo que llegó no salió de ella.
                 raise saldo_inicial.SaldoRechazado(doble_envio.CADUCO)
-            valores = _valores_enviados(request, presupuesto, lote, filas)
-            saldo_inicial.guardar(presupuesto, lote, valores)
+            valores, del_atajo = _valores_enviados(request, presupuesto, lote, filas)
+            resultado = saldo_inicial.guardar(
+                presupuesto, lote, valores, _lo_mostrado(request, filas), del_atajo
+            )
         except saldo_inicial.SaldoRechazado as rechazo:
             error = str(rechazo)
         else:
-            messages.success(request, f"Guardado: {lote.nombre if lote else presupuesto.nombre}.")
-            if request.POST.get("siguiente") and siguiente:
-                return redirect("avance:saldo_del_lote", presupuesto.pk, siguiente.pk)
-            hasta = enviados.entero(request.POST.get("hasta"))
-            return redirect(aqui + (f"#partida-{hasta}" if hasta is not None else ""))
+            if resultado.cambiaron:
+                messages.warning(request, aviso_de_cambios(len(resultado.cambiaron), "partida"))
+            if resultado.guardo or not resultado.cambiaron:
+                nombre = lote.nombre if lote else presupuesto.nombre
+                messages.success(request, f"Guardado: {nombre}.")
+            if not resultado.cambiaron:
+                if request.POST.get("siguiente") and siguiente:
+                    return redirect("avance:saldo_del_lote", presupuesto.pk, siguiente.pk)
+                hasta = enviados.entero(request.POST.get("hasta"))
+                return redirect(aqui + (f"#partida-{hasta}" if hasta is not None else ""))
+            filas = saldo_inicial.filas(presupuesto, lote)  # con lo que quedó guardado
     contexto = {
         "obra": obra,
         "presupuesto": presupuesto,
         "lote": lote,
         "saldo": el_saldo,
         "captura": edita and el_saldo.abierto,
-        "renglones": _renglones(request, filas, devuelto=bool(error)),
+        "renglones": _renglones(request, filas, error=bool(error), resultado=resultado),
         "pasos": reglas.ATAJOS,
         "otra": reglas.OTRA,
         "anterior": anterior,
@@ -212,29 +225,34 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     return render(request, "avance/saldo_lote.html", contexto)
 
 
-def _valores_enviados(request, presupuesto, lote, filas) -> dict:
+def _valores_enviados(request, presupuesto, lote, filas) -> tuple[dict, set[int]]:
     """Lo que se mandó de cada partida que entra en el saldo (`reglas.valor_elegido`: un %, una
     cantidad o None, sin cambio), con el atajo aplicado: «todo al 100 hasta esta partida»
     (`hasta`: la cantidad igual al total donde hay medida, 100 % donde no) o «copiar del lote
-    anterior» (`copiar`: el % de cada una de las que allá están guardadas).
+    anterior» (`copiar`: el % de cada una de las que allá están guardadas); y los pk de las que
+    llenó el atajo.
     `SaldoRechazado` con su porqué si un valor no se lee: no se guarda nada."""
     entran = [fila for fila in filas if not fila.pendiente]
     try:
         valores = {fila.partida.pk: _valor(request, fila) for fila in entran}
     except reglas.ValorInvalido as rechazo:
         raise saldo_inicial.SaldoRechazado(str(rechazo)) from None
+    atajo = {}
     if hasta := request.POST.get("hasta", "").strip():
         pks = [fila.partida.pk for fila in entran]
         if (pk := enviados.entero(hasta)) not in pks:
             raise saldo_inicial.SaldoRechazado("Esa partida no es de este lote.")
-        valores |= {
+        atajo |= {
             fila.partida.pk: reglas.Cantidad(fila.medida.total) if fila.medida else 100
             for fila in entran[: pks.index(pk) + 1]
         }
     if request.POST.get("copiar") and lote is not None:
         copiados = saldo_inicial.del_lote_anterior(presupuesto, lote)
-        valores |= {pk: paso for pk, paso in copiados.items() if pk in valores}
-    return valores
+        atajo |= {pk: paso for pk, paso in copiados.items() if pk in valores}
+    return valores | atajo, set(atajo)
+
+
+_HECHA = PasoDelSaldoInicial._meta.get_field("medida_cantidad")  # la columna de la cantidad hecha
 
 
 @dataclass(frozen=True)
@@ -246,17 +264,37 @@ class _Renglon:
     elegido: str = ""
     escrito: str = ""
     cantidad: str = ""
+    # Lo que la persona vio: el % y la cantidad hecha («45:18»; «45:» sin cantidad). Viaja en un
+    # campo oculto, también en los que se pintan vacíos.
+    tenia: str = ""
+    cambio: bool = False  # otra persona la cambió mientras se capturaba: no se guardó
+
+    @classmethod
+    def de_ahora(cls, fila) -> "_Renglon":
+        """Con lo guardado. La partida sin medida trae su %: un atajo si lo es y, si no, «Otra» con
+        su %. La que tiene medida, y lo guardado en cantidad, van sin nada: vacío es sin cambio (lo
+        guardado se lee en el renglón), así que reenviar el lote sin tocarlo no recalcula la
+        cantidad con el total de hoy, y sin JavaScript, donde una opción marcada no se desmarca,
+        escribir la cantidad no choca con un % (`reglas.valor_elegido`)."""
+        paso, cantidad = saldo_inicial.lo_que_dice(fila.guardado)
+        tenia = f"{paso}:{'' if cantidad is None else exacta(cantidad)}"
+        if fila.medida or fila.en_cantidad:
+            return cls(fila, tenia=tenia)
+        if paso in reglas.ATAJOS:
+            return cls(fila, elegido=str(paso), tenia=tenia)
+        return cls(fila, elegido=reglas.OTRA, escrito=str(paso), tenia=tenia)
 
     @classmethod
     def mandado(cls, post, fila) -> "_Renglon":
-        """Lo que se mandó en el control de la fila: `paso-<pk>`, `otro-<pk>` y
-        `cantidad-<pk>`, el único lugar que lee esos nombres."""
+        """Lo que se mandó en el control de la fila, `paso-<pk>`, `otro-<pk>` y `cantidad-<pk>`, y
+        lo que mostraba, `tenia-<pk>`: el único lugar que lee esos nombres."""
         pk = fila.partida.pk
         return cls(
             fila,
             post.get(f"paso-{pk}", ""),
             post.get(f"otro-{pk}", ""),
             post.get(f"cantidad-{pk}", ""),
+            post.get(f"tenia-{pk}", ""),
         )
 
     @property
@@ -264,27 +302,65 @@ class _Renglon:
         """La cantidad, el atajo o «Otra» (`reglas.valor_elegido`)."""
         return reglas.valor_elegido(self.elegido, self.escrito, self.cantidad)
 
+    @property
+    def mostrado(self):
+        """Lo que la persona vio, como `saldo_inicial.lo_que_dice`; `NO_SE_SABE` si no llegó (una
+        pantalla abierta antes de que se mandara) o no se lee."""
+        visto, separa, hecha = self.tenia.partition(":")
+        paso = enviados.entero(visto)
+        cantidad = enviados.decimal(hecha, _HECHA) if hecha else None
+        if not (separa and reglas.es_porcentaje(paso)) or (hecha and cantidad is None):
+            return NO_SE_SABE
+        return paso, cantidad
+
+    @property
+    def id_del_aviso(self) -> str:
+        """El del aviso de que otra persona la cambió, que describe a cada campo de su control;
+        vacío si no lo lleva."""
+        return f"cambio-{self.fila.partida.pk}" if self.cambio else ""
+
+    @property
+    def tocado(self) -> bool:
+        """¿Lo escribió o lo eligió la persona? No, si va vacío o trae el % que mostraba."""
+        return self.valor is not None and (self.valor, None) != self.mostrado
+
 
 def _valor(request, fila):
     """El valor mandado de la fila (`_Renglon.valor`)."""
     return _Renglon.mandado(request.POST, fila).valor
 
 
-def _renglones(request, filas, *, devuelto: bool) -> list[_Renglon]:
-    """Cada fila con lo que pinta su control. Al entrar, la partida sin medida trae lo guardado en
-    %: un atajo si lo es y, si no, «Otra» con su %. La que tiene medida, y lo guardado en cantidad,
-    van sin nada: vacío es sin cambio (lo guardado se lee en el renglón), así que reenviar el lote
-    sin tocarlo no recalcula la cantidad con el total de hoy, y sin JavaScript, donde una opción
-    marcada no se desmarca, escribir la cantidad no choca con un % (`reglas.valor_elegido`). Si el
-    envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez."""
-    renglones = []
-    for fila in filas:
-        if devuelto:
-            renglones.append(_Renglon.mandado(request.POST, fila))
-        elif fila.medida or fila.en_cantidad:
-            renglones.append(_Renglon(fila))
-        elif fila.paso in reglas.ATAJOS:
-            renglones.append(_Renglon(fila, elegido=str(fila.paso)))
-        else:
-            renglones.append(_Renglon(fila, elegido=reglas.OTRA, escrito=str(fila.paso)))
-    return renglones
+def _lo_mostrado(request, filas) -> dict:
+    """Lo que mostraba cada partida al abrir la pantalla, de las que lo mandan."""
+    mostrado = {fila.partida.pk: _Renglon.mandado(request.POST, fila).mostrado for fila in filas}
+    return {pk: visto for pk, visto in mostrado.items() if visto is not NO_SE_SABE}
+
+
+def _renglones(
+    request, filas, *, error: bool, resultado: saldo_inicial.Resultado | None
+) -> list[_Renglon]:
+    """Cada fila con lo que pinta su control: al entrar, lo guardado (`_Renglon.de_ahora`). Si el
+    envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez; y lo que
+    mostraba sigue siendo lo del principio. Si vuelve porque otra persona cambió alguna, según lo
+    que pasó con cada una (`_tras_guardar`)."""
+    if error:
+        return [_Renglon.mandado(request.POST, fila) for fila in filas]
+    if resultado:
+        return [
+            _tras_guardar(request.POST, fila, resultado.juicios.get(fila.partida.pk))
+            for fila in filas
+        ]
+    return [_Renglon.de_ahora(fila) for fila in filas]
+
+
+def _tras_guardar(post, fila, juicio: Juicio | None) -> _Renglon:
+    """La que no se tocó vuelve como llegó, y sigue sin tocar. Las demás, con lo de ahora; pero la
+    que otra persona cambió conserva lo que la persona escribió (no lo que le puso un atajo), y si
+    se reenvía gana eso."""
+    mandado, de_ahora = _Renglon.mandado(post, fila), _Renglon.de_ahora(fila)
+    if juicio is Juicio.SIN_TOCAR:
+        return mandado
+    if juicio is Juicio.OTRO_LO_CAMBIO:
+        vuelve = mandado if mandado.tocado else de_ahora
+        return replace(vuelve, tenia=de_ahora.tenia, cambio=True)
+    return de_ahora

@@ -14,7 +14,14 @@ from avance.tests.utiles import el_maistro
 from presupuesto.tests.utiles import con_edificios, publicar_sintetico
 from subcontratos import caratula, contratos, estimaciones
 from subcontratos.models import CambioAlContrato, EstadoDeContrato
-from subcontratos.tests.utiles import HERRERIA, autorizado, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import (
+    HERRERIA,
+    autorizado,
+    con_alcance,
+    contrato,
+    en_lotes,
+    envio_del_cambio,
+)
 from tests.elementos import elemento, elementos, mensajes
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -168,7 +175,7 @@ def test_autorizado_sacar_lo_retirado_es_un_cambio_y_la_siguiente_amortiza_con_e
     assert cambio.estado == "por_autorizar"
     assert contratos.monto(elegido) == D("100000")  # aún no
     client.force_login(direccion)
-    client.post(_url("autorizar_cambio", cambio.pk))
+    client.post(_url("autorizar_cambio", cambio.pk), envio_del_cambio(client, cambio))
 
     assert contratos.monto(elegido) == D("40000")
     de_n3 = next(r for r in contratos.alcance(elegido) if r.nombre == "Muro N3")

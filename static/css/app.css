@@ -3363,6 +3363,8 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .tabla--programa .programa__fila--solo .programa__en-curso { color: var(--text-muted); }
 .programa__semana:not(.programa__semana--con) .programa__paso { color: var(--text-muted); font-weight: 450; }
 .programa__semana--con .programa__paso { font-weight: 600; }
+/* Lo que dice ahora la semana que otra persona cambió: debajo de los pasos; en el celular, a su ancho. */
+.programa__semana > [data-cambio] { grid-column: 2; margin-top: 0.25rem; padding: 0.25rem 0.5rem; }
 
 @media (min-width: 64rem) {
   .tabla--programa table { min-width: 100%; width: max-content; }
