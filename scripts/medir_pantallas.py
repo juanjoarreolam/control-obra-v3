@@ -1,7 +1,8 @@
 """Mide pantallas de la app contra la base del `.env`: cuánto tardan, cuántas consultas hacen,
 cuánto de eso es la base, cuántas veces arman el árbol del presupuesto y leen todas sus
-partidas vigentes (`tests/consultas.py`) y qué consultas se repiten (spec #581, tickets #583 y
-#589). Lo corre una persona, contra una copia local de la base.
+partidas vigentes (`tests/consultas.py`), qué consultas se repiten y cuántos KB pesa lo que
+contesta, sin comprimir (spec #581, tickets #583 y #589; los KB, v3#198). Lo corre una persona,
+contra una copia local de la base.
 
     uv run python scripts/medir_pantallas.py --usuario control \\
         --ruta /avance/presupuesto/3/lote/7/ --ruta /programa/presupuesto/3/lote/7/ \\
@@ -35,6 +36,9 @@ El tiempo en la base se toma alrededor de cada consulta, con el mismo reloj que 
 petición: el que anota Django viene redondeado al milisegundo, y cientos de consultas chicas
 sumarían cero. Las consultas contadas incluyen los puntos de guardado de cada `atomic` de la
 vista, porque todo corre dentro de la transacción del script.
+
+El cliente de pruebas pide a `testserver`: fuera de pytest, ponlo en `ALLOWED_HOSTS`
+(`ALLOWED_HOSTS=localhost,127.0.0.1,testserver`) o ninguna ruta abre y todas salen «sin datos».
 """
 
 import argparse
@@ -72,6 +76,7 @@ class Fila:
     arboles: int = 0
     lecturas: int = 0
     repetidas: list[tuple[str, int]] = field(default_factory=list)
+    kb: float = 0.0  # lo que pesa la respuesta, sin comprimir
     sin_datos: str = ""
 
 
@@ -97,6 +102,7 @@ class _Corrida:
     segundos: float
     en_la_base: float  # segundos
     consultas: list["Consulta"]  # el SQL de cada una y lo que trajo
+    bytes: int  # los de la respuesta, sin comprimir
 
 
 class _Reloj:
@@ -268,6 +274,7 @@ def _medir_una(cliente, nombre: str, armar: Callable[[], "_Peticion"], corridas:
         arboles=conteo.arboles,
         lecturas=conteo.lecturas,
         repetidas=_repetidas([consulta.sql for consulta in ultima]),
+        kb=contadas[-1].bytes / 1024,
     )
 
 
@@ -291,7 +298,7 @@ def _una_corrida(cliente, peticion: "_Peticion") -> _Corrida | None:
         transaction.set_rollback(True)
     if respuesta.status_code != peticion.esperada:
         return None
-    return _Corrida(tardo, reloj.segundos, anotadas)
+    return _Corrida(tardo, reloj.segundos, anotadas, len(respuesta.content))
 
 
 def _captura(cliente, bucket, lote_pk: int) -> "_Peticion":
@@ -467,22 +474,23 @@ def tabla(filas: list[Fila], *, sin_jit: bool = False, base: str = "") -> str:
     """Las filas en una tabla de Markdown, para pegar en un issue."""
     encabezado = (
         f"Base `{base}`, JIT {'apagado' if sin_jit else 'encendido'}. Tiempos en ms; "
-        "las consultas, los árboles y las lecturas, de la última corrida.\n\n"
+        "las consultas, los árboles, las lecturas y los KB (sin comprimir), de la última "
+        "corrida.\n\n"
         "| Pantalla | Corridas | Mediana | Consultas | En la base | Árboles | Lecturas "
-        "de todas las partidas vigentes | Las que más se repiten |\n"
-        "|---|---:|---:|---:|---:|---:|---:|---|\n"
+        "de todas las partidas vigentes | Las que más se repiten | KB |\n"
+        "|---|---:|---:|---:|---:|---:|---:|---|---:|\n"
     )
     renglones = []
     for fila in filas:
         if fila.sin_datos:
-            vacias = " | " * 6
+            vacias = " | " * 7
             renglones.append(f"| {_celda(fila.pantalla)} | {fila.sin_datos}{vacias} |")
             continue
         repetidas = "<br>".join(f"`{_celda(sql)}` ×{n}" for sql, n in fila.repetidas)
         renglones.append(
             f"| {_celda(fila.pantalla)} | {fila.corridas} | {fila.mediana_ms:.0f} "
             f"| {fila.consultas} | {fila.en_la_base_ms:.0f} | {fila.arboles} | {fila.lecturas} "
-            f"| {repetidas} |"
+            f"| {repetidas} | {fila.kb:.1f} |"
         )
     return encabezado + "\n".join(renglones)
 
