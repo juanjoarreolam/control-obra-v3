@@ -13,7 +13,7 @@ autorizar quien edita el almacén, y regresa a Existencias (o a Ajustes, para qu
 almacén: lo autoriza quien autoriza ajustes); el conteo físico (`AJUSTES`), a Ajustes.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from django import forms
@@ -27,7 +27,7 @@ from django.views.decorators.http import require_POST
 
 from almacen import acceso, ajustes, conteos, libro, otra_unidad, unidades
 from almacen.acceso import AJUSTES, ALMACEN, INVENTARIO_INICIAL
-from almacen.cifras import cifra, exacta, sin_coma_de_miles
+from almacen.cifras import cifra, con_sus_decimales, exacta, sin_coma_de_miles
 from almacen.forms import elegibles_al_reabrir
 from almacen.forms_ajustes import FormularioDeAjuste, UnidadesDelConteo, lo_contado
 from almacen.models import (
@@ -37,9 +37,11 @@ from almacen.models import (
     EstadoDeConteo,
     RenglonDeConteo,
     TipoDeDocumento,
+    UnidadDeCompra,
 )
 from cuentas import enviados
 from cuentas.acciones import Accion
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
@@ -52,6 +54,7 @@ _TOPE_DE_LA_BUSQUEDA = 30
 # Lo contado se valida como cualquier cantidad de un formulario: sin NaN, infinitos ni más
 # dígitos de los que cabe en el renglón.
 _CONTADO = forms.DecimalField(required=False, max_digits=24, decimal_places=10)
+_GUARDADO = "Se guardó lo contado."
 # La pantalla a la que regresa cada conteo: la de su familia (su vista y su nombre en la miga).
 _PANTALLA_DE_LA_FAMILIA = {
     INVENTARIO_INICIAL: ("almacen:existencias", "Existencias"),
@@ -220,32 +223,57 @@ class _Renglon:
     unidad: BoundField  # el selector de la unidad en que se captura
     otra_unidad: str  # «Otra unidad…» sin JavaScript; vacío si no da de alta unidades
     contado: str  # lo contado, ya formateado para el campo
+    tenia: str | None  # lo que muestra, para el campo oculto (`_lo_que_tenia`); None: no se sabe
+    cambio: str = ""  # qué dice ahora, si otra persona lo cambió mientras se capturaba
     ajuste: Ajuste | None = None
     importe: Decimal | None = None
 
 
+@dataclass
+class _Escrito:
+    """Lo que una persona mandó en un renglón que no se guardó, para volver a pintarlo."""
+
+    contado: str
+    unidad: UnidadDeCompra | None
+    tenia: str | None
+    cambio: bool = False  # no se guardó porque otra persona lo cambió
+
+
 def conteo(request, pk):
-    """Captura del conteo (mientras se captura y quien lo captura) o sus diferencias."""
+    """Captura del conteo (mientras se captura y quien lo captura) o sus diferencias. Al capturar,
+    cada renglón manda lo que mostraba (`tenia-<renglón>`, `_lo_que_tenia`), también si estaba sin
+    contar: lo que la persona no tocó no se reescribe y, si otra cambió lo mismo, no se guarda ese
+    renglón y la pantalla vuelve con lo escrito (`_capturar`)."""
     conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
     obra = conteo.obra
     edita = acceso.del_conteo(conteo).exigir(request.user, obra)
-    captura = conteo.estado == EstadoDeConteo.CAPTURANDO and edita
     if request.method == "POST":
-        if not captura:
+        if not (conteo.estado == EstadoDeConteo.CAPTURANDO and edita):
             raise PermissionDenied
         return _capturar(request, conteo)
+    return _pantalla(request, conteo, edita=edita)
+
+
+def _pantalla(request, conteo: Conteo, *, edita: bool, escritos: dict[int, _Escrito] | None = None):
+    """La pantalla del conteo como está ahora. `escritos` ({pk del renglón: lo que se mandó}), al
+    volver de un envío: esos renglones conservan lo escrito y lo que mostraban al abrir; el que otra
+    persona cambió dice lo de ahora y lo da por mostrado, así que reenviado gana lo escrito."""
+    obra = conteo.obra
+    captura = conteo.estado == EstadoDeConteo.CAPTURANDO and edita
+    escritos = escritos or {}
     renglones = list(conteo.renglones.select_related("insumo", "unidad_de_compra"))
     insumos = [r.insumo for r in renglones]
     # Uno ya contado arranca en su unidad, aunque haya dejado de aplicar; uno sin contar, en la
-    # última con que se contó.
+    # última con que se contó; uno que vuelve sin guardarse, en la que se mandó.
     ultimas = unidades.por_omision(insumos, TipoDeDocumento.CONTEO)
+    elegidas = {
+        r.pk: r.unidad_de_compra if r.contado is not None else ultimas.get(r.insumo_id)
+        for r in renglones
+    } | {pk: escrito.unidad for pk, escrito in escritos.items()}
     selectores = UnidadesDelConteo(
         renglones=renglones,
         unidades=unidades.por_insumo(insumos),
-        elegidas={
-            r.pk: r.unidad_de_compra if r.contado is not None else ultimas.get(r.insumo_id)
-            for r in renglones
-        },
+        elegidas=elegidas,
     )
     enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
@@ -253,12 +281,15 @@ def conteo(request, pk):
     importes = conteos.importes(conteo) if ve_costos and hechos else None
     filas = []
     for r in renglones:
+        escrito = escritos.get(r.pk)
         fila = _Renglon(
             r,
             selectores[f"u-{r.pk}"],
             enlaces.get(r.insumo_id, ""),
             # Tal cual se guardó: redondeado, guardarlo otra vez lo contaría de nuevo.
-            exacta(r.contado),
+            contado=escrito.contado if escrito else exacta(r.contado),
+            tenia=escrito.tenia if escrito and not escrito.cambio else _lo_que_tenia(r),
+            cambio=_lo_de_ahora(r) if escrito and escrito.cambio else "",
             ajuste=hechos.get(r.insumo_id),
         )
         if fila.ajuste and importes is not None:
@@ -358,13 +389,56 @@ def rechazar_conteo(request, pk):
     return redirect(conteos.enlace(conteo))
 
 
+def _lo_que_tenia(r: RenglonDeConteo) -> str:
+    """Lo que muestra un renglón, en un solo campo oculto: `insumo:cantidad:pk de la unidad`
+    («31:40:7»; en la de Opus, «31:40:»; sin contar, «31::»)."""
+    cantidad = exacta(r.contado)
+    return f"{r.insumo_id}:{cantidad}:{(r.unidad_de_compra_id or '') if cantidad else ''}"
+
+
+def _leer_lo_que_tenia(tenia: str | None, r: RenglonDeConteo):
+    """Lo que mostraba el renglón (`conteos.lo_que_dice`), de su campo oculto; `NO_SE_SABE` si no
+    llegó (una pantalla abierta antes de que existiera), no se lee o es de otro insumo."""
+    partes = (tenia or "").split(":")
+    if len(partes) != 3 or enviados.entero(partes[0]) != r.insumo_id:
+        return NO_SE_SABE
+    _, cantidad, unidad = partes
+    try:
+        cantidad = _CONTADO.clean(cantidad)
+    except ValidationError:
+        return NO_SE_SABE
+    unidad_pk = enviados.entero(unidad)
+    if unidad and unidad_pk is None:
+        return NO_SE_SABE
+    return conteos.lo_que_dice(cantidad, unidad_pk)
+
+
+def _lo_de_ahora(r: RenglonDeConteo) -> str:
+    if r.contado is None:
+        return "ahora está sin contar"
+    return f"ahora dice {con_sus_decimales(r.contado)} {r.unidad}"
+
+
+def _unidad_que_mostraba(r: RenglonDeConteo, unidad_pk: str, mostraba) -> UnidadDeCompra | None:
+    """La unidad que manda el renglón si es la que mostraba, aunque ya no se pueda elegir: dejó de
+    aplicar y otra persona lo contó en otra. Así se juzga: sin tocar o en conflicto."""
+    if mostraba in (NO_SE_SABE, None) or mostraba[1] != enviados.entero(unidad_pk):
+        return None
+    suyas = UnidadDeCompra.objects.filter(clave=r.insumo.clave).select_related("del_catalogo")
+    return enviados.elegido(suyas, unidad_pk)
+
+
 def _capturar(request, conteo: Conteo):
-    """Lee lo capturado (`c-<renglón>` y `u-<renglón>`, de los renglones que vienen) y lo guarda
-    con `conteos.capturar`. Después, con `quitar`, quita ese renglón (lo tecleado en él no se
-    lee); con `accion=agregar`, lleva a «Agregar al conteo»; con `accion=terminar` y sin errores,
-    lo termina (`conteos.terminar`): se envía a autorizar o, sin diferencias, se cierra. Quitar y
-    agregar siguen aunque otro renglón no se guarde: lo que no se pudo guardar se avisa con los
-    mensajes de «Guardar»."""
+    """Lee lo capturado (`c-<renglón>`, `u-<renglón>` y lo que mostraba, `tenia-<renglón>`, de los
+    renglones que vienen) y lo guarda con `conteos.capturar`. Después, con `quitar`, quita ese
+    renglón (lo tecleado en él no se lee); con `accion=agregar`, lleva a «Agregar al conteo»; con
+    `accion=terminar` y sin errores, lo termina (`conteos.terminar`): se envía a autorizar o, sin
+    diferencias, se cierra. Quitar y agregar siguen aunque otro renglón no se guarde: lo que no se
+    pudo guardar se avisa con los mensajes de «Guardar».
+
+    Si otra persona cambió un renglón que esta también, ese no se guarda ni se termina el conteo, y
+    al guardar o terminar la pantalla vuelve sin redirigir (`_pantalla`), para no perder lo escrito:
+    ni en ese renglón ni en los que no se leyeron."""
     destino = conteos.enlace(conteo)
     quitar = request.POST.get("quitar")
     por_quitar = (
@@ -377,26 +451,34 @@ def _capturar(request, conteo: Conteo):
     ]
     de_cada_insumo = unidades.por_insumo([r.insumo for r in renglones])
     errores = []
-    capturado = {}
+    capturado, mostrado, escritos = {}, {}, {}
     for r in renglones:
         campo = f"c-{r.pk}"
         if campo not in request.POST:
             continue
         texto = sin_coma_de_miles(request.POST[campo])
         unidad_pk = request.POST.get(f"u-{r.pk}", "")
+        tenia = request.POST.get(f"tenia-{r.pk}")
+        mostraba = _leer_lo_que_tenia(tenia, r)
         elegibles = elegibles_al_reabrir(de_cada_insumo.get(r.insumo_id, []), lo_contado(r))
-        unidad = elegibles.get(unidad_pk)
+        unidad = elegibles.get(unidad_pk) or _unidad_que_mostraba(r, unidad_pk, mostraba)
         if unidad_pk and unidad is None:
             # Una que no se puede elegir en el renglón no se lee como la de Opus.
             errores.append(f"{r.insumo.descripcion}: esa unidad no es del insumo.")
             continue
+        escritos[r.pk] = _Escrito(request.POST[campo], unidad, tenia)
         try:
             capturado[r] = (_CONTADO.clean(texto), unidad)
         except ValidationError:
             errores.append(f"{r.insumo.descripcion}: «{texto}» no es una cantidad.")
-    errores += conteos.capturar(request.user, conteo, capturado)
+        if mostraba is not NO_SE_SABE:
+            mostrado[r] = mostraba
+    captura = conteos.capturar(request.user, conteo, capturado, mostrado)
+    errores += captura.errores
     for error in errores:
         messages.error(request, error)
+    if captura.cambiaron:
+        messages.warning(request, aviso_de_cambios(len(captura.cambiaron), "renglón"))
     if por_quitar is not None:
         try:
             conteos.quitar(request.user, por_quitar)
@@ -405,10 +487,16 @@ def _capturar(request, conteo: Conteo):
         return redirect(destino)
     if request.POST.get("accion") == "agregar":
         return redirect("almacen:agregar_al_conteo", conteo.pk)
+    if captura.cambiaron:
+        if captura.guardo and not errores:
+            messages.success(request, _GUARDADO)
+        return _pantalla(
+            request, conteo, edita=True, escritos=_los_que_no_se_guardaron(escritos, captura)
+        )
     if errores:
         return redirect(destino)
     if request.POST.get("accion") != "terminar":
-        messages.success(request, "Se guardó lo contado.")
+        messages.success(request, _GUARDADO)
         return redirect(destino)
     try:
         conteos.terminar(request.user, conteo)
@@ -421,6 +509,19 @@ def _capturar(request, conteo: Conteo):
     else:
         messages.success(request, f"Se envió el {nombre}. Falta que lo autoricen.")
     return redirect(destino)
+
+
+def _los_que_no_se_guardaron(
+    escritos: dict[int, _Escrito], captura: conteos.Captura
+) -> dict[int, _Escrito]:
+    """Los renglones que vuelven con lo que se mandó: el que otra persona cambió, el que no se tocó
+    y el que dio error. Los guardados, y los que ya decían lo mismo, vuelven como están ahora."""
+    vuelven = {}
+    for pk, escrito in escritos.items():
+        juicio = captura.juicios.get(pk)
+        if juicio not in (Juicio.SE_GUARDA, Juicio.YA_LO_DICE):
+            vuelven[pk] = replace(escrito, cambio=juicio == Juicio.OTRO_LO_CAMBIO)
+    return vuelven
 
 
 def _fila(usuario, ajuste: Ajuste, importes: dict, *, para_autorizar=True) -> _Ajuste:
