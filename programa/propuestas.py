@@ -14,7 +14,9 @@ guarda, edita y envía `compras` (`compras.propuestas`, `compras.requisiciones`)
 En una obra que comparte almacén (`almacen.almacenes.comun`) la existencia **no** se resta: las
 obras del almacén contarían con el mismo material y todas pedirían de menos. Queda la necesidad
 menos lo pedido sin recibir de esa obra; la propuesta lo guarda (`compras.propuestas.crear`,
-`resta_existencia`) y su pantalla enseña cuánto hay para que el residente decida. La cantidad va
+`resta_existencia`) y su pantalla enseña cuánto hay para que el residente decida. Mientras se
+genera, la obra no cambia de almacén (`almacenes.compartir`): la existencia que se lee es la del
+almacén con que se decidió si se resta. La cantidad va
 exacta: a los decimales de la captura la pasa cada renglón, según el saldo de su partida
 (`compras.propuestas`). El insumo que a `DECIMALES` (los de la captura) queda en cero no entra. Lo
 requisitado que compras aún no pide **no** se resta: el ADR manda esa fórmula y la propuesta solo
@@ -61,6 +63,7 @@ import datetime
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db import transaction
 from django.urls import reverse
 
 from almacen import almacenes
@@ -107,16 +110,21 @@ def _parte(cantidad: Decimal, pide: Decimal, total: Decimal) -> Decimal:
     return hacia_abajo(min(a_diez_decimales(cantidad * pide / total), pide), 10)
 
 
+@transaction.atomic
 def generar(
     obra, semana: Semana, *, reemplazar: bool = False, hoy: datetime.date | None = None
 ) -> Requisicion:
     """Arma la propuesta de la `semana`. Con el saldo inicial de avance de la obra abierto,
     `compras.propuestas.PropuestaRechazada` con `reglas.SALDO_ABIERTO`, antes que nada. Si ya
     hay una, `compras.propuestas.YaHayPropuesta` salvo con `reemplazar` (la anterior se descarta
-    con sus ediciones); si no queda nada que proponer, `compras.propuestas.PropuestaRechazada`."""
+    con sus ediciones); si no queda nada que proponer, `compras.propuestas.PropuestaRechazada`.
+
+    Comparte la liga de la obra con su almacén antes de leer nada de él: si la están conectando o
+    separando, espera; y quien la quiera mover espera a que la propuesta quede."""
     if not reglas.avance_conocido(obra):
         raise PropuestaRechazada(reglas.SALDO_ABIERTO)
-    # Una sola lectura: con ella se hace la cuenta y es lo que la propuesta guarda.
+    almacenes.compartir([obra.pk])
+    # Con esto se hace la cuenta y es lo que la propuesta guarda.
     resta_existencia = almacenes.comun(obra) is None
     renglones, necesidades = propuestos(obra, semana, resta_existencia=resta_existencia, hoy=hoy)
     return propuestas.crear(

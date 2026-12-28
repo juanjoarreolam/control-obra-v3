@@ -8,6 +8,7 @@ del Edificio 1. Hoy es el martes 20/10/2026 (`conftest`)."""
 from decimal import Decimal as D
 
 import pytest
+from django.db import transaction
 from django.urls import reverse
 
 from almacen import almacenes, libro, unidades
@@ -21,6 +22,7 @@ from obras.tests.utiles import crear_administrador
 from presupuesto.models import InsumoPorUnidad
 from programa import propuestas, semanas
 from programa.tests.utiles import programar, semana
+from tests import hilos
 from tests.elementos import elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
@@ -234,6 +236,22 @@ def test_cada_insumo_dice_lo_suyo_y_sin_existencia_lo_dice(client, etapa_1, etap
     assert nota("EQ-REV") == "Hoy no hay existencia en el almacén común. La propuesta no la resta."
 
 
+def test_una_existencia_que_se_lee_como_cero_dice_que_no_hay(client, etapa_1, etapa_2):
+    # Un resto de convertir unidades, menor que los decimales de la pantalla, se leería «Hay 0».
+    _entran(etapa_1, "0.00004")
+    _entran(etapa_1, "0.0001", "MAT-ARE")
+    assert libro.existencia(etapa_2.insumo("MAT-CEM")) == D("0.00004")
+    propuesta = _generar(etapa_2)
+
+    assert _nota(_pagina(client, etapa_2, propuesta)) == (
+        "Hoy no hay existencia en el almacén común. La propuesta no la resta."
+    )
+    # Control: lo menos que la pantalla alcanza a decir.
+    assert _nota(_pagina(client, etapa_2, propuesta, "MAT-ARE")) == (
+        "Hay 0.0001 m3 en el almacén común: no se restaron."
+    )
+
+
 def test_la_nota_sale_en_todas_las_vistas_de_la_propuesta(client, etapa_1, etapa_2):
     _entran(etapa_1, "50")
     propuesta = _generar(etapa_2)
@@ -346,6 +364,47 @@ def test_la_propuesta_de_la_obra_que_se_separa_sigue_diciendo_la_verdad(client, 
     nueva = _generar(etapa_2, reemplazar=True)
     assert _propone(nueva)["MAT-CEM"] == D("65")
     assert _sin_nota(_pagina(client, etapa_2, nueva))
+
+
+# Conectar mientras se genera: la obra no cambia de almacén entre que se decide si se resta la
+# existencia y que se lee, así que nunca se resta la común sin decirlo.
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_conectar_la_obra_mientras_se_genera_espera_a_la_propuesta(monkeypatch, etapa_1):
+    _entran(etapa_1, "50")
+    sola = _obra("Cumbres Etapa 2", "-2")
+    _entran(sola, "5")
+
+    # Se detiene en cuanto pregunta si la obra comparte, y todavía no.
+    detenida = hilos.detener(monkeypatch, almacenes, "comun")
+    genera, conecta = hilos.la_segunda_espera(
+        detenida, lambda: _generar(sola), lambda: _surte_tambien_a(etapa_1.obra, sola.obra)
+    )
+    propuesta = genera.resultado()
+    conecta.resultado()
+
+    # La de antes de conectarla: restó los 5 suyos y no los 50 del almacén común.
+    assert _propone(propuesta) == {"MAT-CEM": D("75"), **LO_DEMAS}
+    assert de_compras.sin_restar(propuesta, sola.insumo("MAT-CEM")) is None
+    assert almacenes.de(sola.obra) == almacenes.de(etapa_1.obra)
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_generar_mientras_se_conecta_la_obra_espera_y_ya_no_resta(etapa_1):
+    _entran(etapa_1, "50")
+    sola = _obra("Cumbres Etapa 2", "-2")
+
+    with transaction.atomic():
+        _surte_tambien_a(etapa_1.obra, sola.obra)
+        genera = hilos.en_otro_hilo(lambda: _generar(sola))
+        hilos.esperan_un_candado(1)
+    propuesta = genera.resultado()
+
+    assert _propone(propuesta) == {"MAT-CEM": D("80"), **LO_DEMAS}
+    assert de_compras.sin_restar(propuesta, sola.insumo("MAT-CEM")) == de_compras.SinRestar(
+        D("50"), comun=True
+    )
 
 
 # El programa de suministros.
