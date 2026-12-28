@@ -254,7 +254,7 @@ def test_contabilidad_y_direccion_lo_abren_desde_pagos(client, c, quien):
 
 
 def _contratos(obra) -> str:
-    """La liga a los contratos de la obra, la que queda en el menú de Contratistas."""
+    """La liga a los contratos de la obra, la que queda en el menú, «Contratos»."""
     return f'href="{reverse("subcontratos:contratos", args=[obra.pk])}"'
 
 
@@ -299,7 +299,7 @@ def test_es_de_consulta_enviar_da_403(client, c):
     assert client.get(URL).status_code == 200  # control
 
 
-# Sale del menú de Contratistas; el contrato sigue mostrando sus retenciones.
+# Sale del menú de la obra; el contrato sigue mostrando sus retenciones.
 
 
 def test_el_menu_de_la_obra_ya_no_lleva_lo_retenido_para_nadie(client, c):
@@ -307,7 +307,7 @@ def test_el_menu_de_la_obra_ya_no_lleva_lo_retenido_para_nadie(client, c):
         for menu in _menus(client, usuario, c)[1:]:
             assert "Lo retenido" not in menu
         for obra, menu in zip((c.arboleda, c.cumbres), _menus(client, usuario, c)[1:], strict=True):
-            assert _contratos(obra) in menu  # control: el menú de Contratistas sí sale
+            assert _contratos(obra) in menu  # control: la de los contratos sí sale
     with pytest.raises(NoReverseMatch):
         reverse("subcontratos:retenido", args=[c.arboleda.pk])
     # Control: contabilidad lo encuentra en Pagos.

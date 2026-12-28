@@ -344,7 +344,7 @@ def test_el_detalle_muestra_lo_devengado_de_lo_que_salio_y_lo_que_se_ve_suma_el_
     assert _cifra(de_pb, "monto-del-renglon") == "$40,000.00"
     assert muestra_monto(elemento(html, "[data-total-del-alcance]"), D("85000"))
     por_que = _texto(elemento(html, "[data-por-que-no-baja]"))
-    assert "por lo devengado hasta el paso con que salió" in por_que
+    assert "por lo devengado hasta el avance con que salió" in por_que
 
 
 def test_el_renglon_con_una_parte_afuera_suma_lo_que_sigue_y_lo_devengado(

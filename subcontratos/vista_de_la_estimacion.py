@@ -1,7 +1,7 @@
 """Los renglones de una estimación de subcontrato como los pintan el borrador y el impreso
 (spec #329): agrupados por lote o, sin lote, por la etiqueta de ubicación de su partida.
 
-    agrupada(contenido, *, con_montos) -> EstimacionAgrupada
+    agrupada(contenido, *, con_montos, liga_al_avance=False) -> EstimacionAgrupada
 
 `contenido` es `estimaciones.borrador(...)` o `estimaciones.de(...)`, con los renglones ya en su
 orden (por lote, sin lote al final y, en cada uno, en el orden del árbol): aquí solo se agrupa.
@@ -15,6 +15,8 @@ orden (por lote, sin lote al final y, en cada uno, en el orden del árbol): aqu�
   presupuesto, cada uno agrupa los suyos y la banda dice «presupuesto › etiqueta».
 - `con_montos` (ver costos): cada grupo lleva su subtotal y la estimación su total (la suma de
   sus renglones, lo que bajó en negativo); sin él, son None y el pie no se pinta.
+- `liga_al_avance` (quien mira abre el avance de la obra): el % al fin del periodo lleva a la
+  partida en ese lote, donde están sus capturas, con quién, comentario y fotos.
 """
 
 import dataclasses
@@ -36,9 +38,12 @@ class GrupoDeLaEstimacion:
 class EstimacionAgrupada:
     grupos: list[GrupoDeLaEstimacion]
     total: Decimal | None  # None sin costos
+    liga_al_avance: bool = False
 
 
-def agrupada(contenido: Contenido, *, con_montos: bool) -> EstimacionAgrupada:
+def agrupada(
+    contenido: Contenido, *, con_montos: bool, liga_al_avance: bool = False
+) -> EstimacionAgrupada:
     subtotal = _suma if con_montos else None
     con_lote = [r for r in contenido.renglones if r.lote is not None]
     sin_lote = [r for r in contenido.renglones if r.lote is None]
@@ -59,7 +64,8 @@ def agrupada(contenido: Contenido, *, con_montos: bool) -> EstimacionAgrupada:
             if subtotal is not None:
                 grupo = dataclasses.replace(grupo, subtotal=subtotal(grupo.filas))
             grupos.append(GrupoDeLaEstimacion(grupo, None))
-    return EstimacionAgrupada(grupos, _suma(contenido.renglones) if con_montos else None)
+    total = _suma(contenido.renglones) if con_montos else None
+    return EstimacionAgrupada(grupos, total, liga_al_avance)
 
 
 def _etiqueta(renglon: Renglon) -> str:

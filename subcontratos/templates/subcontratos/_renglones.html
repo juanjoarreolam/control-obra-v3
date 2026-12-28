@@ -1,12 +1,12 @@
-{% comment %}Los renglones de una estimación de subcontrato agrupados (`vista_de_la_estimacion.agrupada`): una tabla, un grupo por lote (su banda con la manzana y la etapa) o, sin lotes, por etiqueta de ubicación; a quien ve costos, el subtotal de cada grupo y el total. {% include "subcontratos/_renglones.html" with agrupada=agrupada %}{% endcomment %}
+{% comment %}Los renglones de una estimación de subcontrato agrupados (`vista_de_la_estimacion.agrupada`): una tabla, un grupo por lote (su banda con la manzana y la etapa) o, sin lotes, por etiqueta de ubicación; a quien ve costos, el subtotal de cada grupo y el total; a quien abre el avance, el % al fin del periodo lleva a la partida en ese lote, con sus capturas. {% include "subcontratos/_renglones.html" with agrupada=agrupada %}{% endcomment %}
 {% load del_avance del_subcontrato %}{% if agrupada.grupos %}
   <div class="tabla tabla--estimados" data-renglones-de-la-estimacion>
     <table>
       <thead>
         <tr>
           <th scope="col">Partida</th>
-          <th scope="col" class="numero">Paso estimado</th>
-          <th scope="col" class="numero">Paso al fin del periodo</th>
+          <th scope="col" class="numero">Avance ya estimado</th>
+          <th scope="col" class="numero">Avance al fin del periodo</th>
           <th scope="col" class="numero">Precio</th>
           <th scope="col" class="numero">Importe</th>
         </tr>
@@ -17,8 +17,8 @@
           {% for r in grupo.filas %}
             <tr data-renglon>
               <td class="estimados__partida"><strong data-nombre-de-la-partida>{{ r.partida.nombre }}</strong> <span class="tenue">{{ r.partida.presupuesto.nombre }}</span></td>
-              <td data-etiqueta="Paso estimado" class="numero estimados__dato">{{ r.anterior|porciento }}</td>
-              <td data-etiqueta="Paso al fin del periodo" class="numero estimados__dato">{{ r.paso|porciento }}{% if r.incremento < 0 %} <span class="etiqueta etiqueta--falta">bajó</span>{% endif %}</td>
+              <td data-etiqueta="Avance ya estimado" class="numero estimados__dato">{{ r.anterior|porciento }}</td>
+              <td data-etiqueta="Avance al fin del periodo" class="numero estimados__dato">{% if agrupada.liga_al_avance %}<a href="{% url 'avance:partida' r.partida.pk %}{% if r.lote %}?lote={{ r.lote.pk }}{% endif %}">{{ r.paso|porciento }}</a>{% else %}{{ r.paso|porciento }}{% endif %}{% if r.incremento < 0 %} <span class="etiqueta etiqueta--falta">bajó</span>{% endif %}</td>
               <td data-etiqueta="Precio" class="numero estimados__dato">${{ r.precio|floatformat:"2g" }}</td>
               <td class="numero estimados__importe">{{ r.importe|pesos }}</td>
             </tr>
@@ -37,5 +37,5 @@
     </table>
   </div>
 {% else %}
-  <p class="vacio">Sin incrementos de paso capturados por estimar hasta el fin del periodo.</p>
+  <p class="vacio">No hay avance nuevo por estimar hasta el fin del periodo.</p>
 {% endif %}

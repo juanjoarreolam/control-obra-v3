@@ -8,7 +8,7 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li>Contratistas</li>
+        <li>Contratos</li>
         {% if ve_contrato %}<li><a href="{% url 'subcontratos:contrato' contrato.pk %}">Contrato {{ contrato.folio }}</a></li>{% endif %}
         <li><span aria-current="page">Pagos</span></li>
       </ol>

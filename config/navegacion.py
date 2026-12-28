@@ -296,7 +296,7 @@ GRUPOS_DE_LA_OBRA = {
     "Avance": "avance",
     "Programa": "programa",
     "Cobro al cliente": "cobro",
-    "Contratistas": "contrato",
+    "Contratos": "contrato",
     "Mano de obra": "personas",
     "Reportes": "reporte",
 }
@@ -510,12 +510,12 @@ MENU_DE_LA_OBRA = (
         ),
     ),
     Fila(
-        "Contratistas",
-        "Subcontratos y destajos",
+        # «Contratistas» es el catálogo, en Administración.
+        "Contratos",
+        "Contratos",
         "contrato",
         "subcontratos:contratos",
         de_subcontratos.CONTRATOS.abre,
-        corto="Contratistas",
         tambien=(
             "subcontratos:contrato",
             "subcontratos:datos",

@@ -1172,7 +1172,7 @@ autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
 ### Contratos con contratistas
 
-En **Contratistas → Subcontratos y destajos** de la obra (`subcontratos:contratos`), control de
+En **Contratos** de la obra (`subcontratos:contratos`), control de
 obra o el residente (`subcontratos.editar`, viendo costos) dan de alta el **contrato con
 contratista**: subcontrato o destajo, contratista, % de IVA, sus **retenciones al contratista**
 (ninguna o varias, cada una con nombre, que no se repite en el contrato sin distinguir

@@ -423,7 +423,7 @@ def test_la_lista_de_recepciones_marca_recepciones_y_su_atajo(client, mundo):
     assert marcadas(_barra(html)) == ["Recibir"]
 
 
-# En Avance, Programa, Mano de obra y Contratistas.
+# En Avance, Programa, Mano de obra y Contratos.
 
 
 def test_cada_hoja_de_avance_marca_avance(client, mundo):
@@ -475,12 +475,13 @@ def test_la_nomina_previa_marca_nomina_semanal(client, mundo):
     assert "Pagado contra ganado" in _textos(_modulo(menu, "Mano de obra"))  # sin marca
 
 
-def test_el_contrato_con_contratista_y_sus_pantallas_marcan_subcontratos_y_destajos(client, mundo):
+def test_el_contrato_con_contratista_y_sus_pantallas_marcan_contratos(client, mundo):
     contrato = mundo.con_contratista.pk
     cimentacion = next(
         p for p in vigente.posiciones(mundo.g.presupuesto) if p.nombre == "Cimentación"
     )
     pantallas = [
+        reverse("subcontratos:contratos", args=[mundo.g.obra.pk]),
         reverse("subcontratos:contrato", args=[contrato]),
         reverse("subcontratos:alcance", args=[contrato]),
         reverse("subcontratos:renglon", args=[contrato, cimentacion.clave]),
@@ -490,11 +491,15 @@ def test_el_contrato_con_contratista_y_sus_pantallas_marcan_subcontratos_y_desta
     ]
 
     for url in pantallas:
-        menu = _menu(_pantalla(client, mundo.control, url))
+        html = _pantalla(client, mundo.control, url)
 
         # Sin «Lo retenido», que pasó a Pagos (#43), la liga es la única del módulo y se llama
-        # como él.
-        assert marcadas(menu) == ["Contratistas"], url
+        # como él. «Contratistas» es solo el catálogo de Administración.
+        assert marcadas(_menu(html)) == ["Contratos"], url
+        assert "Contratistas" not in elemento(html, "[data-migas]"), url
+
+    lista = _pantalla(client, mundo.control, pantallas[0])
+    assert texto(elemento(lista, "[data-migas]")) == f"{mundo.g.obra.nombre} Contratos"
 
 
 # Con el cobro al cliente.

@@ -8,7 +8,7 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratos</a></li>
         <li><span aria-current="page">{{ contrato.folio }}</span></li>
       </ol>
     </nav>
@@ -46,7 +46,7 @@
         {% include "_icono.html" with nombre="pendientes" %}
         <div>
           <strong id="autorizacion">Autorización</strong>
-          <span>Al autorizarlo, cada partida × lote de su alcance queda de este contratista con su avance de hoy como paso base.</span>
+          <span>Al autorizarlo, cada partida × lote de su alcance queda de este contratista con su avance de hoy como avance base.</span>
         </div>
       </div>
       <div class="acciones">
@@ -172,7 +172,7 @@
             {% endif %}
             {% include "subcontratos/_opus_a_salario_real.html" with lectura=lectura_de_opus %}
           {% endif %}
-          {% if conserva_devengado %}<p class="tenue" data-por-que-no-baja>Lo que salió con avance sigue en el monto por lo devengado hasta el paso con que salió: sacarlo no baja lo que ya se ganó.</p>{% endif %}
+          {% if conserva_devengado %}<p class="tenue" data-por-que-no-baja>Lo que salió con avance sigue en el monto por lo devengado hasta el avance con que salió: sacarlo no baja lo que ya se ganó.</p>{% endif %}
         {% else %}
           <p class="vacio">Sin alcance todavía.{% if edita %} Agrega la primera posición.{% endif %}</p>
         {% endif %}

@@ -1,7 +1,8 @@
 """Los renglones de la estimación de subcontrato agrupados (spec #329, #345): por lote, con su
 manzana y su etapa en la banda, el subtotal de cada lote y el total, en el borrador y en el
 impreso; en un contrato sin lotes, por la etiqueta de ubicación de cada partida, con el rótulo
-único para lo que no la tiene. Los montos del pie, solo para quien ve costos."""
+único para lo que no la tiene. Los montos del pie, solo para quien ve costos. El % al fin del
+periodo lleva al avance de la partida en ese lote, solo a quien abre el avance."""
 
 import re
 from decimal import Decimal as D
@@ -16,7 +17,7 @@ from presupuesto import ficha_del_lote, partidas, vigente
 from presupuesto.models import Renglon
 from presupuesto.tests.utiles import con_edificios, publicar_sintetico
 from subcontratos import contratos, estimaciones, vista_de_la_estimacion
-from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import autorizado, con_alcance, con_rol, contrato, en_lotes
 from tests.elementos import elemento, elementos
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -173,3 +174,60 @@ def test_sin_ver_costos_no_salen_subtotales_ni_total(control, por_lotes):
     # Control: con costos, los mismos grupos llevan su pie y el total.
     assert len(elementos(con_montos, "[data-subtotal-de-grupo]")) == 3
     assert muestra_monto(elemento(con_montos, "[data-total-de-la-estimacion]"), D("1522.95"))
+
+
+def _al_fin_del_periodo(html: str) -> list[tuple[str, str]]:
+    """De cada renglón, su % al fin del periodo y a dónde lleva (vacío, si a ningún lado)."""
+    celdas = [
+        elemento(r, "[data-etiqueta='Avance al fin del periodo']")
+        for r in elementos(html, "[data-renglon]")
+    ]
+    return [(_texto(c), "".join(re.findall(r'href="([^"]*)"', c))) for c in celdas]
+
+
+def test_el_porcentaje_al_fin_del_periodo_lleva_a_las_capturas_de_la_partida_en_ese_lote(
+    client, control, direccion, muros, por_lotes
+):
+    pb, n1 = muros["Muro PB"], muros["Muro N1"]
+
+    def avance(posicion, edificio: int) -> str:
+        (partida,) = en_lotes(posicion, edificio)
+        return f"{reverse('avance:partida', args=[partida.pk])}?lote={partida.lote_id}"
+
+    esperado = [
+        ("50 %", avance(pb, 1)),
+        ("25 %", avance(n1, 1)),
+        ("100 %", avance(pb, 2)),
+        ("50 %", avance(n1, 3)),
+    ]
+    assert _al_fin_del_periodo(_renglones(client, control, "borrador", por_lotes.pk)) == esperado
+    enviada = estimaciones.enviar(control, por_lotes)
+
+    html = _renglones(client, direccion, "estimacion", enviada.pk)
+
+    assert _al_fin_del_periodo(html) == esperado
+    # La liga lleva a la captura que sustenta ese %.
+    respuesta = client.get(esperado[1][1])
+    assert respuesta.status_code == 200
+    assert "25 %" in _texto(elemento(respuesta.text, "[data-historial]"))
+
+
+def test_sin_lote_la_liga_lleva_a_la_partida(client, control, sin_lotes):
+    html = _renglones(client, control, "borrador", sin_lotes.pk)
+
+    ligas = [liga for _, liga in _al_fin_del_periodo(html)]
+    assert len(ligas) == 4
+    for liga in ligas:
+        assert "?" not in liga
+        assert client.get(liga).status_code == 200
+
+
+def test_quien_no_abre_el_avance_lee_el_porcentaje_sin_liga(
+    client, obra, control, direccion, por_lotes
+):
+    enviada = estimaciones.enviar(control, por_lotes)
+    auditora = con_rol(obra, direccion, "Auditora", "subcontratos.ver", "costos.ver")
+
+    html = _renglones(client, auditora, "estimacion", enviada.pk)
+
+    assert _al_fin_del_periodo(html) == [("50 %", ""), ("25 %", ""), ("100 %", ""), ("50 %", "")]
