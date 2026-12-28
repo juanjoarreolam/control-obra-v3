@@ -88,9 +88,11 @@ con un empate), no es de un empate de una ligada y las ligadas no la dejaron fac
 Con costos, quedó facturada completa si algo le trajeron y lo que le queda no pasa de `UN_PESO`
 hacia ningún lado; sin costos, por cantidad: algo le trajeron en su unidad, nada en una unidad que
 no es segura y lo que le queda es exactamente 0. No lo está la que ya no sigue pedida sin que nada
-se le haya facturado, ni la que rebasaron por más. Al pie van los conceptos «no está en el pedido»
-de las que se suman, con su suma sin IVA y con su propio IVA, y el aviso único: cuántos conceptos
-de las ligadas no encontraron línea (sin el empate ni el anticipo).
+se le haya facturado, ni la que rebasaron por más. Con costos, al lado de «facturada completa» van
+las piezas de `cuanto_queda` (las que quedan, las que sobran o por qué no se sabe), salvo si es casi
+nada (`CuantoQueda.es_casi_nada`); sin costos, nunca. Al pie van los conceptos «no está en el
+pedido» de las que se suman, con su suma sin IVA y con su propio IVA, y el aviso único: cuántos
+conceptos de las ligadas no encontraron línea (sin el empate ni el anticipo).
 
 Las casillas y el veredicto (spec #150, enmienda al ADR 0034). Cada concepto emparejado con una
 línea o un grupo lleva tres casillas (`Casillas`): SKU, cantidad y precio, cada una con su estado
@@ -411,6 +413,12 @@ class CuantoQueda:
     def rebasa(self) -> Decimal | None:
         """Por cuánto rebasan lo que sigue pedido, o None si no lo rebasan o no se sabe."""
         return -self.cantidad if self.cantidad is not None and self.cantidad < 0 else None
+
+    @property
+    def es_casi_nada(self) -> bool:
+        """Se sabe, y no pasa de `unidades.TOPE_DEL_RESTO` (medio cuarto decimal, lo que muestran
+        las pantallas) hacia ningún lado: no se dice junto a «facturada completa»."""
+        return self.cantidad is not None and abs(self.cantidad) <= unidades.TOPE_DEL_RESTO
 
 
 @dataclass(eq=False)
