@@ -3,6 +3,7 @@ from django.urls import path
 from almacen import (
     views,
     views_ajustes,
+    views_almacenes,
     views_catalogo,
     views_salidas,
     views_traspasos,
@@ -13,6 +14,11 @@ app_name = "almacen"
 
 urlpatterns = [
     path("obra/<int:obra_pk>/existencias/", views.existencias, name="existencias"),
+    # El catálogo de almacenes (Administración).
+    path("almacenes/", views_almacenes.lista, name="almacenes"),
+    path("almacenes/<int:pk>/", views_almacenes.almacen, name="almacen"),
+    path("almacenes/<int:pk>/conectar/", views_almacenes.conectar, name="conectar_obra"),
+    path("almacenes/<int:pk>/separar/", views_almacenes.separar, name="separar_obra"),
     # El catálogo de unidades (General).
     path("catalogo-de-unidades/", views_catalogo.catalogo, name="catalogo"),
     path(

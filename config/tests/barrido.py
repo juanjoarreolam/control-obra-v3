@@ -43,6 +43,7 @@ from django.urls import Resolver404, URLResolver, get_resolver, resolve, reverse
 from django.utils import timezone
 
 import archivos
+from almacen import almacenes
 from cobro import contratos as contratos_con_el_cliente
 from cobro.models import Contrato as ContratoConElCliente
 from compras import (
@@ -69,7 +70,7 @@ from cuentas.acciones import ACCIONES_DE_ROL, Accion
 from cuentas.models import Cambio, Rol
 from obras import maistros
 from obras.asignaciones import asignar_rol
-from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
 from pagos import gastos_indirectos
 from presupuesto.models import Insumo, Lote
 from subcontratos.models import ContratoConContratista
@@ -478,8 +479,9 @@ def _para_alcanzar(admin, con_todo, obra, memoria) -> list[str]:
     recorre, con su renglón por pedir (cancelarla, cancelar lo por pedir del insumo o del renglón,
     rechazarlo), y su borrador siguiente con un insumo (quitarlo); un gasto indirecto (corregirlo,
     quitarlo), el token del script vigente (revocarlo), un maistro mayor en la obra (su ficha), un
-    anticipo del contrato con el cliente (quitarlo, sobrescribir su amortización en el borrador) y
-    la firma de autorización de la obra (quitarla). Da el lote elegido de la requisición enviada,
+    anticipo del contrato con el cliente (quitarlo, sobrescribir su amortización en el borrador),
+    la firma de autorización de la obra (quitarla) y otras dos obras, sin movimientos, con un mismo
+    almacén (separarlas). Da el lote elegido de la requisición enviada,
     donde se cancela y se rechaza su renglón: se abre con su consulta."""
     borrador = requisiciones.borrador_de(con_todo, obra)
     partida = RenglonDeRequisicion.objects.filter(requisicion__obra=obra).first().partida
@@ -501,6 +503,8 @@ def _para_alcanzar(admin, con_todo, obra, memoria) -> list[str]:
     )
     ficha = _subida(memoria, firmas_de_autorizacion.prefijo(obra), archivos.FIRMAS)
     firmas_de_autorizacion.guardar(admin, obra, cargo="Director de obra", ficha=ficha)
+    etapa_1, etapa_2 = crear_obra("Alameda Etapa 1"), crear_obra("Alameda Etapa 2")
+    almacenes.conectar(admin, etapa_2, almacenes.de(etapa_1))
     renglon = borrador.renglones.get(insumo=cemento)
     lote = urlencode({"insumo": cemento.pk, "lote": por_insumo.clave_del_lote(renglon)})
     return [f"{reverse('compras:requisicion', args=[borrador.pk])}?{lote}"]

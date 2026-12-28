@@ -694,7 +694,10 @@ def contexto(request, obra_de_la_vista=None) -> dict:
 
     administracion = Grupo("Administración", icono="ajuste")
     if puede(usuario, Accion.ADMINISTRAR_OBRAS):
-        administracion.ligas.append(Ir("Obras", reverse("obras:lista"), exacta=True))
+        administracion.ligas += [
+            Ir("Obras", reverse("obras:lista"), exacta=True),
+            Ir("Almacenes", reverse("almacen:almacenes")),
+        ]
     if puede(usuario, Accion.ADMINISTRAR_EMPRESAS):
         administracion.ligas.append(Ir("Empresas", reverse("compras:empresas")))
     if puede(usuario, Accion.ADMINISTRAR_OBRAS):
