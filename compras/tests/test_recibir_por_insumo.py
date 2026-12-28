@@ -71,6 +71,19 @@ def _campo(renglon: str) -> str:
     return nombre
 
 
+def test_el_nombre_de_cada_campo_dice_de_que_insumo_es(client, almacenista, pedido):
+    """Lo que oye el lector de pantalla empieza con lo que se ve: «Llegó (bulto)»."""
+    client.force_login(almacenista)
+
+    insumos = _insumos(_pantalla(client, pedido))
+
+    assert {d: re.search(r'aria-label="(Llegó[^"]*)"', r).group(1) for d, r in insumos.items()} == {
+        "Cemento gris": "Llegó (bulto): Cemento gris",
+        "Arena": "Llegó (m3): Arena",
+    }
+    assert ">Llegó (bulto)</label>" in insumos["Cemento gris"]
+
+
 def _recibir(client, pedido, archivos_en_memoria, llegan: dict[str, str]):
     """Lo que hace el almacenista en Recibir: abre el formulario (con su token,
     `tests.envio.envio_al_abrir`), escribe lo que llegó de cada insumo ({descripción: cantidad}) y

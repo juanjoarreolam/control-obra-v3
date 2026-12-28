@@ -109,13 +109,20 @@ class FormularioDeRecepcion(doble_envio.ConToken):
         self._falta = recepciones.por_recibir([r for r, _ in renglones], self._recibido)
         self._insumos = insumos_del_pedido(renglon for renglon, _ in renglones)
         for insumo in self._insumos:
+            llego = f"Llegó ({insumo.unidad})"
             self.fields[f"cantidad-{insumo.clave}"] = forms.DecimalField(
                 required=False,
                 min_value=Decimal(0),
                 max_digits=24,
                 decimal_places=10,
-                label=f"Llegó ({insumo.unidad})",
-                widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
+                label=llego,
+                widget=forms.NumberInput(
+                    attrs={
+                        "inputmode": "decimal",
+                        "step": "any",
+                        "aria-label": f"{llego}: {insumo.descripcion}",
+                    }
+                ),
             )
             if not insumo.es_de_la_bolsa:
                 self.fields[f"directo-{insumo.clave}"] = forms.BooleanField(
