@@ -223,7 +223,7 @@ en los argumentos de ningún programa.
       copia no lo trae: haz la lista con quien da de alta a los usuarios.
 
       ```bash
-      docker run --rm -i "$(sed -n 's/^FROM //p' respaldos/Dockerfile)" pg_restore --data-only --table=cuentas_cambio --file=- < ~/control-obra-restauracion/antes-de-restaurar-….dump | grep -E 'Cambió a |Restableció la contraseña|Quitó a | rol |token del script'
+      docker run --rm -i "$(sed -n 's/^FROM //p' respaldos/Dockerfile)" pg_restore --data-only --table=cuentas_cambio --file=- < ~/control-obra-restauracion/antes-de-restaurar-….dump | grep -E 'Dio de baja a |Cambió a |Restableció la contraseña|Quitó a | rol |token del script'
       ```
 
    2. Desactiva a quien se dio de baja, a quien se le quitó un rol o dejó de ser administrador y a

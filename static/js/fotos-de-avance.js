@@ -22,8 +22,9 @@
 // rejilla-de-avance.js).
 //
 // Las fotos agregadas no sobreviven a una página que se carga otra vez al volver con «Atrás» (la
-// caché del navegador sí las conserva): si las había, el estado lo dice. Solo se anota cuántas
-// eran, en la pestaña (sessionStorage); las fotos no se guardan.
+// caché del navegador sí las conserva): si las había, el estado lo dice. Si ya se habían enviado,
+// dice eso: quizá la captura ya quedó, y repetirla la duplicaría. Solo se anota cuántas eran y si
+// se enviaron, en la pestaña (sessionStorage); las fotos no se guardan.
 //
 // Mientras suben, ni el selector ni el botón de enviar se pueden usar (mientrasSube). La que pasa
 // un minuto sin avanzar se da por perdida y las que faltaban ya no se intentan; si falla por otro
@@ -100,29 +101,46 @@
   }
 
   var LLAVE = "fotos-de-avance:" + location.pathname + location.search;
+  var ENVIADAS = "enviadas";
 
-  function anotarCuantas() {
+  function anotar(valor) {
     try {
-      window.sessionStorage.setItem(LLAVE, String(listas()));
+      window.sessionStorage.setItem(LLAVE, String(valor));
     } catch (error) {
       // Sin almacenamiento no se avisa al volver.
     }
   }
 
+  function anotarCuantas() {
+    anotar(listas());
+  }
+
   function avisarSiNoSeConservaron() {
     var navegacion = window.performance.getEntriesByType("navigation")[0];
-    var habia = 0;
+    var habia = "";
     try {
-      habia = parseInt(window.sessionStorage.getItem(LLAVE), 10) || 0;
+      habia = window.sessionStorage.getItem(LLAVE) || "";
     } catch (error) {
       return;
     }
-    if (navegacion && navegacion.type === "back_forward" && habia > listas()) {
+    var deRegreso = navegacion && navegacion.type === "back_forward";
+    if (deRegreso && habia === ENVIADAS && !listas()) {
+      estado.textContent = "Ya enviaste esta captura con sus fotos: revisa si quedó antes de repetirla.";
+    } else if (deRegreso && parseInt(habia, 10) > listas()) {
       estado.textContent = "Las fotos que agregaste no se conservaron: agrégalas otra vez.";
     } else {
       anotarCuantas();
     }
   }
+
+  // Después del evento, como enviar-una-vez.js: si otro manejador lo canceló, no se envió.
+  formulario.addEventListener("submit", function (evento) {
+    window.setTimeout(function () {
+      if (!evento.defaultPrevented && listas()) {
+        anotar(ENVIADAS);
+      }
+    }, 0);
+  });
 
   Array.prototype.forEach.call(vistas.children, conQuitar);
   numerar();
