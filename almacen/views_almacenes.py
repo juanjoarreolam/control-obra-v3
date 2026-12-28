@@ -20,6 +20,7 @@ from django.views.decorators.http import require_POST
 from almacen import almacenes
 from almacen.forms import FormularioDeAlmacen
 from almacen.models import Almacen
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.lo_mostrado import Cambiaron
 from cuentas.permisos import exigir
@@ -110,17 +111,13 @@ def _elegido(request, pk) -> Almacen:
 
 def _obra(request) -> Obra | None:
     """La obra que manda el formulario; None si no manda una que exista."""
-    return _obra_de(request.POST.get("obra"))
-
-
-def _obra_de(pk: str | None) -> Obra | None:
-    return Obra.objects.filter(pk=pk).first() if pk and pk.isascii() and pk.isdigit() else None
+    return enviados.elegido(Obra.objects.all(), request.POST.get("obra"))
 
 
 def _por_confirmar(request, elegido: Almacen, se_conectan: list[Obra]) -> dict:
     """La obra de `?conectar=` con las claves que traen otra descripción y su huella; nada si no se
     puede conectar o no hay qué confirmar."""
-    obra = _obra_de(request.GET.get("conectar"))
+    obra = enviados.elegido(Obra.objects.all(), request.GET.get("conectar"))
     if obra not in se_conectan:
         return {}
     diferencias = almacenes.descripciones_distintas(obra, elegido)

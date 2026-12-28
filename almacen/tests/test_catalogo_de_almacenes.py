@@ -218,6 +218,9 @@ def test_sin_una_obra_que_exista_no_se_conecta_ni_se_separa_nada(pantalla, obras
             reverse(f"almacen:{ruta}", args=[comun.pk]), {"obra": obra}, follow=True
         )
         assert _error(respuesta.text) == f"Elige la obra que se {que}."
+    pantalla_del_almacen = pantalla.ver(ETAPA_1, conectar=obra)
+    assert elementos(pantalla_del_almacen, "[data-obras-que-surte]")
+    assert not elementos(pantalla_del_almacen, "[data-por-confirmar]")
     assert _surtidas(obras[ETAPA_1]) == [ETAPA_1, ETAPA_2]
 
 
