@@ -176,9 +176,23 @@
     var opciones = control.querySelectorAll("input[type=radio]");
     var otra = control.querySelector("input[type=text]:not([data-total])");
     var laDeOtra = control.querySelector("[data-otra] input[type=radio]");
+    // Escribir en «Otra» la marca. Borrarlo regresa a lo que estaba marcado, o a lo que traía la
+    // página: «Otra» marcada y vacía no es ningún %, y no dejaría guardar.
+    var antes = null;
     if (otra && laDeOtra) {
       otra.addEventListener("input", function () {
-        laDeOtra.checked = true;
+        if (otra.value.trim()) {
+          if (!laDeOtra.checked) {
+            antes = control.querySelector("input[type=radio]:checked");
+          }
+          laDeOtra.checked = true;
+          return;
+        }
+        var regresa = antes || control.querySelector("input[type=radio][checked]");
+        laDeOtra.checked = false;
+        if (regresa) {
+          regresa.checked = true;
+        }
       });
     }
     if (!campo) {

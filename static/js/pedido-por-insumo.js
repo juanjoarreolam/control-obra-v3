@@ -255,7 +255,12 @@
     true
   );
 
-  formulario.addEventListener("submit", function () {
+  // Si el envío se detuvo (sin conexión: static/js/enviar-una-vez.js, que va antes), los campos se
+  // quedan como están: se siguen escribiendo y van en el siguiente envío.
+  formulario.addEventListener("submit", function (evento) {
+    if (evento.defaultPrevented) {
+      return;
+    }
     todos("input[name^=cantidad]").forEach(function (campo) {
       var cantidad = window.cantidadNoNegativa(campo.value);
       if (campo.value.trim() === "" || (cantidad && cantidad.entero === BigInt(0))) {

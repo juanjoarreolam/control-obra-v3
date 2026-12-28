@@ -187,6 +187,21 @@ def test_al_volver_con_atras_dice_que_las_fotos_no_se_conservaron(captura, g):
     expect(estado).to_contain_text("Tómalas con la cámara")
 
 
+def test_al_volver_con_atras_de_una_salida_registrada_no_pide_repetirla(captura, g):
+    pagina = captura
+    estado = pagina.locator("[data-estado-fotos]")
+    _agregar(pagina, 2)
+    _registrar(pagina)
+    assert salidas.de_la_obra(g.obra).count() == 1
+
+    pagina.go_back()
+
+    expect(pagina.locator("[data-vistas] input[name=foto]")).to_have_count(0)
+    expect(estado).to_have_text(
+        "Ya enviaste esta captura con sus fotos: revisa si quedó antes de repetirla."
+    )
+
+
 def test_al_volver_con_atras_sin_haber_agregado_fotos_no_dice_nada(captura, g):
     _ir_y_volver_con_atras(captura, g)
 

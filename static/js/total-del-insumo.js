@@ -224,7 +224,12 @@
     retomar(seccion);
   });
 
-  formulario.addEventListener("submit", function () {
+  // Si el envío se detuvo (sin conexión: static/js/enviar-una-vez.js, que va antes), el total y el
+  // motivo se quedan como están.
+  formulario.addEventListener("submit", function (evento) {
+    if (evento.defaultPrevented) {
+      return;
+    }
     raiz.querySelectorAll("[data-de-insumo]").forEach(function (seccion) {
       var total = totalDe(seccion);
       if (total && (total.value.trim() === "" || diceLoMismo(seccion))) {
