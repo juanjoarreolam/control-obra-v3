@@ -124,7 +124,7 @@ def test_los_dos_pagos_quedan_como_transferencias_de_un_renglon_sin_factura(con_
 
 
 def test_en_los_pagos_de_pe10_tr1_dice_f101_y_tr2_no_dice_folio(client, con_los_dos_pagos):
-    """Los dos salen sin factura (ticket #178); TR-1, con el folio que se le capturó."""
+    """Ninguno nombra una factura (ticket #178); TR-1 dice el folio que se le capturó a mano."""
     c = con_los_dos_pagos
     client.force_login(c.rosa)
 
@@ -136,7 +136,7 @@ def test_en_los_pagos_de_pe10_tr1_dice_f101_y_tr2_no_dice_folio(client, con_los_
         )
         for fila in elementos(html, "[data-pago]")
     }
-    assert filas == {"TR-1": "Sin factura F-101", "TR-2": "Sin factura"}
+    assert filas == {"TR-1": "F-101 folio escrito a mano, sin ligar", "TR-2": "Sin factura"}
 
 
 # ───── Lo que se lee de lo pagado ─────
