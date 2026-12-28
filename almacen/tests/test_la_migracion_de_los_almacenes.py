@@ -7,7 +7,7 @@ from decimal import Decimal as D
 import pytest
 
 from almacen import ajustes, almacenes, libro, salidas, traspasos
-from almacen.models import Existencia, MotivoDeAjuste, Movimiento
+from almacen.models import Almacen, Existencia, MotivoDeAjuste, Movimiento
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.inventario_inicial import direccion_de
 from almacen.tests.test_libro import _insumo
@@ -20,6 +20,7 @@ from tests.migraciones import como_antes
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 ANTES = ("almacen", "0021_quien_conto_el_conteo")
+A_MEDIAS = ("almacen", "0023_cada_obra_con_su_almacen")
 AL = datetime.date(2100, 1, 1)
 ESCRITOS = ("pk", "insumo", "saldo", "valor", "promedio")
 
@@ -137,3 +138,46 @@ def test_no_se_revierte_con_movimientos_de_un_almacen_que_surte_a_varias_obras(a
 
     assert libro.existencia(arce.insumo("MAT-CEM")) == D("70")  # y no perdió nada
     assert almacenes.de(etapa_2) == almacenes.de(arce.obra)
+
+
+def test_lo_que_registra_la_version_anterior_mientras_se_migra_tambien_queda_completo(
+    arce, fresnos
+):
+    """Entre la 0023 y la 0024 la versión anterior sigue atendiendo: movimientos sin existencia (de
+    una clave que ya la tenía y de una que no) y obras sin almacén, una con el nombre de otro."""
+    traspasos.enviar(
+        arce.almacenista,
+        arce.obra,
+        fresnos.obra,
+        [traspasos.PorEnviar(arce.insumo("MAT-CEM"), D("4"))],
+    )
+    arce.entra("MAT-ARE", "6", costo="30")
+    suyos = ("pk", "obra", "existencia__almacen__nombre", "existencia__clave")
+    escritos = list(Movimiento.objects.order_by("pk").values_list(*suyos))
+
+    with como_antes(A_MEDIAS) as entonces:
+        Almacen.objects.filter(nombre="Los Fresnos").update(nombre="Torre Norte")
+        Obra.objects.bulk_create(
+            [
+                Obra(
+                    nombre="Torre Norte",
+                    fecha_de_corte=datetime.date(2026, 10, 1),
+                    umbral_de_autorizacion=D("50000"),
+                )
+            ]
+        )
+        # El último de cemento es el envío; el de arena, el único de su clave.
+        movimientos = entonces.get_model("almacen", "Movimiento").objects
+        ultimos = movimientos.order_by("-pk").values("pk")[:2]
+        movimientos.filter(pk__in=list(ultimos.values_list("pk", flat=True))).update(
+            existencia=None, obra=None
+        )
+        Existencia.objects.filter(clave="MAT-ARE").delete()
+
+    Almacen.objects.filter(nombre="Torre Norte").update(nombre="Los Fresnos")
+    assert list(Movimiento.objects.order_by("pk").values_list(*suyos)) == escritos
+    assert libro.existencias(arce.obra) == {
+        arce.insumo("MAT-CEM").pk: D("66"),
+        arce.insumo("MAT-ARE").pk: D("6"),
+    }
+    assert almacenes.de(Obra.objects.get(nombre="Torre Norte")).nombre == "Torre Norte (2)"
