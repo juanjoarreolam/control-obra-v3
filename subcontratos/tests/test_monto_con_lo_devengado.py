@@ -24,6 +24,7 @@ from subcontratos.tests.utiles import (
     con_alcance,
     contrato,
     en_lotes,
+    envio_del_cambio,
     estimacion_autorizada,
 )
 from tests.elementos import elemento, elementos
@@ -248,7 +249,8 @@ def _bajar_el_precio(client, elegido, posicion, precio, lotes, control, direccio
     )
     cambio = elegido.cambios.get(estado=EstadoDeCambio.POR_AUTORIZAR)
     client.force_login(direccion)
-    assert client.post(_url("autorizar_cambio", cambio.pk)).status_code == 302
+    envio = envio_del_cambio(client, cambio)
+    assert client.post(_url("autorizar_cambio", cambio.pk), envio).status_code == 302
     cambio.refresh_from_db()
     assert cambio.estado == EstadoDeCambio.AUTORIZADO  # no se bloquea
     client.force_login(control)

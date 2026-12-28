@@ -34,6 +34,8 @@ from subcontratos.models import (
     EstimacionDeSubcontrato,
     PagoDelContrato,
 )
+from tests.elementos import elemento
+from tests.envio import como_datos, envio_al_abrir, lo_que_manda
 
 BLOCK = "Block y Acabados del Norte"
 HERRERIA = "Herrería Hermanos Soto"
@@ -435,6 +437,22 @@ def detalle(client, quien, elegido) -> str:
     respuesta = client.get(reverse("subcontratos:contrato", args=[elegido.pk]))
     assert respuesta.status_code == 200
     return respuesta.text
+
+
+def envio_del_contrato(client, elegido) -> dict[str, list[str]]:
+    """Lo que manda «Autorizar contrato», como lo pinta la página del contrato al abrirla con la
+    sesión de `client`."""
+    url = reverse("subcontratos:contrato", args=[elegido.pk])
+    return envio_al_abrir(client, url, "[data-autorizar-contrato]")
+
+
+def envio_del_cambio(client, cambio) -> dict[str, list[str]]:
+    """Lo que manda «Autorizar cambio» de ese cambio, como lo pinta la página de su contrato al
+    abrirla con la sesión de `client`."""
+    respuesta = client.get(reverse("subcontratos:contrato", args=[cambio.contrato_id]))
+    assert respuesta.status_code == 200
+    del_cambio = elemento(respuesta.text, f"#cambio-{cambio.pk}")
+    return como_datos(lo_que_manda(del_cambio, "[data-autorizar-cambio]"))
 
 
 # El caso base de la spec #824 (`muro_n1_y_escaleras`): tres edificios, lotes «Entrega de

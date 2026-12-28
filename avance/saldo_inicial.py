@@ -7,8 +7,10 @@ y no lo necesitan. Como el inventario inicial: opcional y uno por obra.
     de(obra) -> SaldoInicialDeAvance | None   # el abierto o el cerrado
     abierto(obra) -> bool                     # ¿se está capturando? Nadie captura avance
     filas(presupuesto, lote=None) -> [PartidaEnElSaldo]  # el lote en el orden del presupuesto
-    guardar(presupuesto, lote, {partida: valor})  # un %, una cantidad o None; valida con sus
-                                                  # `filas`
+    guardar(presupuesto, lote, {partida: valor}, mostrado=None, del_atajo=()) -> Resultado
+                                              # un %, una cantidad o None; valida con sus `filas` y
+                                              # rechaza solo la partida que otra persona cambió
+    lo_que_dice(guardado) -> (paso, cantidad) # con lo que se compara una partida
     del_lote_anterior(presupuesto, lote) -> {partida: paso}  # lo guardado, casado por posición
     hay_guardado(presupuesto, lote) -> bool   # ¿tiene algo guardado el lote? Solo eso se copia
     vecinos(presupuesto, lote) -> (anterior, siguiente)       # en el orden del presupuesto
@@ -25,7 +27,9 @@ falta y se retoma: cada partida arranca en 0. Cada partida se guarda en % o, si 
 avance en el lote (`vigente.medidas`), en la cantidad acumulada hecha, que las reglas convierten
 al % (`reglas.porcentaje_de`, ADR 0031): el paso guarda ese % y la instantánea de la cantidad, el
 total y la unidad. Lo que no se toca conserva lo guardado, también su instantánea aunque una
-versión nueva haya cambiado el total. Las pendientes para control de obra no se
+versión nueva haya cambiado el total. La pantalla manda lo que mostraba cada partida al abrirla:
+la que la persona no tocó no se reescribe, y la que otra persona cambió mientras tanto se rechaza
+sola (`cuentas.lo_mostrado`, spec #186). Las pendientes para control de obra no se
 guardan, y mientras la obra tenga alguna no se cierra: su avance acabaría capturado con la fecha
 de hoy, contando en un periodo. Por revisar, en las partidas de control, dice cómo se resuelve
 cada una: algunas las resuelve control de obra ahí y otras, otra versión del presupuesto. Tampoco
@@ -47,7 +51,9 @@ vista (`EDITAR_LOTES`).
 """
 
 from collections import Counter
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
@@ -61,6 +67,7 @@ from avance.models import (
 )
 from cuentas import historial
 from cuentas.fechas import fecha
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar, los_que_otro_cambio
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
@@ -141,8 +148,33 @@ def filas(presupuesto: Presupuesto, lote: Lote | None = None) -> list[PartidaEnE
     ]
 
 
+def lo_que_dice(guardado: PasoDelSaldoInicial | None) -> tuple[int, Decimal | None]:
+    """Lo que dice una partida: su % y su cantidad hecha, si se guardó en cantidad. La que nunca
+    se guardó dice 0 %. El total no entra: una versión nueva no es un cambio de otra persona."""
+    return (guardado.paso, guardado.medida_cantidad) if guardado else (0, None)
+
+
+@dataclass(frozen=True)
+class Resultado:
+    """Lo que hizo `guardar`."""
+
+    juicios: dict[int, Juicio]  # de cada partida que vino, por su pk
+    guardo: bool  # ¿quedó algo de este envío?
+
+    @property
+    def cambiaron(self) -> list[int]:
+        """Las que no se guardaron porque otra persona las cambió."""
+        return los_que_otro_cambio(self.juicios)
+
+
 @transaction.atomic
-def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
+def guardar(
+    presupuesto: Presupuesto,
+    lote: Lote | None,
+    valores: dict,
+    mostrado: Mapping[int, tuple[int, Decimal | None]] | None = None,
+    del_atajo: Collection[int] = (),
+) -> Resultado:
     """Guarda el valor de cada partida (o su pk) del lote; las que no vienen conservan el suyo.
 
     El valor es un % entero de 0 a 100, la cantidad acumulada hecha (`reglas.Cantidad`), que se
@@ -153,7 +185,16 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
     Valida con las filas del lote (`filas`, con sus medidas), que arma antes de tomar el candado de
     la obra: bajo él no se lee el presupuesto. Lo guardado que se conserva se vuelve a leer bajo
     el candado: lo que otra persona guardó en el lote mientras tanto no se pisa con lo que se leyó
-    antes. Todo o nada: `SaldoRechazado` si una partida no es del lote o está pendiente, si un
+    antes.
+
+    `mostrado`: lo que la pantalla decía de cada partida al abrirla (`lo_que_dice`, por su pk).
+    También bajo el candado, cada una se juzga entera, en % y en cantidad
+    (`cuentas.lo_mostrado.juzgar`): la que no se tocó conserva lo guardado, y la que otra persona
+    cambió a otra cosa no se guarda y se devuelve como tal. La que no trae lo mostrado se guarda
+    como llega. `del_atajo`: los pk de las que llenó un atajo de la pantalla; lo pidió la persona,
+    así que la que otra cambió se rechaza aunque el atajo le ponga lo mismo que mostraba.
+
+    Salvo esas, todo o nada: `SaldoRechazado` si una partida no es del lote o está pendiente, si un
     valor no es un % o si una cantidad es para una partida sin medida."""
     del_lote = filas(presupuesto, lote)
     obra = _bloquear(presupuesto.obra)
@@ -165,7 +206,7 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
         for g in PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=por_pk)
     }
     nombre = lote.nombre if lote else presupuesto.nombre
-    guardar = {}
+    juicios, por_escribir, guardo = {}, {}, False
     for partida, valor in valores.items():
         fila = por_pk.get(vigente.pk_de(partida))
         if fila is None:
@@ -175,19 +216,33 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
                 f"«{fila.partida.nombre}» está pendiente para control de obra: no entra en el "
                 "saldo inicial."
             )
-        guardar[fila.partida.pk] = _lo_que_se_guarda(fila, valor, guardados.get(fila.partida.pk))
-    PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=guardar).delete()
+        pk = fila.partida.pk
+        guardado = guardados.get(pk)
+        ahora = lo_que_dice(guardado)
+        if valor is None:
+            campos, llega, juicio = None, None, Juicio.SIN_TOCAR
+        else:
+            campos = _lo_que_se_guarda(fila, valor)
+            llega = (campos["paso"], campos.get("medida_cantidad"))
+            visto = (mostrado or {}).get(pk, NO_SE_SABE)
+            juicio = juzgar(visto, llega, ahora, por_un_atajo=pk in del_atajo)
+        juicios[pk] = juicio
+        if juicio is Juicio.SE_GUARDA or llega == ahora:
+            # La que llega igual a lo de ahora toma el total de hoy: es lo único que le cambia.
+            por_escribir[pk] = campos
+        elif juicio is Juicio.SIN_TOCAR and guardado is None:
+            por_escribir[pk] = {"paso": 0}
+        guardo |= juicio is Juicio.SE_GUARDA or (pk in por_escribir and guardado is None)
+    PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=por_escribir).delete()
     PasoDelSaldoInicial.objects.bulk_create(
         PasoDelSaldoInicial(saldo=saldo, partida_id=partida, lote_id=lote_pk, **campos)
-        for partida, campos in guardar.items()
+        for partida, campos in por_escribir.items()
     )
+    return Resultado(juicios, guardo)
 
 
-def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor, guardado) -> dict:
-    """El paso y la instantánea que guarda la fila con ese valor (ver `guardar`); sin valor, lo
-    `guardado` bajo el candado, tal cual."""
-    if valor is None:
-        return _tal_cual(guardado) if guardado else {"paso": 0}
+def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor) -> dict:
+    """El paso y la instantánea que guarda la fila con ese valor (ver `guardar`)."""
     if isinstance(valor, reglas.Cantidad):
         if fila.medida is None:
             raise SaldoRechazado(

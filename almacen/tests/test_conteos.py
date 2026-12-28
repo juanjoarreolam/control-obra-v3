@@ -9,6 +9,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from almacen import acceso, ajustes, conteos, libro, unidades
 from almacen.models import Conteo, EstadoDeAjuste, EstadoDeConteo, MotivoDeAjuste
@@ -28,6 +29,7 @@ from obras.tests.utiles import (
     enlaces_de_la_bandeja,
     le_cambian_el_rol,
 )
+from tests.elementos import elemento, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -377,7 +379,7 @@ def test_capturar_de_nuevo_lo_mismo_conserva_lo_registrado_y_lo_que_cambio_toma_
         {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("8"), None)},
     )
 
-    assert primera == segunda == []
+    assert primera.errores == segunda.errores == []
     hechos = {
         r.insumo_id: (r.contado, r.unidad_de_compra_id, r.registrado)
         for r in conteo.renglones.all()
@@ -460,7 +462,7 @@ def test_un_renglon_rechazado_no_impide_capturar_el_otro_y_su_mensaje_lleva_el_i
         conteo.creado_por,
         conteo,
         {renglones[cemento.pk]: (cemento_contado, None), renglones[arena.pk]: (D("7"), None)},
-    )
+    ).errores
 
     assert len(errores) == 1 and errores[0].startswith(mensaje)
     hechos = {r.insumo_id: (r.contado, r.registrado) for r in conteo.renglones.all()}
@@ -480,7 +482,7 @@ def test_no_se_captura_un_renglon_de_otro_conteo(arboleda, almacenista):
     propio.refresh_from_db()
     assert propio.contado is None  # con uno ajeno no se guarda ninguno
 
-    assert conteos.capturar(conteo.creado_por, conteo, {propio: (D("9"), None)}) == []
+    assert conteos.capturar(conteo.creado_por, conteo, {propio: (D("9"), None)}).errores == []
     ajeno.refresh_from_db()
     propio.refresh_from_db()
     assert (ajeno.contado, propio.contado) == (None, D("9"))
@@ -571,11 +573,11 @@ def test_el_ajuste_de_un_conteo_deja_la_existencia_en_lo_contado(arboleda, almac
 
 
 @pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
-def test_una_diferencia_que_no_cabe_en_la_unidad_del_renglon_se_ajusta_en_la_de_opus(
-    arboleda, almacenista, direccion, inicial
+def test_una_diferencia_que_se_lee_0_en_la_unidad_de_opus_no_se_ajusta(
+    arboleda, almacenista, inicial
 ):
-    """9.999999998 ton registradas y 0.1 «caja» de 100 ton contada: la diferencia, 2E-9 ton,
-    no es residuo (el umbral es una milmillonésima) aunque en cajas redondee a 0."""
+    """9.999999998 ton registradas y 0.1 «caja» de 100 ton contada: la diferencia, 2E-9 ton, no es
+    residuo de la existencia (el umbral es una milmillonésima), pero en pantalla se lee 0."""
 
     cemento = _con_existencia(arboleda, almacenista, "10")
     libro.registrar_salida(
@@ -586,13 +588,161 @@ def test_una_diferencia_que_no_cabe_en_la_unidad_del_renglon_se_ajusta_en_la_de_
     conteos.contar(conteo.creado_por, conteo.renglones.get(), D("0.1"), unidad=caja)
 
     conteos.terminar(almacenista, conteo)
+
+    assert conteo.estado == EstadoDeConteo.CERRADO
+    assert not conteo.ajustes.exists()
+    assert libro.existencia(cemento) == D("9.999999998")
+
+
+def _varilla(obra, quien):
+    """5 TON de varilla y su PZA: 1 TON = 148.8 PZA, así que 744 PZA son 4.9999999944 TON."""
+    varilla = _con_existencia(obra, quien, "5", "18000", "MAT-VAR", "TON", "Varilla")
+    return varilla, unidades.definir(quien, varilla, "PZA", unidades.al_reves(D("148.8")))
+
+
+@pytest.mark.parametrize(
+    ("inicial", "mensaje"),
+    [
+        (False, "El conteo no tuvo diferencias: se cerró sin ajustes."),
+        (True, "El inventario inicial no tuvo diferencias: se cerró sin ajustes."),
+    ],
+    ids=["fisico", "inicial"],
+)
+def test_el_resto_de_convertir_lo_contado_no_se_ajusta_y_el_conteo_se_cierra(
+    client, arboleda, almacenista, inicial, mensaje
+):
+    varilla, pza = _varilla(arboleda, almacenista)
+    conteo = _abrir(almacenista, arboleda, inicial=inicial)
+    conteos.contar(almacenista, conteo.renglones.get(), D("744"), unidad=pza)
+    client.force_login(almacenista)
+
+    respuesta = client.post(conteos.enlace(conteo), {"accion": "terminar"}, follow=True)
+
+    assert mensajes(respuesta.text) == [mensaje]
+    conteo.refresh_from_db()
+    assert conteo.estado == EstadoDeConteo.CERRADO
+    assert not conteo.ajustes.exists()
+    assert libro.existencia(varilla) == D("5")
+
+
+@pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
+@pytest.mark.parametrize(
+    ("registrado", "contado", "unidad", "diferencia"),
+    [
+        ("5", "5.00005", None, None),
+        ("5", "4.99995", None, None),
+        ("5", "5.0001", None, (True, "0.0001")),
+        ("5", "4.99994", None, (False, "0.00006")),
+        # El límite va en la de Opus: 0.05 KILO son 0.00005 TON.
+        ("10", "10000.05", "KILO", None),
+        ("10", "10000.06", "KILO", (True, "0.00006")),
+    ],
+)
+def test_hasta_media_diezmilesima_de_la_unidad_de_opus_no_es_diferencia(
+    arboleda, almacenista, inicial, registrado, contado, unidad, diferencia
+):
+    varilla = _con_existencia(arboleda, almacenista, registrado, unidad="TON")
+    kilo = unidades.definir(almacenista, varilla, "KILO", D("0.001"))
+    conteo = _abrir(almacenista, arboleda, inicial=inicial)
+    conteos.contar(almacenista, conteo.renglones.get(), D(contado), unidad=kilo if unidad else None)
+
+    conteos.terminar(almacenista, conteo)
+
+    hechos = [(a.en_mas, a.cantidad_en_opus) for a in conteo.ajustes.all()]
+    if diferencia is None:
+        assert hechos == []
+        assert conteo.estado == EstadoDeConteo.CERRADO
+    else:
+        en_mas, cuanto = diferencia
+        assert hechos == [(en_mas, D(cuanto))]
+        assert conteo.estado == EstadoDeConteo.POR_AUTORIZAR
+    assert libro.existencia(varilla) == D(registrado)
+
+
+def test_la_menor_diferencia_que_se_lee_se_dice_en_la_pantalla(client, arboleda, almacenista):
+    varilla = _con_existencia(arboleda, almacenista, "5", unidad="TON")
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    _contar(conteo, {varilla: "5.0001"})
+    conteos.terminar(almacenista, conteo)
+    client.force_login(almacenista)
+
+    html = client.get(conteos.enlace(conteo)).text
+
+    assert "En más 0.0001 TON" in texto(elemento(html, f"#insumo-{varilla.pk}"))
+
+
+def test_el_resto_de_convertir_no_estorba_a_las_diferencias_que_si_se_leen(
+    client, arboleda, almacenista, direccion
+):
+    varilla, pza = _varilla(arboleda, almacenista)
+    arena = _con_existencia(arboleda, almacenista, "30", "300", "MAT-ARE", "m3", "Arena")
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    conteos.contar(almacenista, conteo.renglones.get(insumo=varilla), D("744"), unidad=pza)
+    conteos.contar(almacenista, conteo.renglones.get(insumo=arena), D("28"))
+    conteos.terminar(almacenista, conteo)
+    client.force_login(almacenista)
+
+    html = client.get(conteos.enlace(conteo)).text
+
+    assert texto(elemento(html, "#diferencias")) == "1 diferencia contra lo registrado al contar"
+    de_la_varilla = texto(elemento(html, f"#insumo-{varilla.pk}"))
+    assert "Sin diferencia" in de_la_varilla
+    assert "En menos 2 m3" in texto(elemento(html, f"#insumo-{arena.pk}"))
+    conteos.autorizar(direccion, conteo)
+    assert libro.existencias(arboleda) == {varilla.pk: D("5"), arena.pk: D("28")}
+
+
+def test_un_conteo_ya_enviado_con_un_ajuste_que_se_lee_0_se_resuelve_como_esta(
+    arboleda, almacenista, direccion
+):
+    """Lo envió la regla de antes, que ajustaba 2E-9 ton: se escribe directo, ya no se arma."""
+    cemento = _con_existencia(arboleda, almacenista, "10", unidad="TON")
+    libro.registrar_salida(
+        cemento, unidades.Cantidad(D("0.000000002")), origen=arboleda, quien=almacenista
+    )
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    _contar(conteo, {cemento: "10"})
+    conteo.ajustes.create(
+        insumo=cemento,
+        en_mas=True,
+        unidad="TON",
+        cantidad=D("0.000000002"),
+        cantidad_en_opus=D("0.000000002"),
+        motivo=MotivoDeAjuste.CONTEO_FISICO,
+        solicitado_por=almacenista,
+    )
+    Conteo.objects.filter(pk=conteo.pk).update(
+        estado=EstadoDeConteo.POR_AUTORIZAR, enviado_por=almacenista, enviado_en=timezone.now()
+    )
+    conteo.refresh_from_db()
+    assert libro.existencia(cemento) == D("9.999999998")
+
+    conteos.autorizar(direccion, conteo)
+
+    assert conteo.estado == EstadoDeConteo.AUTORIZADO
+    assert conteo.ajustes.get().estado == EstadoDeAjuste.AUTORIZADO
+    assert libro.existencia(cemento) == D("10")
+
+
+@pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
+def test_una_diferencia_que_no_cabe_en_la_unidad_del_renglon_se_ajusta_en_la_de_opus(
+    arboleda, almacenista, direccion, inicial
+):
+    """10.0001 kg registrados y 0.000001 «vagón» de 10 000 000 kg contado: la diferencia, 0.0001
+    kg, sí se lee, aunque en vagones redondee a 0."""
+    cemento = _con_existencia(arboleda, almacenista, "10.0001", unidad="kg")
+    vagon = unidades.definir(almacenista, cemento, "vagón", D("10000000"))
+    conteo = _abrir(almacenista, arboleda, inicial=inicial)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("0.000001"), unidad=vagon)
+
+    conteos.terminar(almacenista, conteo)
     conteos.autorizar(direccion, conteo)
 
     ajuste = conteo.ajustes.get()
     assert (ajuste.en_mas, ajuste.cantidad, ajuste.unidad, ajuste.factor) == (
-        True,
-        D("0.000000002"),
-        "ton",
+        False,
+        D("0.0001"),
+        "kg",
         D("1"),
     )
     assert ajuste.unidad_de_compra is None

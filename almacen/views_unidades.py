@@ -27,7 +27,7 @@ from almacen import topes, unidades
 from almacen.acceso import convierte_unidades, da_de_alta_unidades
 from almacen.cifras import cifra, equivale, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
-from almacen.models import Movimiento, UnidadDeCompra
+from almacen.models import Movimiento, RenglonDeConteo, UnidadDeCompra
 from cuentas import enviados
 from cuentas.pesos import precio as en_pesos
 from presupuesto.models import Insumo
@@ -112,14 +112,20 @@ def convertir(request, insumo_pk):
       mismo por una de `a`, a los `decimales_del_precio` de su campo. Si cambió, también cómo se
       lee el escrito (`el_precio_era`) y la frase que dice la conversión (`se_convirtio`): la
       captura la muestra, porque quien copia el papel del proveedor pudo escribirlo ya en `a`.
+    - `renglon` (la captura del conteo), el que se cambia de unidad: si ya está contado, la suya va
+      con el nombre y el factor que guarda, no con los de hoy, como al guardarlo
+      (`unidades.al_reabrir`, ADR 0019). Uno sin contar, o de otro insumo, no cambia nada.
 
     Responde también el `nombre` de `a`; si algo no es una cifra (la coma, solo la de miles en
     grupos de tres: «1,500» es 1500; «1,5» y «12,5» no son cifras) o una unidad del insumo, o si
     ya convertido es demasiado grande, el `error` (400)."""
     insumo = _del_que_convierte(request, insumo_pk)
     datos = request.GET
+    contado = enviados.elegido(
+        RenglonDeConteo.objects.filter(insumo=insumo, contado__isnull=False), datos.get("renglon")
+    )
     try:
-        a = _unidad(datos.get("a", ""), insumo)
+        a = _unidad(datos.get("a", ""), insumo, contado)
         respuesta = {"nombre": a.nombre_en(insumo)}
         molde = topes.del_molde(datos, datos.getlist(topes.PARTE))
         if molde.cifras:
@@ -152,7 +158,7 @@ def convertir(request, insumo_pk):
             tope_a = datos.get("tope_a")
             convertida = unidades.convertir_lo_escrito(
                 _leida(escrito),
-                _unidad(datos.get("de", ""), insumo),
+                _unidad(datos.get("de", ""), insumo, contado),
                 a,
                 decimales=_decimales(datos.get("decimales")),
                 tope_de=_leida(datos["tope_de"]) if datos.get("tope_de") else None,
@@ -160,7 +166,7 @@ def convertir(request, insumo_pk):
             )
             respuesta["cantidad"] = exacta(convertida)
         if precio := datos.get("precio", "").strip():
-            escrito, de = _leida(precio), _unidad(datos.get("de", ""), insumo)
+            escrito, de = _leida(precio), _unidad(datos.get("de", ""), insumo, contado)
             convertido = unidades.convertir_el_precio(
                 escrito, de, a, decimales=_decimales(datos.get("decimales_del_precio"))
             )
@@ -317,15 +323,16 @@ class _NoLlega(_NoSeConvierte):
     lo marca (`no_llega`), para que la pantalla diga el error en lugar de solo regresar."""
 
 
-def _unidad(valor: str, insumo: Insumo) -> unidades.Unidad:
+def _unidad(valor: str, insumo: Insumo, contado: RenglonDeConteo | None = None) -> unidades.Unidad:
     """La unidad de la opción `valor` del selector del insumo: vacía, la de Opus, sin leer sus
     unidades (`_de_las_suyas`)."""
-    return _de_las_suyas(valor, insumo, _suyas(insumo) if valor else {})
+    return _de_las_suyas(valor, insumo, _suyas(insumo, contado) if valor else {})
 
 
-def _suyas(insumo: Insumo) -> dict[str, unidades.Unidad]:
-    """Las unidades del insumo por el valor de su opción en el selector."""
-    return {str(u.pk): unidades.Unidad.de(u) for u in unidades.de(insumo)}
+def _suyas(insumo: Insumo, contado: RenglonDeConteo | None = None) -> dict[str, unidades.Unidad]:
+    """Las unidades del insumo por el valor de su opción en el selector; la de `contado`, como la
+    guarda."""
+    return {str(u.pk): unidades.al_reabrir(u, insumo, contado) for u in unidades.de(insumo)}
 
 
 def _decimales(valor) -> int:

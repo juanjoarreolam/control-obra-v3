@@ -12,7 +12,16 @@ from django.http import QueryDict
 from django.urls import reverse
 
 from cuentas import roles, usuarios
-from cuentas.lo_mostrado import Cambiaron, ConLoMostrado, lo_que_queda
+from cuentas.lo_mostrado import (
+    NO_SE_SABE,
+    Cambiaron,
+    ConLoMostrado,
+    Juicio,
+    aviso_de_cambios,
+    juzgar,
+    lo_que_queda,
+    los_que_otro_cambio,
+)
 from cuentas.models import Cambio, Rol
 from tests.elementos import elemento, texto
 from tests.envio import como_datos, envio_al_abrir, lo_que_manda
@@ -94,6 +103,84 @@ def test_un_salto_de_linea_escrito_de_otro_modo_no_es_un_cambio():
 
 def test_sin_lo_que_mostraba_se_guarda_como_llega():
     assert lo_que_queda(None, {"nombre": "Otro"}, {"nombre": "Renta"}) == {"nombre": "Otro"}
+
+
+# El renglón entero (el conteo, el programa, el saldo inicial, la nómina).
+
+CUARENTA_BULTOS = (D("40"), 7)
+
+
+@pytest.mark.parametrize(
+    ("mostrado", "enviado", "ahora", "juicio"),
+    [
+        (CUARENTA_BULTOS, (D("40.00"), 7), (D("45"), 7), Juicio.SIN_TOCAR),
+        (None, None, CUARENTA_BULTOS, Juicio.SIN_TOCAR),
+        (CUARENTA_BULTOS, CUARENTA_BULTOS, CUARENTA_BULTOS, Juicio.SIN_TOCAR),
+        (None, (D("40.00"), 7), CUARENTA_BULTOS, Juicio.YA_LO_DICE),
+        (CUARENTA_BULTOS, None, None, Juicio.YA_LO_DICE),
+        (None, (D("38"), 7), CUARENTA_BULTOS, Juicio.OTRO_LO_CAMBIO),
+        # La misma cifra en otra unidad es otro valor: el renglón va entero.
+        (None, (D("40"), 8), CUARENTA_BULTOS, Juicio.OTRO_LO_CAMBIO),
+        (CUARENTA_BULTOS, (D("38"), 7), None, Juicio.OTRO_LO_CAMBIO),
+        (CUARENTA_BULTOS, (D("38"), 7), CUARENTA_BULTOS, Juicio.SE_GUARDA),
+        (CUARENTA_BULTOS, None, CUARENTA_BULTOS, Juicio.SE_GUARDA),
+    ],
+)
+def test_un_renglon_se_juzga_contra_lo_mostrado_y_lo_de_ahora(mostrado, enviado, ahora, juicio):
+    assert juzgar(mostrado, enviado, ahora) == juicio
+
+
+def test_sin_saber_lo_mostrado_el_renglon_se_guarda_salvo_que_ya_lo_diga():
+    assert juzgar(NO_SE_SABE, (D("38"), 7), CUARENTA_BULTOS) == Juicio.SE_GUARDA
+    assert juzgar(NO_SE_SABE, None, CUARENTA_BULTOS) == Juicio.SE_GUARDA
+    assert juzgar(NO_SE_SABE, CUARENTA_BULTOS, CUARENTA_BULTOS) == Juicio.YA_LO_DICE
+
+
+def test_lo_que_pidio_un_atajo_no_cuenta_como_sin_tocar():
+    """«Copiar del lote anterior» pone lo mismo que se mostraba, y otro lo había cambiado."""
+    assert juzgar(0, 0, 75, por_un_atajo=True) == Juicio.OTRO_LO_CAMBIO
+    assert juzgar(0, 0, 0, por_un_atajo=True) == Juicio.YA_LO_DICE
+    assert juzgar(0, 75, 75, por_un_atajo=True) == Juicio.YA_LO_DICE
+    assert juzgar(0, 50, 0, por_un_atajo=True) == Juicio.SE_GUARDA
+    assert juzgar(0, 0, 75) == Juicio.SIN_TOCAR  # Control: sin atajo, no lo tocó.
+
+
+def test_de_una_captura_los_que_otro_cambio_van_en_su_orden():
+    juicios = {
+        7: Juicio.OTRO_LO_CAMBIO,
+        1: Juicio.SIN_TOCAR,
+        3: Juicio.OTRO_LO_CAMBIO,
+        4: Juicio.YA_LO_DICE,
+        5: Juicio.SE_GUARDA,
+    }
+
+    assert los_que_otro_cambio(juicios) == [7, 3]
+    assert los_que_otro_cambio({1: Juicio.SE_GUARDA}) == []
+
+
+@pytest.mark.parametrize(
+    ("cuantos", "que", "aviso"),
+    [
+        (
+            1,
+            "renglón",
+            "1 renglón cambió mientras capturabas: no se guardó. Vuelve a revisarlo.",
+        ),
+        (
+            2,
+            "renglón",
+            "2 renglones cambiaron mientras capturabas: no se guardaron. Vuelve a revisarlos.",
+        ),
+        (1, "partida", "1 partida cambió mientras capturabas: no se guardó. Vuelve a revisarla."),
+        (
+            3,
+            "partida",
+            "3 partidas cambiaron mientras capturabas: no se guardaron. Vuelve a revisarlas.",
+        ),
+    ],
+)
+def test_el_aviso_dice_cuantos_cambiaron(cuantos, que, aviso):
+    assert aviso_de_cambios(cuantos, que) == aviso
 
 
 # El formulario.

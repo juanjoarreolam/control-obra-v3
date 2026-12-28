@@ -34,6 +34,7 @@ from subcontratos.tests.utiles import (
     en_lotes,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import envio_al_abrir
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -232,7 +233,8 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
     assert f"Devolución de {FONDO} (sin IVA) $1,000.00" in periodo
     assert "Líquido a pagar $12,874.69" in periodo
 
-    client.post(_url("autorizar_estimacion", enviada.pk))
+    envio = envio_al_abrir(client, _url("estimacion", enviada.pk), "[data-autorizar-estimacion]")
+    client.post(_url("autorizar_estimacion", enviada.pk), envio)
     autorizada = client.get(_url("estimacion", enviada.pk)).text
 
     assert _saldos(autorizada, FONDO) == ("$3,617.28", "$1,000.00", "$2,617.28")

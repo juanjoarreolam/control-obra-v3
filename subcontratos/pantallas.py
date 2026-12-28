@@ -21,6 +21,7 @@
     falta_el_anticipo_original(contrato, con_montos) -> str  # el aviso de un contrato que ya iba y
                                              # no lo tiene capturado; vacío si no aplica
     modificaciones(cambio, con_montos, plan=None) -> [str]   # qué cambia, en palabras
+    huella_vista(request) -> str             # la que traía el formulario de autorizar
 
     estimacion(pk) -> EstimacionDeSubcontrato       # la de la ruta, con su contrato (404 si no)
     ve_las_estimaciones(usuario, contrato) -> bool  # la lista de las del contrato
@@ -46,7 +47,7 @@ from django.shortcuts import get_object_or_404
 from django.template.defaultfilters import floatformat
 
 from compras import acceso as de_compras
-from cuentas import fechas
+from cuentas import enviados, fechas
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from cuentas.pesos import pesos
@@ -216,7 +217,6 @@ def modificaciones(
     (`_lo_que_hace_con_la_retencion`)."""
     textos, entran, salen = [], defaultdict(list), defaultdict(list)
     plan = _lo_que_haria(cambio, plan)
-    cambiaria_el_iva = plan is not None and plan.iva is not None
     que_entra = {e.partida.pk: e for e in plan.entran} if plan else {}
     que_sale = {(s.fila.partida_id, s.fila.lote_id): s for s in plan.salen} if plan else {}
     filas = cambio.modificaciones.select_related(
@@ -236,14 +236,7 @@ def modificaciones(
             texto = f"Cambia el precio de «{fila.posicion.nombre}»"
             textos.append(f"{texto} {_el_precio_pasa(fila, plan)}" if con_montos else texto)
         elif fila.que == QueCambia.IVA:
-            textos.append(
-                _el_iva_pasa(
-                    fila.porcentaje,
-                    cambio.contrato,
-                    cambiaria=cambiaria_el_iva,
-                    con_montos=con_montos,
-                )
-            )
+            textos.append(_el_iva_pasa(fila.porcentaje, plan, con_montos=con_montos))
         elif fila.que in (QueCambia.RETENCION, QueCambia.RETENCION_NUEVA, QueCambia.SIN_RETENCION):
             textos.append(_lo_que_hace_con_la_retencion(fila, plan))
         else:
@@ -256,6 +249,12 @@ def modificaciones(
     ]
     movimientos += [_sale(posicion, lotes) for (_, posicion, _), lotes in salen.items()]
     return movimientos + textos
+
+
+def huella_vista(request) -> str:
+    """La huella que traía el formulario de autorizar (un contrato, un cambio o una estimación).
+    Sin ella (una página abierta antes de que la llevara) va vacía: el dominio lo rechaza."""
+    return enviados.texto(request.POST.get("huella"))
 
 
 def _lo_que_haria(
@@ -317,17 +316,15 @@ def _lo_que_hace_con_la_retencion(fila, plan: contratos.PlanDelCambio | None) ->
 
 
 def _el_iva_pasa(
-    porcentaje: Decimal, contrato: ContratoConContratista, *, cambiaria: bool, con_montos: bool
+    porcentaje: Decimal, plan: contratos.PlanDelCambio | None, *, con_montos: bool
 ) -> str:
-    """«El IVA pasa a `porcentaje`» y, si autorizar el cambio hoy le cambiaría el IVA al contrato
-    (`cambiaria`) y éste tiene anticipos que cuentan, qué le pasa al anticipo, con la regla de
-    `pagos.lo_que_falta_del_anticipo`: lo ya pagado conserva su IVA y lo que falta por pagar pasa
-    de lo de hoy a lo de `porcentaje`; si ya está pagado, que no cambia. Sin `con_montos`, sin
-    cifras: con nada pagado no dice más."""
+    """«El IVA pasa a `porcentaje`» y, si autorizar el cambio hoy le cambiaría el IVA al contrato y
+    éste tiene anticipos que cuentan (`plan.falta_del_anticipo`), qué le pasa al anticipo, con la
+    regla de `pagos.lo_que_falta_del_anticipo`: lo ya pagado conserva su IVA y lo que falta por
+    pagar pasa de lo de hoy a lo de `porcentaje`; si ya está pagado, que no cambia. Sin
+    `con_montos`, sin cifras: con nada pagado no dice más."""
     texto = f"El IVA pasa a {_por_ciento(porcentaje)}"
-    if not cambiaria:
-        return texto
-    falta = pagos.lo_que_falta_del_anticipo(contrato, porcentaje)
+    falta = plan.falta_del_anticipo if plan is not None else None
     if falta is None:
         return texto
     if falta.esta_pagado:

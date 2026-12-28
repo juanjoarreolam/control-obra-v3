@@ -1,8 +1,9 @@
 from decimal import Decimal
+from typing import NamedTuple
 
 from django import forms
 
-from almacen.forms import opciones_de_unidad, selector_al_reabrir
+from almacen.forms import elegibles_al_reabrir, opciones_de_unidad, selector_al_reabrir
 from almacen.models import MotivoDeAjuste, RenglonDeConteo, UnidadDeCompra
 
 # «Conteo físico» no se elige: lo pone el conteo a los ajustes que arma.
@@ -46,11 +47,21 @@ def lo_contado(renglon: RenglonDeConteo) -> RenglonDeConteo | None:
     return renglon if renglon.contado is not None else None
 
 
+class _EnLaQueYaNoAplica(NamedTuple):
+    """Lo que el selector de unidad lee de lo escrito en una unidad que dejó de aplicar y ya no es
+    la del renglón, como de un renglón capturado (`almacen.forms.selector_al_reabrir`)."""
+
+    unidad_de_compra: UnidadDeCompra
+    unidad: str  # su nombre
+
+
 class UnidadesDelConteo(forms.Form):
     """Los selectores de unidad de la captura del conteo, uno por renglón (`u-<pk>`, vacía = la
     de Opus), para `almacen/_selector_de_unidad.html`: la de Opus, las que le aplican a su insumo
     y, en un renglón ya contado, la suya si dejó de aplicar (`selector_al_reabrir`); arranca en la
-    de `elegidas`. Lo capturado lo lee la vista (`c-<pk>` y `u-<pk>`)."""
+    de `elegidas`. Si la elegida dejó de aplicar y no es la del renglón (otra persona lo cambió
+    mientras se capturaba, o estaba sin contar), también se ofrece, rotulada: sin ella, lo escrito
+    quedaría en la de Opus. Lo capturado lo lee la vista (`c-<pk>` y `u-<pk>`)."""
 
     def __init__(self, *, renglones, unidades: dict[int, list[UnidadDeCompra]], elegidas):
         """`unidades`: {insumo_pk: las que le aplican}; `elegidas`: {renglón_pk: la unidad con
@@ -65,10 +76,9 @@ class UnidadesDelConteo(forms.Form):
                 # Como el campo de lo contado: con «Atrás» vuelven juntos a lo guardado.
                 widget=forms.Select(attrs={"autocomplete": "off"}),
             )
-            selector_al_reabrir(
-                campo,
-                renglon.insumo,
-                unidades.get(renglon.insumo_id, []),
-                lo_contado(renglon),
-            )
+            suyas = unidades.get(renglon.insumo_id, [])
+            capturado = lo_contado(renglon)
+            if elegida and str(elegida.pk) not in elegibles_al_reabrir(suyas, capturado):
+                capturado = _EnLaQueYaNoAplica(elegida, elegida.nombre)
+            selector_al_reabrir(campo, renglon.insumo, suyas, capturado)
             self.fields[f"u-{renglon.pk}"] = campo

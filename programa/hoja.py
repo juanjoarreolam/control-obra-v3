@@ -9,6 +9,8 @@ en su alcance vigente, o propia: `avance.alcance.contratistas`) y una celda por 
 la en curso en solo lectura y las 4 siguientes, editables si la partida se programa (ni
 pendiente ni retirada: `programa.reglas.marcadas`). La de una partida al 100 % no recibe pasos
 nuevos y solo deja quitar lo guardado (`programa.reglas.admite`): sin actividad, no se edita.
+Cada celda lleva además lo que muestra (`Celda.tenia`), que la hoja manda de vuelta junto al paso
+para no reescribir lo que no se tocó ni pisar lo que otra persona cambió.
 Aparte, marcadas y en solo lectura, las que tienen actividades en este lote en las semanas
 visibles y ya no son de él: retiradas, o movidas a otro lote o fuera de los lotes, y entonces su
 fila dice dónde está hoy la partida. En un lote retirado nada se edita.
@@ -43,6 +45,14 @@ class Celda:
     campo: str  # el del formulario (`nombre_del_campo`)
     editable: bool
     opciones: tuple[int, ...] = ()
+    # Lo mostrado al abrir, como viaja: «» sin actividad; None no se manda (no se sabe).
+    tenia: str | None = None
+    ahora: str = ""  # lo que dice ahora, si otra persona cambió la partida
+
+    @property
+    def campo_de_lo_mostrado(self) -> str:
+        """El campo oculto con `tenia`: `tenia-<partida>-<semana>`."""
+        return f"tenia-{self.campo.removeprefix('paso-')}"
 
 
 @dataclass
@@ -160,6 +170,7 @@ def de(
                     nombre_del_campo(partida, semana),
                     editable,
                     tuple(sorted(opciones)) if editable else (),
+                    tenia="" if paso is None else str(paso),
                 )
             )
         if lote_retirado:

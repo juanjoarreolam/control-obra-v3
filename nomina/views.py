@@ -176,7 +176,12 @@ def semanal(request, obra_pk):
         if form.is_valid():
             try:
                 guardado = nomina_semanal.guardar(
-                    request.user, obra, semana, form.montos(), hoy=hoy
+                    request.user,
+                    obra,
+                    semana,
+                    form.montos(),
+                    mostrado=form.mostrado(),
+                    hoy=hoy,
                 )
             except nomina_semanal.NominaRechazada as rechazo:
                 error = str(rechazo)
@@ -245,7 +250,9 @@ def cuotas(request, obra_pk):
     if datos is not None:
         if form.is_valid():
             try:
-                guardado = nomina_cuotas.guardar(request.user, obra, mes, form.montos())
+                guardado = nomina_cuotas.guardar(
+                    request.user, obra, mes, form.montos(), mostrado=form.mostrado()
+                )
             except nomina_cuotas.CuotasRechazadas as rechazo:
                 error = str(rechazo)
             else:

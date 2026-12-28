@@ -4,13 +4,21 @@
     con_marca_y_rotulo(obra, actividades) -> [(ActividadProgramada, Marcada | None)]
     con_marca(obra, actividades) -> [(ActividadProgramada, Marca | None)]       # sin el rótulo
     que_cuentan(obra, actividades) -> [ActividadProgramada]          # sin las marcadas
-    guardar(quien, obra, cambios, *, parcial=False, hoy=None, bajo_el_candado=None) -> Guardado
+    guardar(quien, obra, cambios, *, mostrado=None, parcial=False, hoy=None,
+            bajo_el_candado=None) -> Guardado
 
 Las reglas son de `programa.reglas`. `guardar` es todo o nada (`ProgramaRechazado` con todos los
-porqués): así se guarda la hoja de un lote. Con `parcial=True` guarda lo que se puede y devuelve
-aparte lo rechazado, cada partida en su lote por su lado: así se programan varias partidas en
-varios lotes (`programa.varios_lotes`). Un cambio que deja el paso como estaba no cuenta como
-cambio ni se revisa.
+porqués), salvo lo que otra persona cambió: así se guarda la hoja de un lote. Con `parcial=True`
+guarda lo que se puede y devuelve aparte lo rechazado, cada partida en su lote por su lado: así se
+programan varias partidas en varios lotes (`programa.varios_lotes`). Un cambio que deja el paso
+como estaba no cuenta como cambio ni se revisa.
+
+La hoja manda además lo que mostraba cada semana al abrir (`mostrado`), y cada partida en su lote se
+juzga entera, con todas sus semanas (`cuentas.lo_mostrado.juzgar`), contra lo guardado bajo el
+candado: la que no se tocó no se escribe, y la que otra persona cambió mientras tanto se aparta sin
+guardar ninguna de sus semanas. Se apartan antes de aplicar las reglas, que solo ven las demás: una
+partida apartada nunca provoca un rechazo. Sin lo mostrado (varios lotes, la reprogramación
+sugerida), se guarda como llega.
 
 Lo aceptado se escribe en tres grupos, cada uno de una vez sea del tamaño que sea: lo que se
 quita, lo que se crea y lo que cambia, este una vez por paso (a lo más cuatro); a lo más seis
@@ -27,13 +35,14 @@ presupuesto de una actividad nueva es el de su partida, que el cambio ya trae.
 
 import datetime
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar, los_que_otro_cambio
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Lote, PartidaDeControl
@@ -67,6 +76,12 @@ class Guardado:
     guardadas: list[ActividadProgramada] = field(default_factory=list)  # creadas o cambiadas
     borradas: int = 0
     rechazos: list[Rechazo] = field(default_factory=list)  # solo con `parcial=True`
+    juicios: dict[tuple, Juicio] = field(default_factory=dict)  # de cada `Cambio.par`
+
+    @property
+    def cambiaron(self) -> list[tuple]:
+        """El `Cambio.par` de cada partida que no se guardó porque otra persona la cambió."""
+        return los_que_otro_cambio(self.juicios)
 
 
 def de_la_obra(obra, semanas=None) -> QuerySet[ActividadProgramada]:
@@ -105,6 +120,7 @@ def guardar(
     obra,
     cambios,
     *,
+    mostrado: Mapping[tuple, Mapping[datetime.date, int | None]] | None = None,
     parcial: bool = False,
     hoy: datetime.date | None = None,
     bajo_el_candado: Callable[[list[Cambio]], list[Cambio]] | None = None,
@@ -112,6 +128,9 @@ def guardar(
     """Crea, cambia o borra las actividades de los cambios (`reglas.Cambio`). Si cada partida
     se programa en su lote (pendientes incluidas) lo pregunta antes del candado de la obra, solo
     por las partidas de los cambios; bajo él no lee el presupuesto.
+
+    `mostrado`: `{Cambio.par: {semana: paso o None}}`, lo que la pantalla mostraba al abrir. La
+    partida sin nada mostrado se guarda como llega. `Guardado.juicios` dice qué pasó con cada una.
 
     `bajo_el_candado`: de quien armó los cambios antes del candado con lo que él protege (la
     sugerencia: lo ya programado y el avance), lo que lo vuelve a revisar bajo él; recibe los
@@ -128,14 +147,20 @@ def guardar(
     obra = Obra.objects.select_for_update(of=("self",)).get(pk=obra.pk)
     if bajo_el_candado is not None:
         cambios = bajo_el_candado(cambios)
+    mostrado = mostrado or {}
     guardadas = {
         (a.partida_id, a.lote_id, a.semana): a
         for a in ActividadProgramada.objects.filter(
             obra=obra,
             partida__in={c.partida.pk for c in cambios},
-            semana__in={c.semana for c in cambios},
+            semana__in={c.semana for c in cambios}.union(
+                *(mostrado.get(c.par, ()) for c in cambios)
+            ),
         )
     }
+    pasos = {donde: actividad.paso for donde, actividad in guardadas.items()}
+    juicios = _juicios(cambios, mostrado, pasos)
+    cambios = [c for c in cambios if juicios[c.par] is Juicio.SE_GUARDA]
 
     def actual(cambio: Cambio) -> ActividadProgramada | None:
         return guardadas.get((*cambio.par, cambio.semana))
@@ -144,7 +169,7 @@ def guardar(
     rechazados = reglas.rechazos(obra, cambian, hoy=hoy, motivos=en_su_lote)
     if rechazados and not parcial:
         raise ProgramaRechazado([n.frase for n in rechazados.values()])
-    resultado = Guardado()
+    resultado = Guardado(juicios=juicios)
     por_reportar = dict(rechazados)
     for cambio in cambian:
         if cambio.par in por_reportar:  # uno por partida en su lote
@@ -186,3 +211,19 @@ def guardar(
             paso=paso, capturada_por=quien, capturada_en=ahora
         )
     return resultado
+
+
+def _juicios(cambios: list[Cambio], mostrado: Mapping, pasos: Mapping) -> dict[tuple, Juicio]:
+    """El juicio de cada partida en su lote (`Cambio.par`), con todas sus semanas juntas: las que
+    se mandaron y las que se mostraban. La semana que no llegó vale lo mostrado, y la que no trae lo
+    mostrado, lo de ahora (`pasos`: lo guardado, leído bajo el candado)."""
+    enviado: dict[tuple, dict[datetime.date, int | None]] = defaultdict(dict)
+    for cambio in cambios:
+        enviado[cambio.par][cambio.semana] = cambio.paso
+    juicios = {}
+    for par, llega in enviado.items():
+        visto = mostrado.get(par) or {}
+        ahora = {semana: pasos.get((*par, semana)) for semana in {*llega, *visto}}
+        mostraba = ahora | visto
+        juicios[par] = juzgar(mostraba if visto else NO_SE_SABE, mostraba | llega, ahora)
+    return juicios

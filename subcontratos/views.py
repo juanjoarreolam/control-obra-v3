@@ -3,7 +3,9 @@
 Consulta quien tiene «ver contratos con contratistas»; los precios, montos, anticipos, saldos y
 el comparativo con Opus, solo quien además ve costos. Captura quien tiene «editar» y ve costos
 (capturar el alcance es ver sus montos). Autoriza quien tiene «autorizar», salvo lo propio (ADR
-0002 y 0004).
+0002 y 0004). El formulario de autorizar un contrato o un cambio lleva la huella de lo que se
+autoriza (`contratos.huella`, `contratos.huella_del_cambio`), también para quien no ve costos: si
+cambió desde que se abrió la página, no se autoriza. Rechazar no la lleva.
 
     contratos        -> los contratos de la obra con su estado y monto, y el alta
     contrato         -> datos, alcance (con Opus), anticipos, saldos a la fecha de alta, cambios,
@@ -117,6 +119,11 @@ def contrato(request, pk):
     opus, lectura_de_opus = {}, None
     ve_bolsa = puede(request.user, Accion.VER_BOLSA, obra)
     retenciones = list(elegido.retenciones.all())
+    anticipos = list(elegido.anticipos.all())
+    autoriza = contratos.autorizable(request.user, elegido)
+    espera_al_saldo = contratos.espera_al_saldo(elegido) if autoriza else None
+    # Con los datos completos, antes de quitarle los saldos a quien no ve costos.
+    huella = _huella(elegido, renglones, retenciones, anticipos) if autoriza else ""
     falta_el_anticipo = pantallas.falta_el_anticipo_original(elegido, con_montos=ve_montos)
     if ve_montos:
         lectura_de_opus = contratos.lectura_de_opus(elegido)
@@ -126,7 +133,6 @@ def contrato(request, pk):
     else:
         pantallas.quitar_saldos(elegido, retenciones)
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
-    autoriza = contratos.autorizable(request.user, elegido)
     cambios = _cambios(request.user, elegido, ve_montos, renglones)
     contexto = {
         "obra": obra,
@@ -143,9 +149,7 @@ def contrato(request, pk):
         "conserva_devengado": ve_montos and any(r.devengado_de_lo_que_salio for r in renglones),
         "opus": sum(opus.values(), contratos.CERO) if ve_montos else None,
         "lectura_de_opus": lectura_de_opus,
-        "anticipos": list(
-            elegido.anticipos.all() if ve_montos else elegido.anticipos.values("fecha")
-        ),
+        "anticipos": anticipos if ve_montos else [{"fecha": a.fecha} for a in anticipos],
         "cambios": cambios,
         "edita": edita and elegido.estado != EstadoDeContrato.POR_AUTORIZAR,
         "cambia_la_empresa": edita and not elegido.editable,
@@ -153,9 +157,10 @@ def contrato(request, pk):
         "autorizado": autorizado,
         "envia": edita and elegido.editable,
         "autoriza": autoriza,
+        "huella": huella,
         # Tiene el permiso, pero lo creó, lo llenó o lo envió: la pantalla le dice por qué no.
         "es_su_autor": contratos.no_autoriza_por_autor(request.user, elegido),
-        "espera_al_saldo": contratos.espera_al_saldo(elegido) if autoriza else None,
+        "espera_al_saldo": espera_al_saldo,
         "ve_estimaciones": autorizado and pantallas.ve_las_estimaciones(request.user, elegido),
         "form_de_anticipo": (
             FormularioDeAnticipo(auto_id="anticipo_%s", con_descripcion=autorizado)
@@ -164,6 +169,14 @@ def contrato(request, pk):
         ),
     }
     return render(request, "subcontratos/contrato.html", contexto)
+
+
+def _huella(elegido, renglones, retenciones, anticipos) -> str:
+    """La `contratos.huella` de lo mismo que la página muestra, con la base de avance que dice de
+    cada lote."""
+    filas = [fila for renglon in renglones for fila in renglon.partidas]
+    base = {(f.partida_id, f.lote_id): r.desde(f) for r in renglones for f in r.partidas}
+    return contratos.huella(elegido, filas, base, retenciones, anticipos)
 
 
 class CambioEnLaPantalla(NamedTuple):
@@ -175,6 +188,8 @@ class CambioEnLaPantalla(NamedTuple):
     autoriza_el_cambio: bool  # le toca autorizarlo a quien mira
     lo_detiene_el_saldo: bool  # lo rechaza hoy el saldo inicial abierto: no se ofrece autorizarlo
     rechazo_de_hoy: str  # por qué hoy no se autorizaría, si está por autorizar; si no, vacío
+    # La de su plan, con los datos completos, si le toca autorizarlo; si no, vacía.
+    huella_del_cambio: str
 
 
 def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPantalla]:
@@ -192,13 +207,15 @@ def _cambios(usuario, contrato, ve_montos: bool, renglones) -> list[CambioEnLaPa
     en_la_pantalla = []
     for cambio in todos:
         plan = planes.get(cambio.pk)
+        autoriza = contratos.autorizable(usuario, cambio)
         en_la_pantalla.append(
             CambioEnLaPantalla(
                 cambio,
                 pantallas.modificaciones(cambio, ve_montos, plan),
-                contratos.autorizable(usuario, cambio),
+                autoriza,
                 plan is not None and plan.lo_detiene_el_saldo,
                 plan.rechazo if plan else "",
+                contratos.huella_del_cambio(cambio, plan) if autoriza else "",
             )
         )
     return en_la_pantalla
@@ -441,8 +458,11 @@ def enviar(request, pk):
 def autorizar(request, pk):
     elegido = pantallas.contrato(pk)
     _exigir_que_autorice_el_contrato(request.user, elegido)
+    vista = pantallas.huella_vista(request)
     _resolver(
-        request, lambda: contratos.autorizar(request.user, elegido), f"{elegido.folio} autorizado."
+        request,
+        lambda: contratos.autorizar(request.user, elegido, huella_vista=vista),
+        f"{elegido.folio} autorizado.",
     )
     return redirect("subcontratos:contrato", elegido.pk)
 
@@ -464,8 +484,11 @@ def rechazar(request, pk):
 def autorizar_cambio(request, pk):
     cambio = _cambio(pk)
     _exigir_que_autorice_el_cambio(request.user, cambio)
+    vista = pantallas.huella_vista(request)
     _resolver(
-        request, lambda: contratos.autorizar_cambio(request.user, cambio), f"{cambio} autorizado."
+        request,
+        lambda: contratos.autorizar_cambio(request.user, cambio, huella_vista=vista),
+        f"{cambio} autorizado.",
     )
     return redirect("subcontratos:contrato", cambio.contrato_id)
 

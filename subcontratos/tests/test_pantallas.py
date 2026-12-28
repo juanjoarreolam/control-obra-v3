@@ -33,6 +33,8 @@ from subcontratos.tests.utiles import (
     contrato,
     empresa,
     en_lotes,
+    envio_del_cambio,
+    envio_del_contrato,
 )
 from tests.elementos import elemento, texto
 
@@ -129,7 +131,7 @@ def test_direccion_autoriza_desde_el_detalle_y_queda_el_paso_base(
 
     detalle = client.get(_url("contrato", de_block.pk)).text
     assert "Autorizar contrato" in detalle
-    client.post(_url("autorizar", de_block.pk))
+    client.post(_url("autorizar", de_block.pk), envio_del_contrato(client, de_block))
 
     de_block.refresh_from_db()
     assert de_block.estado == EstadoDeContrato.AUTORIZADO
@@ -196,7 +198,7 @@ def test_autorizado_solo_cambia_con_un_cambio_que_direccion_autoriza(
     assert "Entra «Muro PB» en Entrega de Edificio 2" in detalle
 
     client.force_login(direccion)
-    client.post(_url("autorizar_cambio", cambio.pk))
+    client.post(_url("autorizar_cambio", cambio.pk), envio_del_cambio(client, cambio))
 
     cambio.refresh_from_db()
     assert cambio.estado == EstadoDeCambio.AUTORIZADO
@@ -495,7 +497,7 @@ def test_quien_envio_el_contrato_que_capturo_otro_no_lo_autoriza_ni_lo_rechaza(
     assert c1.estado == EstadoDeContrato.POR_AUTORIZAR
 
     client.force_login(direccion)
-    client.post(_url("autorizar", c1.pk))
+    client.post(_url("autorizar", c1.pk), envio_del_contrato(client, c1))
     c1.refresh_from_db()
     assert c1.estado == EstadoDeContrato.AUTORIZADO
 
@@ -513,7 +515,7 @@ def test_el_gerente_autoriza_el_contrato_que_ni_capturo_ni_envio(
     assert client.post(_url("autorizar", c2.pk)).status_code == 403
     autorizacion = elemento(client.get(_url("contrato", c3.pk)).text, "[data-autorizacion]")
     assert "Autorizar contrato" in texto(autorizacion)
-    autorizo = client.post(_url("autorizar", c3.pk), follow=True)
+    autorizo = client.post(_url("autorizar", c3.pk), envio_del_contrato(client, c3), follow=True)
     assert _mensajes(autorizo) == ["C-3 autorizado."]
     c3.refresh_from_db()
     assert c3.estado == EstadoDeContrato.AUTORIZADO
@@ -587,7 +589,9 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
     assert client.post(_url("autorizar_cambio", dos.pk)).status_code == 403
     rechazar_el_suyo = client.post(_url("rechazar_cambio", dos.pk), {"motivo": NO_SE_JUSTIFICA})
     assert rechazar_el_suyo.status_code == 403
-    autorizo = client.post(_url("autorizar_cambio", uno.pk), follow=True)
+    autorizo = client.post(
+        _url("autorizar_cambio", uno.pk), envio_del_cambio(client, uno), follow=True
+    )
     rechazo = client.post(
         _url("rechazar_cambio", tres.pk), {"motivo": NO_SE_JUSTIFICA}, follow=True
     )
@@ -601,7 +605,7 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
     ]
 
     client.force_login(direccion)
-    client.post(_url("autorizar_cambio", dos.pk))
+    client.post(_url("autorizar_cambio", dos.pk), envio_del_cambio(client, dos))
     dos.refresh_from_db()
     assert dos.estado == EstadoDeCambio.AUTORIZADO
 

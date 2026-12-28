@@ -178,8 +178,10 @@ def test_un_monto_que_no_es_numero_o_negativo_no_guarda_nada(
     assert respuesta.status_code == 200
     html = respuesta.text
     # Lo capturado se queda, cada monto en su renglón, para corregirlo.
-    assert f'value="{invalido}"' in elemento(html, f"[data-maistro={pedro.pk}]")
-    assert 'value="4500"' in elemento(html, f"[data-maistro={chuy.pk}]")
+    en_el_de_pedro = f'name="monto-{pedro.pk}" value="{invalido}"'
+    assert en_el_de_pedro in elemento(html, f"[data-maistro={pedro.pk}]")
+    en_el_de_chuy = f'name="monto-{chuy.pk}" value="4500"'
+    assert en_el_de_chuy in elemento(html, f"[data-maistro={chuy.pk}]")
     assert "no se guardó nada" in elemento(html, "[data-rechazo]")
     assert _montos(obra, datetime.date(2026, 10, 19)) == {}
 

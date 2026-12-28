@@ -1,7 +1,7 @@
 """La nómina semanal de una obra: consultarla y guardarla en masa (ADR 0015).
 
     de_la_semana(obra, semana) -> [RenglonDeLaNomina]   # un renglón por maistro, por nombre
-    guardar(quien, obra, semana, {maistro: monto | None}, *, hoy=None) -> Guardado
+    guardar(quien, obra, semana, {maistro: monto | None}, *, mostrado=None, hoy=None) -> Guardado
     con_nominas(obra) -> bool                 # ¿ya tiene alguna? (fija los días de su semana)
     por_semana(obra, hasta) -> {Semana: monto}   # lo pagado de cada semana hasta `hasta`
 
@@ -15,11 +15,16 @@ curso; ningún monto negativo; un renglón nuevo solo de un maistro activo en la
 tiene monto se corrige o se borra aunque el maistro ya no esté). Un monto vacío (None) borra el
 renglón; uno igual al guardado no cuenta como cambio y conserva quién y cuándo lo capturó.
 
+`mostrado` ({maistro: monto | None}) es lo que decía cada casilla al abrir la pantalla: la que
+llega igual no se tocó y no se escribe, aunque otra persona la haya cambiado entretanto. Si las dos
+la cambiaron, queda lo último que se guardó, sin aviso. El maistro que no está en `mostrado` se
+guarda como llega.
+
 Sin estados, sin autorización y sin candado (ADR 0010): basta la restricción de una por obra,
 maistro y semana. De dos envíos cruzados de la misma semana, el segundo choca con ella, relee lo
-guardado y entra como un cambio sobre lo del primero (el mismo contenido, «sin cambios»). Sin
-pendientes, avisos ni historial de cambios. Quién captura lo decide la vista
-(`nomina.capturar`).
+guardado y entra como un cambio sobre lo del primero (el mismo contenido, «sin cambios»), también
+sin escribir lo que no tocó. Sin pendientes, avisos ni historial de cambios. Quién captura lo
+decide la vista (`nomina.capturar`).
 """
 
 import datetime
@@ -30,6 +35,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 
 from cuentas.fechas import fecha
+from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar
 from nomina.models import NominaSemanal
 from obras import maistros as catalogo
 from obras.models import Maistro, Obra
@@ -103,16 +109,24 @@ def con_nominas(obra: Obra) -> bool:
 
 @transaction.atomic
 def guardar(
-    quien, obra: Obra, semana: Semana, montos, *, hoy: datetime.date | None = None
+    quien,
+    obra: Obra,
+    semana: Semana,
+    montos,
+    *,
+    mostrado: dict | None = None,
+    hoy: datetime.date | None = None,
 ) -> Guardado:
-    """Crea, cambia o borra la nómina de cada maistro de `montos` en la semana.
+    """Crea, cambia o borra la nómina de cada maistro de `montos` en la semana, salvo la que llega
+    igual a lo `mostrado` al abrir.
 
     Si otro envío da de alta a la vez la nómina de un maistro que este también daba por nueva,
     este choca con la restricción única al confirmarse el otro: relee lo guardado y aplica sus
-    montos otra vez, una sola, como si hubiera llegado justo después. Si tras el choque no
-    aparece esa nómina del otro, el error sale tal cual."""
+    montos otra vez, una sola, como si hubiera llegado justo después; lo que no tocó sigue sin
+    escribirse. Si tras el choque no aparece esa nómina del otro, el error sale tal cual."""
     _exigir_semana(obra, semana, hoy)
-    cambian = _cambios(obra, semana, montos)
+    mostrado = mostrado or {}
+    cambian = _cambios(obra, semana, montos, mostrado)
     try:
         with transaction.atomic():
             return _aplicar(quien, obra, semana, cambian)
@@ -121,12 +135,12 @@ def guardar(
         rivales = NominaSemanal.objects.filter(obra=obra, semana=semana.inicio, maistro__in=nuevas)
         if not rivales.exists():
             raise
-    return _aplicar(quien, obra, semana, _cambios(obra, semana, montos))
+    return _aplicar(quien, obra, semana, _cambios(obra, semana, montos, mostrado))
 
 
-def _cambios(obra: Obra, semana: Semana, montos) -> list:
-    """(maistro, monto, la nómina guardada o None) de cada maistro cuyo monto cambia contra lo
-    guardado; `NominaRechazada` con todos los porqués si alguno no se puede guardar."""
+def _cambios(obra: Obra, semana: Semana, montos, mostrado) -> list:
+    """(maistro, monto, la nómina guardada o None) de cada maistro cuyo monto se tocó y cambia
+    contra lo guardado; `NominaRechazada` con todos los porqués si alguno no se puede guardar."""
     guardadas = {
         n.maistro_id: n
         for n in NominaSemanal.objects.filter(
@@ -138,7 +152,8 @@ def _cambios(obra: Obra, semana: Semana, montos) -> list:
     cambian = []
     for maistro, monto in montos.items():
         actual = guardadas.get(maistro.pk)
-        if monto == getattr(actual, "monto", None):
+        juicio = juzgar(mostrado.get(maistro, NO_SE_SABE), monto, getattr(actual, "monto", None))
+        if juicio in (Juicio.SIN_TOCAR, Juicio.YA_LO_DICE):
             continue
         if monto is not None and monto < 0:
             porques.append(f"{maistro}: el monto no puede ser negativo.")

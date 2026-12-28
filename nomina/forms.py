@@ -2,6 +2,7 @@ from django import forms
 
 from cuentas import enviados
 from cuentas.campos import CampoDeFecha
+from cuentas.lo_mostrado import ConLoMostrado
 from obras.maistros import categoria_limpia, nombre_limpio, tambien_esta
 from obras.models import Obra
 
@@ -75,54 +76,97 @@ def _monto(**opciones):
     )
 
 
-class FormularioDeLaSemana(forms.Form):
-    """Un monto por renglón de la nómina semanal (`nomina.semanal.RenglonDeLaNomina`), en
-    `monto-<pk del maistro>`; vacío borra el renglón."""
+class _FormularioDeMontos(ConLoMostrado, forms.Form):
+    """Un monto por renglón, guardados en masa. Cada casilla manda además lo que mostraba al abrir,
+    también si estaba vacía (`mostrado`): quien guarda solo escribe la que cambió. Una vacía borra
+    el monto si mostraba uno o si no se sabe qué mostraba."""
 
     def __init__(self, *args, renglones, **kwargs):
-        super().__init__(*args, **kwargs)
         self.renglones = list(renglones)
+        de_ahora = {self.nombre(r): r.monto for r in self.renglones}
+        super().__init__(*args, initial=de_ahora, **kwargs)
         for renglon in self.renglones:
             self.fields[self.nombre(renglon)] = _monto(
-                required=False, label=f"Pagado a {renglon.maistro}", initial=renglon.monto
+                required=False, label=self._etiqueta(renglon)
             )
+        if self.is_bound:
+            self._completar(de_ahora)
+        self._poner_los_ocultos()
+
+    def _completar(self, de_ahora: dict) -> None:
+        """La casilla que no viene en el envío (la del maistro que la pantalla no mostraba) queda
+        como recién abierta, con su monto de ahora: no se escribe y, si la pantalla vuelve con un
+        error, sale con él."""
+        self.data = self.data.copy()
+        for nombre, monto in de_ahora.items():
+            if self.add_prefix(nombre) not in self.data:
+                self._poner(self.add_prefix(nombre), monto)
+                self._poner(self.add_initial_prefix(nombre), monto)
+
+    @staticmethod
+    def _clave(renglon):
+        """De quién o de qué es el monto del renglón, como lo pide quien guarda."""
+        raise NotImplementedError
+
+    @staticmethod
+    def _etiqueta(renglon) -> str:
+        raise NotImplementedError
+
+    @staticmethod
+    def nombre(renglon) -> str:
+        raise NotImplementedError
+
+    def con_campos(self):
+        """Cada renglón con su campo, en orden."""
+        return [(renglon, self[self.nombre(renglon)]) for renglon in self.renglones]
+
+    def montos(self) -> dict:
+        """{clave: monto o None}, ya validado."""
+        return {self._clave(r): self.cleaned_data[self.nombre(r)] for r in self.renglones}
+
+    def mostrado(self) -> dict:
+        """{clave: monto o None} de lo que mostraba cada casilla al abrir, ya validado; sin la que
+        no lo mandó o no se lee."""
+        mostrado = self.lo_mostrado()
+        return {
+            self._clave(r): mostrado[self.nombre(r)]
+            for r in self.renglones
+            if self.nombre(r) in mostrado
+        }
+
+
+class FormularioDeLaSemana(_FormularioDeMontos):
+    """Un monto por maistro de la nómina semanal (`nomina.semanal.RenglonDeLaNomina`), en
+    `monto-<pk del maistro>`. La clave de `montos` y `mostrado` es el maistro."""
+
+    @staticmethod
+    def _clave(renglon):
+        return renglon.maistro
+
+    @staticmethod
+    def _etiqueta(renglon) -> str:
+        return f"Pagado a {renglon.maistro}"
 
     @staticmethod
     def nombre(renglon) -> str:
         return f"monto-{renglon.maistro.pk}"
 
-    def con_campos(self):
-        """Cada renglón con su campo, en orden."""
-        return [(renglon, self[self.nombre(renglon)]) for renglon in self.renglones]
 
-    def montos(self) -> dict:
-        """{maistro: monto o None}, ya validado."""
-        return {r.maistro: self.cleaned_data[self.nombre(r)] for r in self.renglones}
-
-
-class FormularioDeLasCuotas(forms.Form):
+class FormularioDeLasCuotas(_FormularioDeMontos):
     """Un monto por tipo de cuota de un mes (`nomina.cuotas.RenglonDeLaCuota`), en
-    `monto-<tipo>`; vacío borra el de ese tipo."""
+    `monto-<tipo>`. La clave de `montos` y `mostrado` es el tipo."""
 
-    def __init__(self, *args, renglones, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.renglones = list(renglones)
-        for renglon in self.renglones:
-            self.fields[self.nombre(renglon)] = _monto(
-                required=False, label=renglon.tipo.label, initial=renglon.monto
-            )
+    @staticmethod
+    def _clave(renglon):
+        return renglon.tipo
+
+    @staticmethod
+    def _etiqueta(renglon) -> str:
+        return renglon.tipo.label
 
     @staticmethod
     def nombre(renglon) -> str:
         return f"monto-{renglon.tipo.value}"
-
-    def con_campos(self):
-        """Cada renglón con su campo, en orden."""
-        return [(renglon, self[self.nombre(renglon)]) for renglon in self.renglones]
-
-    def montos(self) -> dict:
-        """{tipo: monto o None}, ya validado."""
-        return {r.tipo: self.cleaned_data[self.nombre(r)] for r in self.renglones}
 
 
 class FormularioDeLaPrevia(forms.Form):

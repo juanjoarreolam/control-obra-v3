@@ -107,9 +107,9 @@ def test_rh_ve_octubre_en_sus_campos_sin_ver_costos_y_guarda(client, arboleda, r
     )
 
     assert not puede(rh, Accion.VER_COSTOS, arboleda)
-    assert 'value="12345.67"' in elemento(html, "[data-cuota=imss]")
-    assert 'value="4321.09"' in elemento(html, "[data-cuota=infonavit]")
-    assert 'value="1500.00"' in elemento(html, "[data-cuota=isn]")
+    assert 'name="monto-imss" value="12345.67"' in elemento(html, "[data-cuota=imss]")
+    assert 'name="monto-infonavit" value="4321.09"' in elemento(html, "[data-cuota=infonavit]")
+    assert 'name="monto-isn" value="1500.00"' in elemento(html, "[data-cuota=isn]")
     assert "Capturó rh el 20/10/2026 09:00" in elemento(html, "[data-cuota=imss]")
     assert respuesta.redirect_chain[-1][0] == _cuotas(arboleda, "2026-10")
     assert _mensajes(respuesta) == ["Cuotas de octubre de 2026 guardadas: 1 monto."]
@@ -166,7 +166,8 @@ def test_un_monto_invalido_rechaza_todo(client, arboleda, rh, envio):
     assert respuesta.status_code == 200
     assert "no se guardó nada" in elemento(respuesta.text, "[data-rechazo]")
     # Lo capturado se queda en su campo, para corregirlo.
-    assert f'value="{envio["monto-imss"]}"' in elemento(respuesta.text, "[data-cuota=imss]")
+    en_su_campo = f'name="monto-imss" value="{envio["monto-imss"]}"'
+    assert en_su_campo in elemento(respuesta.text, "[data-cuota=imss]")
     assert _montos(arboleda) == DE_OCTUBRE
 
 
