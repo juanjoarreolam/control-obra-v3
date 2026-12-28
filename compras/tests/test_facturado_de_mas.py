@@ -556,6 +556,65 @@ def test_bajo_la_factura_que_espera_se_lee_en_que_difiere_de_lo_pedido(archivos_
     )
 
 
+def _las_diferencias_de(archivos_en_memoria, client, *lineas_y_conceptos) -> str:
+    """Lo que dirección lee que difiere en una factura que espera, sola en su pedido: cada
+    (`Linea`, sus `Concepto`) es una línea del pedido y lo que la factura cobra de ella."""
+    e = Escenario(archivos_en_memoria)
+    pedido = e.pedido(*(linea for linea, _ in lineas_y_conceptos))
+    conceptos = [concepto for _, suyos in lineas_y_conceptos for concepto in suyos]
+    e.ligar(e.factura("ACN-8820", *conceptos), pedido, en_la_app(4))
+    e.obra.umbral_de_autorizacion = D("50000")
+    e.obra.save()
+    direccion = crear_usuario("direccion-de-los-olmos")
+    asignar(direccion, "direccion", e.obra)
+    client.force_login(direccion)
+    seccion = elemento(client.get(reverse("compras:pedido", args=[pedido.pk])).text, SECCION)
+    return texto(elemento(seccion, "[data-diferencias]"))
+
+
+# Tal como se pidió y con su mismo IVA: pasa del umbral ella sola y no difiere en nada.
+VARILLA_TAL_CUAL = (
+    Linea('Varilla corrugada de 3/8"', "2.2", "tonelada", "23900.00", sku="VAR-38"),
+    [Concepto("VARILLA 3/8", "2.2", "23900.00", "ton", "TNE", numero="VAR-38")],
+)
+CUARENTA_CODOS = Linea('Codo PVC 2" 90°', "40", "pza", "18.90", sku="CODO-2-90")
+
+
+def _codos(cantidad: str, precio: str = "18.90", iva: str = "16") -> Concepto:
+    return Concepto("CODO PVC", cantidad, precio, "pza", "H87", numero="CODO-2-90", iva=iva)
+
+
+def test_la_factura_que_espera_dice_el_concepto_que_cobra_el_iva_a_otra_tasa(
+    archivos_en_memoria, client
+):
+    dichas = _las_diferencias_de(
+        archivos_en_memoria, client, VARILLA_TAL_CUAL, (CUARENTA_CODOS, [_codos("45", iva="8")])
+    )
+
+    # De los codos, pedidos al 16 %. Control: la varilla, al 16 % en los dos lados, no lo dice.
+    assert dichas == (
+        'Codo PVC 2" 90°: 45 y quedan 40 pza: rebasa por 5 Codo PVC 2" 90°: IVA a otra tasa'
+    )
+
+
+def test_dos_conceptos_de_la_misma_linea_dicen_una_vez_la_cantidad_que_rebasan_juntos(
+    archivos_en_memoria, client
+):
+    dichas = _las_diferencias_de(
+        archivos_en_memoria,
+        client,
+        VARILLA_TAL_CUAL,
+        (CUARENTA_CODOS, [_codos("25", precio="19.40"), _codos("20", precio="19.60")]),
+    )
+
+    # Control: lo que cada uno trae distinto, su precio, sí se lee de los dos.
+    assert dichas == (
+        'Codo PVC 2" 90°: se facturó a $19.40 / pza y se pidió a $18.90 '
+        'Codo PVC 2" 90°: con el otro concepto de esta factura: 45 y quedan 40 pza: rebasa por 5 '
+        'Codo PVC 2" 90°: se facturó a $19.60 / pza y se pidió a $18.90'
+    )
+
+
 def test_sin_ver_costos_las_diferencias_no_dicen_precios(archivos_en_memoria, client):
     e, pedido = _pedido_con_diferencias(archivos_en_memoria)
     sin_costos = crear_usuario("sin-costos")
