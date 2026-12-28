@@ -36,6 +36,11 @@ def _campo(partida, n: int) -> str:
     return f"paso-{partida.pk}-{semana(n).isoformat()}"
 
 
+def _tenia(partida, n: int) -> str:
+    """El campo oculto con lo que mostraba esa semana al abrir."""
+    return f"tenia-{partida.pk}-{semana(n).isoformat()}"
+
+
 class Pestana:
     """La hoja abierta en el navegador de alguien: manda lo que se le pintó con lo que elige."""
 
@@ -77,6 +82,10 @@ class Pestana:
         """El paso marcado en cada una de las 4 semanas."""
         return [self.datos[_campo(partida, n)] for n in range(1, 5)]
 
+    def en_solo_lectura(self, partida) -> list[str]:
+        """El paso de cada semana que el renglón pinta sin dejar elegirlo."""
+        return [texto(paso) for paso in elementos(self.renglon(partida), "[data-paso]")]
+
     @property
     def mensajes(self) -> list[str]:
         return mensajes(self.html)
@@ -112,6 +121,18 @@ def h():
 
 def _ana_programa(h, partida, n: int, paso: int | None) -> None:
     programar(h.ana, h.obra, partida, n, paso)
+
+
+def _ana_captura(h, archivos_en_memoria, partida, avance: int, motivo: str = "") -> None:
+    capturar_con_foto(
+        archivos_en_memoria,
+        h.ana,
+        h.obra,
+        [partida],
+        avance,
+        maistro=el_maistro(h.obra),
+        motivo=motivo,
+    )
 
 
 # ───────────── La partida que otro cambió se rechaza y las demás se guardan ─────────────
@@ -177,21 +198,38 @@ def test_la_que_otro_quito_no_se_vuelve_a_programar(h):
 
 def test_lo_de_ahora_se_dice_aunque_la_celda_ya_no_se_edite(h, archivos_en_memoria):
     """La partida llegó al 100 % y otro le quitó lo programado: su renglón vuelve en solo lectura,
-    y aun así dice qué cambió."""
+    y aun así dice qué cambió. Lo que Beto eligió no se pinta: se leería como lo programado."""
     _ana_programa(h, h.cimentacion, 1, 75)
     beto = Pestana(h.beto, h.url)
     _ana_programa(h, h.cimentacion, 1, None)
-    capturar_con_foto(
-        archivos_en_memoria, h.ana, h.obra, [h.cimentacion], 100, maistro=el_maistro(h.obra)
-    )
+    _ana_captura(h, archivos_en_memoria, h.cimentacion, 100)
 
     beto.elige(h.cimentacion, s1="100")
     beto.guarda()
 
     assert beto.mensajes == [UNA]
     assert beto.ahora(h.cimentacion) == ["ahora sin actividad"] * 4
+    assert beto.en_solo_lectura(h.cimentacion) == ["—"] * 4
     assert _campo(h.cimentacion, 1) not in beto.datos
     assert _campo(h.muros, 1) in beto.datos  # control: la otra sí se edita
+
+
+def test_la_semana_que_no_se_podia_elegir_tambien_cuenta(h, archivos_en_memoria):
+    """Al 100 % la hoja solo deja quitar la semana 1, pero las otras tres mandan también lo que
+    mostraban. Ana baja el avance y programa la 2: la partida ya no es la que Beto vio."""
+    _ana_programa(h, h.cimentacion, 1, 75)
+    _ana_captura(h, archivos_en_memoria, h.cimentacion, 100)
+    beto = Pestana(h.beto, h.url)
+    assert _campo(h.cimentacion, 2) not in beto.datos
+    _ana_captura(h, archivos_en_memoria, h.cimentacion, 50, motivo="Era 50")
+    _ana_programa(h, h.cimentacion, 2, 100)
+
+    beto.elige(h.cimentacion, s1="")
+    beto.guarda()
+
+    assert beto.mensajes == [UNA]
+    assert programado(h.cimentacion) == {1: 75, 2: 100}
+    assert beto.ahora(h.cimentacion)[:2] == ["ahora dice 75 %", "ahora dice 100 %"]
 
 
 # ───────────── Lo que la persona no tocó se queda como está ahora ─────────────
@@ -220,6 +258,36 @@ def test_lo_que_no_toco_no_revive_lo_que_otro_quito(h):
     assert programado(h.cimentacion) == {}
     assert programado(h.muros) == {1: 25}
     assert beto.mensajes == [GUARDADA]
+
+
+def test_lo_que_no_toco_al_100_no_choca_con_lo_que_otro_quito(h, archivos_en_memoria):
+    """La partida al 100 % solo ofrece la semana con actividad: las otras mandan lo que mostraban y
+    ningún paso, y con eso basta para saber que Beto no la tocó."""
+    _ana_programa(h, h.cimentacion, 1, 75)
+    _ana_captura(h, archivos_en_memoria, h.cimentacion, 100)
+    beto = Pestana(h.beto, h.url)
+    assert _tenia(h.cimentacion, 2) in beto.datos
+    assert _campo(h.cimentacion, 2) not in beto.datos
+    _ana_programa(h, h.cimentacion, 1, None)
+
+    beto.elige(h.muros, s1="25")
+    beto.guarda()
+
+    assert beto.mensajes == [GUARDADA]
+    assert programado(h.cimentacion) == {}
+    assert programado(h.muros) == {1: 25}
+
+
+def test_quitar_lo_de_una_partida_al_100_no_choca_si_nadie_la_cambio(h, archivos_en_memoria):
+    _ana_programa(h, h.cimentacion, 1, 75)
+    _ana_captura(h, archivos_en_memoria, h.cimentacion, 100)
+    beto = Pestana(h.beto, h.url)
+
+    beto.elige(h.cimentacion, s1="")
+    beto.guarda()
+
+    assert beto.mensajes == ["Programa guardado: 1 quitada."]
+    assert programado(h.cimentacion) == {}
 
 
 def test_guardar_sin_tocar_nada_no_cambia_nada_ni_a_quien_lo_capturo(h):
@@ -320,6 +388,46 @@ def test_lo_que_ese_envio_si_guardo_ya_es_lo_mostrado(h):
 
     assert programado(h.muros) == {1: 50}
     assert beto.mensajes == [GUARDADA]  # la semana 2 de Cimentación
+    assert programado(h.cimentacion) == {1: 75, 2: 100}
+
+
+def test_lo_que_ya_decia_lo_mismo_tambien_pasa_a_ser_lo_mostrado(h):
+    """Beto puso en Muros lo mismo que Ana, junto con una que chocó: Muros vuelve con lo de ahora,
+    así que al reenviar no la tocó y queda lo que Ana le puso después."""
+    beto = Pestana(h.beto, h.url)
+    _ana_programa(h, h.cimentacion, 1, 75)
+    _ana_programa(h, h.muros, 1, 25)
+    beto.elige(h.cimentacion, s2="100")
+    beto.elige(h.muros, s1="25")
+    beto.guarda()
+    assert beto.mensajes == [UNA]
+    assert beto.elegido(h.muros) == ["25", "", "", ""]
+    _ana_programa(h, h.muros, 1, 50)
+
+    beto.guarda()
+
+    assert beto.mensajes == [GUARDADA]  # la semana 2 de Cimentación
+    assert programado(h.muros) == {1: 50}
+    assert programado(h.cimentacion) == {1: 75, 2: 100}
+
+
+def test_la_partida_que_no_venia_en_el_envio_vuelve_con_lo_de_ahora(h):
+    """Como si control de obra hubiera agregado Aplanado al lote con la hoja ya abierta: el envío no
+    trae nada de ella. Si otra choca, Aplanado sale por primera vez, con lo que muestra: lo que Ana
+    le programa después no se borra al reenviar."""
+    beto = Pestana(h.beto, h.url)
+    for n in range(1, 5):
+        del beto.datos[_campo(h.aplanado, n)], beto.datos[_tenia(h.aplanado, n)]
+    _ana_programa(h, h.cimentacion, 1, 75)
+    beto.elige(h.cimentacion, s2="100")
+    beto.guarda()
+    assert beto.mensajes == [UNA]
+    _ana_programa(h, h.aplanado, 1, 25)
+
+    beto.guarda()
+
+    assert beto.mensajes == [GUARDADA]
+    assert programado(h.aplanado) == {1: 25}
     assert programado(h.cimentacion) == {1: 75, 2: 100}
 
 
@@ -481,6 +589,20 @@ def test_lo_mostrado_que_no_se_lee_no_estorba(h, ilegible):
 
     assert programado(h.muros) == {1: 25}
     assert beto.mensajes == [GUARDADA]
+
+
+def test_si_solo_una_semana_no_se_lee_vale_lo_de_ahora(h):
+    """Leída como «sin actividad», la partida parecería cambiada por otro y nadie la tocó."""
+    _ana_programa(h, h.muros, 1, 50)
+    beto = Pestana(h.beto, h.url)
+    assert beto.datos[_tenia(h.muros, 1)] == "50"
+    beto.datos[_tenia(h.muros, 1)] = "abc"
+
+    beto.elige(h.muros, s2="100")
+    beto.guarda()
+
+    assert beto.mensajes == [GUARDADA]
+    assert programado(h.muros) == {1: 50, 2: 100}
 
 
 def test_un_presupuesto_sin_lotes_se_porta_igual():
