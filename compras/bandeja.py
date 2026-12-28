@@ -40,6 +40,8 @@ y cuenta recibe a quien mira.
 Cada comprobante sale en una sola pestaña: una factura, en la de su situación; un egreso o un
 complemento de pago, en la última. La primera pestaña no es de comprobantes sino de pedidos
 («Pedidos por facturar», `pedidos_por_facturar`): para empezar por el pedido y no por la factura.
+Su número sale en las cinco pestañas, y para calcularlo la base descarta los pedidos ya facturados
+completos sin leer sus renglones (`por_pagar.con_falta_por_facturar`).
 Un comprobante lo ve el administrador (`acceso.SUBEN_FACTURAS`), y quien liga
 (`acceso.LIGAN_FACTURAS`: edita pedidos y ve costos) en alguna obra donde esa empresa le emitió un
 pedido a su proveedor (ADR 0002, enmienda del 2026-12-15): uno con fecha de emisión, que puede
@@ -62,7 +64,7 @@ from typing import ClassVar
 
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
 
-from compras import acceso, cuadre, proveedores
+from compras import acceso, cuadre, por_pagar, proveedores
 from compras.models import (
     Comprobante,
     Empresa,
@@ -260,8 +262,9 @@ def pedidos_por_facturar(
     `test_pedidos_por_facturar.py::test_sale_con_la_regla_de_las_candidatas`.
     Van por el número de su folio, de menor a mayor (el folio es de la empresa, como la pestaña):
     el PE-98 antes que el PE-412. No compara sus candidatas con sus líneas: no dice cuáles se le
-    parecen. Las consultas de `cuadre.faltas_por_facturar`, más dos, sean cuantos sean los
-    pedidos y sus candidatas."""
+    parecen. De los ya facturados completos no lee los renglones: los descarta la base
+    (`_por_facturar`). Las consultas de `cuadre.faltas_por_facturar`, más dos, sean cuantos sean
+    los pedidos y sus candidatas."""
     ve_costos = set(acceso.VEN_COSTOS.obras(quien).values_list("pk", flat=True))
     filas = [
         PedidoPorFacturar(
@@ -277,7 +280,10 @@ def _por_facturar(
     quien, empresa: Empresa, proveedor: Proveedor | None
 ) -> list[tuple[Pedido, Decimal]]:
     """Los pedidos de `pedidos_por_facturar`, sin orden, cada uno con su falta por facturar: la
-    pestaña y su contador. Las consultas de `cuadre.faltas_por_facturar`, más una."""
+    pestaña y su contador. La base descarta antes los ya facturados completos
+    (`por_pagar.con_falta_por_facturar`), de los que no se leen los renglones; a los que algún
+    egreso puede restarles no los toca, y de los que quedan decide el cuadre. Las consultas de
+    `cuadre.faltas_por_facturar`, más una."""
     pedidos = Pedido.objects.filter(
         Exists(
             _que_esperan_y_ve(quien).filter(
@@ -290,7 +296,9 @@ def _por_facturar(
     )
     if proveedor is not None:
         pedidos = pedidos.filter(proveedor__rfc=proveedor.rfc)
-    pedidos = list(pedidos.select_related("obra", "proveedor", "empresa"))
+    pedidos = list(
+        por_pagar.con_falta_por_facturar(pedidos).select_related("obra", "proveedor", "empresa")
+    )
     faltas = cuadre.faltas_por_facturar(pedidos)
     return [
         (p, faltas[p.pk]) for p in pedidos if cuadre.como_queda(faltas[p.pk]) == cuadre.Queda.FALTA

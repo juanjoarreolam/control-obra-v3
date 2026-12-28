@@ -16,6 +16,9 @@ cifra del pendiente «Lo por pagar».
                                                  # facturado de más en espera de autorización
     de_los_que_deben(pedidos) -> {pedido_pk: PorPagar}  # la lectura de esos mismos, leídos una
                                                  # sola vez
+    con_falta_por_facturar(pedidos) -> QuerySet[Pedido]  # de `pedidos`, los que pueden tener
+                                                 # falta por facturar (`cuadre`): fuera, los ya
+                                                 # facturados completos, sin leer sus renglones
     de_supuestos(pedido, supuestos, *, se_van=None) -> {llave: PorPagar}  # con cada conjunto
                                                  # supuesto de lo que contaría
                                                  # (`cuadre.como_quedarian`), sin lo que nombra
@@ -349,6 +352,24 @@ def _con_algo_de_mas(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
         consumido=_de_sus_facturas(Comprobante.consume_del_pedido_en_la_base()),
         sigue=_lo_que_sigue_pedido(),
     ).filter(Q(consumido__gt=F("sigue")), Q(consumido__gt=F("obra__umbral_de_autorizacion")))
+
+
+def con_falta_por_facturar(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
+    """De `pedidos`, los candidatos a tener falta por facturar (`cuadre.Queda.FALTA`), para no
+    leer los renglones de los demás: la base descarta el pedido si lo que consumen sus facturas que
+    cuentan llega a lo que sigue pedido, con el peso de tolerancia (`cuadre.UN_PESO`). No descarta
+    el que tenga ligada una factura que algún egreso guardado relaciona, cuente o no y en la moneda
+    que sea: si ese egreso resta lo decide el cuadre. La falta y si sale las dice la lectura
+    (`cuadre.faltas_por_facturar` y `cuadre.como_queda`), que no se repite aquí."""
+    puede_restarle = Exists(
+        Comprobante.objects.filter(
+            _ACREDITADA, pedido=OuterRef("pk"), situacion=SituacionDeLaFactura.LIGADA
+        )
+    )
+    return pedidos.alias(
+        consumido=_de_sus_facturas(Comprobante.consume_del_pedido_en_la_base()),
+        sigue=_lo_que_sigue_pedido(),
+    ).filter(Q(sigue__gt=F("consumido") + cuadre.UN_PESO) | Q(puede_restarle))
 
 
 def de_los_que_deben(pedidos: QuerySet[Pedido]) -> dict[int, PorPagar]:
