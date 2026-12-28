@@ -1,5 +1,6 @@
 """La unidad de trabajo del almacén (`libro.unidad_de_trabajo`): se abre con los insumos que va
-a tocar, los bloquea de entrada y por pk, y dentro se mueven con el saldo leído ya bloqueado.
+a tocar, bloquea sus existencias de entrada y por pk, y dentro se mueven con el saldo leído ya
+bloqueado.
 Es reentrante: dentro de otra que ya los cubre, se une sin volver a bloquear."""
 
 import re
@@ -10,6 +11,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from almacen import libro
+from almacen.models import Existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from obras.tests.utiles import crear_obra, crear_usuario
@@ -54,7 +56,7 @@ def test_dentro_de_la_unidad_varios_movimientos_parten_cada_uno_del_anterior(alm
 
 
 @pytest.mark.django_db
-def test_la_unidad_bloquea_sus_insumos_en_una_sola_consulta_por_pk(almacenista):
+def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenista):
     arboleda = crear_obra()
     cemento, arena = _con_existencia(arboleda, almacenista, "MAT-CEM", "MAT-ARE")
 
@@ -63,11 +65,20 @@ def test_la_unidad_bloquea_sus_insumos_en_una_sola_consulta_por_pk(almacenista):
 
     (candado,) = _candados(consultas)
     # Por pk: trae solo el id y ordena por él, por nombre o por posición («ORDER BY 1»).
-    assert candado.startswith('SELECT "presupuesto_insumo"."id" ')
-    assert re.search(r'ORDER BY (?:1|"presupuesto_insumo"\."id") ASC FOR NO KEY UPDATE', candado)
-    pks = re.search(r'"presupuesto_insumo"\."id" IN \(([\d, ]+)\)', candado)[1]
-    assert {int(pk) for pk in pks.split(",")} == {cemento.pk, arena.pk}
-    assert "obras_obra" not in candado  # sin arrastrar la obra
+    assert candado.startswith('SELECT "almacen_existencia"."id" ')
+    assert re.search(r'ORDER BY (?:1|"almacen_existencia"\."id") ASC FOR NO KEY UPDATE', candado)
+    pks = re.search(r'"almacen_existencia"\."id" IN \(([\d, ]+)\)', candado)[1]
+    assert {int(pk) for pk in pks.split(",")} == set(
+        Existencia.objects.filter(clave__in=[cemento.clave, arena.clave]).values_list(
+            "pk", flat=True
+        )
+    )
+    assert "almacen_almacen" not in candado  # sin arrastrar el almacén
+    # Los insumos, después y compartidos: solo detienen a quien les cambia un dato (publicar).
+    sql = [c["sql"] for c in consultas.captured_queries]
+    (compartidos,) = [i for i, texto in enumerate(sql) if "FOR SHARE" in texto]
+    assert 'FROM "presupuesto_insumo"' in sql[compartidos]
+    assert sql.index(candado) < compartidos
 
 
 @pytest.mark.django_db

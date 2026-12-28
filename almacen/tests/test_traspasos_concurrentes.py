@@ -3,6 +3,7 @@ operación se detiene al entrar a la unidad de trabajo del almacén, con sus ins
 bloqueados."""
 
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,13 @@ from almacen import libro, traspasos
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from obras.tests.utiles import crear_obra, crear_usuario
+from presupuesto import lotificacion, publicacion
+from presupuesto.models import Insumo
+from presupuesto.tests.utiles import (
+    administrador_que_publica,
+    con_unidades_de_opus,
+    publicar_sintetico,
+)
 from tests import hilos
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -76,3 +84,59 @@ def test_recibir_un_traspaso_mientras_sale_material_del_mismo_insumo_en_el_desti
     recibe.resultado()
     sale.resultado()
     assert libro.existencia(cemento_de_alameda) == D("1")
+
+
+# ───── Contra publicar un cambio de unidad en el destino ─────
+
+
+@pytest.fixture
+def cambio_de_unidad(almacenista):
+    """Arboleda con 10 bulto de cemento; Alameda con el suyo en su presupuesto, sin moverlo nunca, y
+    un archivo que se lo cambia a TON (sin historia, la publicación no pregunta)."""
+    arboleda, alameda = crear_obra("Arboleda"), crear_obra("Alameda")
+    publicar_sintetico(alameda)
+    cemento = _con_existencia(_insumo(arboleda, unidad="bulto"), almacenista)
+    presupuesto = alameda.presupuestos.get()
+    archivo = publicacion.subir(
+        administrador_que_publica(),
+        alameda,
+        "alameda.presupuesto.json.gz",
+        con_unidades_de_opus({"MAT-CEM": "TON"}),
+    )
+    envia = [traspasos.PorEnviar(cemento, D("1"))]
+    return SimpleNamespace(
+        cemento=cemento,
+        en_alameda=Insumo.objects.get(obra=alameda, clave="MAT-CEM"),
+        enviar=lambda: traspasos.enviar(almacenista, arboleda, alameda, envia),
+        publicar=lambda: publicacion.publicar(archivo.subido_por, archivo, presupuesto=presupuesto),
+    )
+
+
+def test_el_envio_espera_a_la_publicacion_que_cambia_la_unidad_en_el_destino_y_se_rechaza(
+    cambio_de_unidad, monkeypatch
+):
+    c = cambio_de_unidad
+    # La publicación, ya con los insumos escritos y sin confirmar.
+    ya_escribio = hilos.detener(monkeypatch, lotificacion, "que_vuelven")
+
+    publica, envia = hilos.la_segunda_espera(ya_escribio, c.publicar, c.enviar)
+
+    publica.resultado()
+    with pytest.raises(traspasos.TraspasoRechazado, match="está en TON y aquí en bulto"):
+        envia.resultado()
+    assert libro.existencia(c.cemento) == D("10")
+
+
+def test_la_publicacion_que_cambia_la_unidad_en_el_destino_espera_al_envio(
+    cambio_de_unidad, detenida
+):
+    c = cambio_de_unidad
+
+    envia, publica = hilos.la_segunda_espera(detenida, c.enviar, c.publicar)
+
+    (renglon,) = envia.resultado().renglones.all()
+    assert renglon.insumo_destino == c.en_alameda
+    publica.resultado()
+    c.en_alameda.refresh_from_db()
+    assert c.en_alameda.unidad == "TON"
+    assert libro.existencia(c.cemento) == D("9")
