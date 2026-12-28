@@ -2,7 +2,7 @@
   <td><a class="folio" href="{{ a_la_pestana }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
   <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
   <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
-  <td data-etiqueta="Total" class="numero" data-total>${{ p.total|floatformat:"2g" }}</td>
-  <td data-etiqueta="Ya facturado" class="numero" data-ya-facturado>${{ p.ya_facturado|floatformat:"2g" }}</td>
+  <td data-etiqueta="Total" class="numero" data-total>{{ p.total|pesos }}</td>
+  <td data-etiqueta="Ya facturado" class="numero" data-ya-facturado>{{ p.ya_facturado|pesos }}</td>
   <td data-etiqueta="Falta por facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
 </tr>
