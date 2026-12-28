@@ -104,8 +104,9 @@ de la línea (o el del grupo) y lo que dice. No cambian la regla para emparejar.
   llena), a `UN_PESO`. Coincide con «el mismo ($18.90)», el precio de la línea; si no, distinto
   con su precio neto de descuento en la unidad de la línea contra el de la línea («$19.40 contra
   $18.90»). Sin unidad segura (el precio igual ya la habría vuelto segura), no se juzga: «en otra
-  unidad ($92.50 el m2 contra $1,850.00 el rollo)», cada uno en su unidad. Sin `ve_costos` no se
-  calcula.
+  unidad ($92.50 el m2 contra $1,850.00 el rollo)», cada uno en su unidad. Los precios se escriben
+  con hasta cuatro decimales («$0.1249 contra $0.121», `cuentas.pesos.precio`). Sin `ve_costos` no
+  se calcula.
 El veredicto (`Veredicto`) sale de las casillas: verde con las tres en coincide, ámbar con alguna
 distinta y azul en los demás casos; sin la de precio, nunca es verde. No llevan casillas ni
 veredicto el anticipo, el concepto en empate, el concepto sin desglose ni el que no está en el
@@ -156,7 +157,7 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas.listas import en_lista
-from cuentas.pesos import pesos
+from cuentas.pesos import precio as en_pesos
 
 CERO = Decimal(0)
 UNO = Decimal(1)
@@ -1154,8 +1155,8 @@ def _con_los_otros(cuantos: int) -> str:
 def _casilla_de_precio(concepto: ConceptoComparado, lineas: list[_Linea]) -> Casilla:
     if concepto._conversion is None:
         [primera, *_] = lineas
-        del_concepto = f"{pesos(concepto.precio)} el {concepto.unidad}"
-        de_la_linea = f"{pesos(primera.linea.precio)} el {primera.linea.unidad}"
+        del_concepto = f"{en_pesos(concepto.precio)} el {concepto.unidad}"
+        de_la_linea = f"{en_pesos(primera.linea.precio)} el {primera.linea.unidad}"
         return Casilla(
             Estado.PARCIAL,
             del_concepto,
@@ -1163,8 +1164,8 @@ def _casilla_de_precio(concepto: ConceptoComparado, lineas: list[_Linea]) -> Cas
             f"en otra unidad ({del_concepto} contra {de_la_linea})",
             _EN_OTRA_UNIDAD,
         )
-    del_concepto = pesos(concepto._conversion.precio(concepto.precio))
-    de_la_linea = pesos(_precio_de_la_linea(concepto, lineas))
+    del_concepto = en_pesos(concepto._conversion.precio(concepto.precio))
+    de_la_linea = en_pesos(_precio_de_la_linea(concepto, lineas))
     if abs(concepto.importe - concepto._valor) <= UN_PESO:
         return Casilla(Estado.COINCIDE, del_concepto, de_la_linea, f"el mismo ({de_la_linea})")
     return Casilla(

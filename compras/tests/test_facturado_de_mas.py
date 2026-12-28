@@ -615,6 +615,20 @@ def test_dos_conceptos_de_la_misma_linea_dicen_una_vez_la_cantidad_que_rebasan_j
     )
 
 
+def test_el_precio_en_que_difiere_se_lee_con_sus_cuatro_decimales(archivos_en_memoria, client):
+    dichas = _las_diferencias_de(
+        archivos_en_memoria,
+        client,
+        VARILLA_TAL_CUAL,
+        (
+            Linea("Taquete de plástico", "1000", "pza", "0.121", sku="TAQ-1"),
+            [Concepto("TAQUETE", "1000", "0.1249", "pza", "H87", numero="TAQ-1")],
+        ),
+    )
+
+    assert dichas == "Taquete de plástico: se facturó a $0.1249 / pza y se pidió a $0.121"
+
+
 def test_sin_ver_costos_las_diferencias_no_dicen_precios(archivos_en_memoria, client):
     e, pedido = _pedido_con_diferencias(archivos_en_memoria)
     sin_costos = crear_usuario("sin-costos")
