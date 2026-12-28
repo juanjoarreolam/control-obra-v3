@@ -1433,6 +1433,10 @@ input[type="file"]::file-selector-button {
   border-radius: var(--radio);
 }
 .errores p { margin: 0; }
+/* Sin conexión, junto al botón que no envió (static/js/enviar-una-vez.js): un renglón propio en el
+   formulario y dentro de la barra de envío, que así lo deja a la vista. */
+.sin-conexion { flex: 1 1 100%; grid-column: 1 / -1; }
+.envio:has(> .sin-conexion) { flex-wrap: wrap; }
 .en-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .en-linea input[type="number"] { width: 8rem; }
 .en-linea select { width: auto; min-width: 6rem; }

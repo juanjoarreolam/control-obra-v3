@@ -4,6 +4,10 @@
 // Si el navegador regresa a la página desde su caché («Atrás»), el botón vuelve a quedar
 // habilitado.
 //
+// Sin conexión (navigator.onLine) el envío no sale: el navegador cambiaría la pantalla por su
+// página de error y lo escrito se perdería. Lo dice junto al botón y lo escrito sigue en la
+// pantalla; no se guarda nada en el teléfono. Una señal débil que falla a medio envío no la cubre.
+//
 // Es solo una ayuda: la garantía contra el doble envío la da el registro común (ADR 0032), y sin
 // JavaScript decide el servidor. Qué pantallas llevan la marca lo lista la guarda
 // tests/test_un_solo_registro_del_doble_envio.py, que junta las que cada app declara en
@@ -19,8 +23,35 @@
     return formulario.querySelectorAll("button[type=submit], input[type=submit]");
   }
 
+  // El aviso de que no hay conexión, junto al botón: uno por formulario.
+  function decirSinConexion(formulario, boton) {
+    quitarSinConexion(formulario);
+    var aviso = document.createElement("p");
+    aviso.className = "errores sin-conexion";
+    aviso.setAttribute("role", "alert");
+    aviso.dataset.sinConexion = "";
+    aviso.textContent =
+      "Sin conexión: no se registró nada. Lo que escribiste sigue aquí; " +
+      "vuelve a intentarlo cuando tengas señal.";
+    boton.parentNode.insertBefore(aviso, boton);
+    aviso.scrollIntoView({ block: "nearest" });
+  }
+
+  function quitarSinConexion(formulario) {
+    var aviso = formulario.querySelector("[data-sin-conexion]");
+    if (aviso) {
+      aviso.remove();
+    }
+  }
+
   formularios.forEach(function (formulario) {
     formulario.addEventListener("submit", function (evento) {
+      if (!evento.defaultPrevented && navigator.onLine === false) {
+        evento.preventDefault();
+        decirSinConexion(formulario, evento.submitter || botones(formulario)[0]);
+        return;
+      }
+      quitarSinConexion(formulario);
       // Después del evento: para entonces ya lo atendieron todos sus manejadores, los que corren
       // antes que este y los que corren después (desde el documento), y el navegador alcanzó a
       // mandar el botón pulsado.
