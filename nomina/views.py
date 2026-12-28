@@ -2,7 +2,8 @@
 
     maistros       -> los maistros mayores de la constructora, activos primero, cada uno con sus
                       obras donde quien lo abre los mantiene
-    maistro_nuevo  -> alta de un maistro en las obras de quien lo da de alta
+    maistro_nuevo  -> alta de un maistro en las obras de quien lo da de alta; si quedó sin obra o ya
+                      había otro con su nombre, el mensaje lo dice
     maistro        -> edición: nombre, categoría, baja lógica y obras; su último cambio
     semanal        -> la nómina semanal de una obra en una semana (`?semana=`, por omisión la en
                       curso; nunca una futura): un renglón por maistro, guardada en masa
@@ -57,6 +58,9 @@ from obras.models import Maistro, Obra
 from programa import semanas
 from programa.semanas import Semana
 
+# Lo que dice el alta de un maistro que se quedó sin obra.
+SIN_OBRA = "no sale en la nómina ni en el avance hasta que lo pongas en una."
+
 
 def maistros(request):
     """El catálogo: de cada maistro, si quien lo abre lo corrige y solo las obras suyas donde
@@ -71,6 +75,7 @@ def maistro_nuevo(request):
     obras = _obras_para_maistros(request.user)
     form = FormularioDeMaistro(request.POST or None, obras=obras, con_activo=False)
     if request.method == "POST" and form.is_valid():
+        ya_habia = catalogo.homonimos(form.cleaned_data["nombre"])
         try:
             nuevo = catalogo.dar_de_alta(
                 request.user,
@@ -81,9 +86,43 @@ def maistro_nuevo(request):
         except catalogo.MaistroRechazado as error:
             form.add_error("nombre", str(error))
         else:
-            messages.success(request, f"{nuevo} dado de alta.")
+            _decir_el_alta(request, nuevo, ya_habia, obras)
             return redirect("nomina:maistros")
     return render(request, "nomina/maistro.html", {"maistro": None, "form": form})
+
+
+def _decir_el_alta(request, nuevo: Maistro, ya_habia: list[Maistro], obras) -> None:
+    """El mensaje del alta. En ámbar si quedó sin obra o si ya había otros con su nombre: de cada
+    uno, su categoría, si está de baja y las obras donde está de entre las `obras` de quien mira
+    (de las demás, nada: como en el catálogo)."""
+    if nuevo.obras.exists():
+        dice, nivel = f"{nuevo} dado de alta.", messages.SUCCESS
+    else:
+        dice, nivel = f"{nuevo} dado de alta sin obra: {SIN_OBRA}", messages.WARNING
+    if ya_habia:
+        suyas = {obra.pk for obra in obras}
+        senas = "; ".join(filter(None, (_senas(m, suyas) for m in ya_habia)))
+        cuales = f" ({senas})" if senas else ""
+        if len(ya_habia) > 1:
+            otro, que_hacer = f"otros {len(ya_habia)}", "si alguno es él, da de baja el repetido"
+        elif ya_habia[0].activo:
+            otro, que_hacer = "otro", "si es el mismo, da de baja uno de los dos"
+        else:
+            otro, que_hacer = "otro", "si es el mismo, reactívalo y da de baja al nuevo"
+        dice += f" Ya había {otro} con ese nombre{cuales}: {que_hacer}."
+        nivel = messages.WARNING
+    messages.add_message(request, nivel, dice)
+
+
+def _senas(maistro: Maistro, suyas: set[int]) -> str:
+    """«Fierrero, de baja, en Bosques Arboleda y Lomas del Sur»."""
+    donde = " y ".join(obra.nombre for obra in _obras_suyas(maistro, suyas))
+    partes = [
+        maistro.categoria,
+        "" if maistro.activo else "de baja",
+        f"en {donde}" if donde else "",
+    ]
+    return ", ".join(filter(None, partes))
 
 
 def maistro(request, pk):

@@ -203,7 +203,7 @@ from subcontratos.models import (
 CERO = Decimal("0.00")
 CIEN = Decimal(100)
 SALDO_ABIERTO = (
-    "La obra tiene abierto su saldo inicial de avance: el paso base de cada lote aún no se "
+    "La obra tiene abierto su saldo inicial de avance: el avance base de cada lote aún no se "
     "conoce. Se autoriza cuando control de obra lo cierre."
 )
 # El nombre de la retención al contratista que la migración les dio a los contratos que ya había.

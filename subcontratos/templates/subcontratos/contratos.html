@@ -1,15 +1,14 @@
 {% extends "base.html" %}
 {% load static del_subcontrato %}
 
-{% block titulo %}Contratistas · {{ obra.nombre }} · Control de Obra{% endblock %}
+{% block titulo %}Contratos con contratistas · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li>Contratistas</li>
-        <li><span aria-current="page">Subcontratos y destajos</span></li>
+        <li><span aria-current="page">Contratos</span></li>
       </ol>
     </nav>
     {% if form %}
@@ -21,7 +20,7 @@
 
   <div class="titulo">
     <h1>Contratos con contratistas</h1>
-    <p class="tenue texto-corrido">Los subcontratos y destajos de {{ obra.nombre }}. Una partida de control × lote está a lo más en un contrato autorizado.</p>
+    <p class="tenue texto-corrido">Los subcontratos y destajos de {{ obra.nombre }}. En cada lote, una partida solo puede estar en un contrato autorizado.</p>
   </div>
 
   <section class="seccion" aria-labelledby="de-la-obra">

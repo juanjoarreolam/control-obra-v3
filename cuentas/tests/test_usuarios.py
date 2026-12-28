@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from cuentas import usuarios
 from cuentas.models import Cambio, Contratista
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -138,6 +138,41 @@ def test_cada_cambio_de_un_usuario_queda_en_el_historial(como_admin, admin):
     assert cambio.detalle["es_administrador"] == [False, True]
     assert cambio.detalle["is_active"] == [True, False]
     assert cambio.detalle["first_name"] == ["", "Ana"]
+    assert cambio.descripcion == (
+        "Dio de baja a residente. También cambió Nombre: (vacío) → Ana; Administrador: no → sí."
+    )
+
+
+def _guardar_la_ficha(client, usuario, **datos) -> list[str]:
+    """Guarda la ficha con los datos que ya tiene y `datos`; lo que dice la app."""
+    ya_tiene = {c: getattr(usuario, c) for c in ("first_name", "last_name", "email", "telefono")}
+    url = reverse("cuentas:usuario", args=[usuario.pk])
+    respuesta = client.post(url, ya_tiene | datos, follow=True)
+    return mensajes(respuesta.text)
+
+
+def test_la_baja_y_la_reactivacion_se_llaman_asi_en_la_pantalla_y_en_el_historial(como_admin):
+    residente = Usuario.objects.create_user("residente", password=CONTRASENA)
+    ficha = como_admin.get(reverse("cuentas:usuario", args=[residente.pk])).text
+    assert texto(elemento(ficha, "#id_is_active_helptext")) == (
+        "Desmárcalo para darlo de baja: ya no podrá entrar. Lo que capturó se queda."
+    )
+
+    dice = _guardar_la_ficha(como_admin, residente)  # «Activo» sin marcar
+
+    assert dice == ["residente quedó dado de baja: ya no puede entrar."]
+    assert ultimo_cambio().descripcion == "Dio de baja a residente."
+
+    dice = _guardar_la_ficha(como_admin, residente, is_active="on")
+
+    assert dice == ["Usuario residente guardado."]
+    assert ultimo_cambio().descripcion == "Reactivó a residente."
+
+    # Control: un cambio de otro dato no habla de la baja, y lo dice con su etiqueta.
+    dice = _guardar_la_ficha(como_admin, residente, is_active="on", telefono="55 1111 1111")
+
+    assert dice == ["Usuario residente guardado."]
+    assert ultimo_cambio().descripcion == ("Cambió a residente: Teléfono: (vacío) → 55 1111 1111.")
 
 
 def test_el_cambio_de_un_usuario_no_tiene_contratista(como_admin):

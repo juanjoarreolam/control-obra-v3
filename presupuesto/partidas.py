@@ -385,11 +385,16 @@ class Impedimentos:
         self._usadas = _usos_de_partidas.de(self._todas, su_consulta=del_presupuesto)
         self._ligadas = _ligas_de_posiciones.de(self._todas, su_consulta=del_presupuesto)
         self._ya_dichos: dict[tuple[int, bool], str] = {}
+        self._ya_juntas: dict[tuple[int, bool], list[PartidaDeControl]] = {}
 
     def quitar(self, partida: PartidaDeControl) -> str:
         """Por qué `quitar` la rechazaría, como se lee en la pantalla («Tiene avance»); vacío si
         se puede quitar."""
         return self._de(partida, sola=self._la_rama.de_mas(partida))
+
+    def al_quitar(self, partida: PartidaDeControl) -> list[PartidaDeControl]:
+        """Las que quitaría `quitar`: ella y, si las hay, las que van con ella."""
+        return self._juntas(partida, sola=self._la_rama.de_mas(partida))
 
     def cambiar_conceptos(self, partida: PartidaDeControl) -> str:
         """Por qué `cambiar_conceptos` rechazaría cambiar los de esa partida de varios conceptos
@@ -402,12 +407,7 @@ class Impedimentos:
         ellas), una vez por partida: los conceptos de una de varios conceptos la preguntan cada
         uno."""
         if (partida.pk, sola) not in self._ya_dichos:
-            claves, como_replicas = _las_que_arrastran(self._la_rama, () if sola else [partida])
-            juntas = [
-                otra
-                for otra in self._todas
-                if otra.pk in (partida.pk, *como_replicas) or otra.modelo_id in claves
-            ]
+            juntas = self._juntas(partida, sola=sola)
             ligadas = _claves_de_las_que_mandan(self._la_rama, juntas)
             de_ellas = (clase for junta in juntas for clase in self._usadas.get(junta, ()))
             de_su_posicion = (
@@ -420,6 +420,17 @@ class Impedimentos:
             motivo = "; ".join(m for m in motivos if m)
             self._ya_dichos[partida.pk, sola] = motivo[:1].upper() + motivo[1:]
         return self._ya_dichos[partida.pk, sola]
+
+    def _juntas(self, partida: PartidaDeControl, *, sola: bool) -> list[PartidaDeControl]:
+        """Ella y las que van con ella (`sola`: ella nada más), como `_para_quitar`."""
+        if (partida.pk, sola) not in self._ya_juntas:
+            claves, como_replicas = _las_que_arrastran(self._la_rama, () if sola else [partida])
+            self._ya_juntas[partida.pk, sola] = [
+                otra
+                for otra in self._todas
+                if otra.pk in (partida.pk, *como_replicas) or otra.modelo_id in claves
+            ]
+        return self._ya_juntas[partida.pk, sola]
 
 
 def _tienen(clases_de_uso: Iterable[str]) -> str:
@@ -1363,6 +1374,9 @@ class Opcion:
     # para quien solo ve (`rama`).
     impide_quitar: str = ""
     impide_cambiar: str = ""
+    # De cuántos lotes vigentes se quitaría esa partida con las que van con ella
+    # (`Impedimentos.al_quitar`); cero sin lotes y para quien solo ve.
+    lotes_al_quitar: int = 0
 
     @property
     def es_concepto(self) -> bool:
@@ -1405,6 +1419,10 @@ class PartidaDeVariosConceptosDeLaRama:
     @property
     def impide_cambiar(self) -> str:
         return self.conceptos[0].impide_cambiar
+
+    @property
+    def lotes_al_quitar(self) -> int:
+        return self.conceptos[0].lotes_al_quitar
 
 
 @dataclass(frozen=True)
@@ -1532,6 +1550,7 @@ def rama(
     if lote is None or lote.renglon_id not in contexto.lotes:
         vigentes = vigente.lotes(presupuesto)
         lote = modelo or (vigentes[0] if vigentes else None)
+    lotes_vigentes = {suyo.pk for suyo in contexto.lotes.values()}
     if lote is None:
         nodos = [n for n in contexto.arbol if n.es_agrupador or n.es_concepto]
     else:
@@ -1564,6 +1583,11 @@ def rama(
                 impide_cambiar=impedimentos.cambiar_conceptos(en)
                 if impedimentos and en and not es_replica
                 else "",
+                lotes_al_quitar=len(
+                    {p.lote_id for p in impedimentos.al_quitar(suya)} & lotes_vigentes
+                )
+                if impedimentos and suya
+                else 0,
             )
         )
     return Rama(lote, lote is not None and modelo in (None, lote), opciones, impedimentos)

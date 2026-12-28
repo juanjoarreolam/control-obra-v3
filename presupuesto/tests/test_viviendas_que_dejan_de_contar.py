@@ -377,7 +377,7 @@ def test_quitar_la_unica_partida_de_n2_avisa_las_20_viviendas(client, obra, cont
 
     assert _cuantas(presupuesto) == 40
     assert avisos == [
-        ("10 partidas de control quitadas.", "success"),
+        ("Muro N2 quitada en 10 lotes.", "success"),
         (SE_VA_N2, "warning"),
     ]
 
@@ -391,9 +391,8 @@ def test_quitar_avisa_hasta_que_se_va_la_ultima_partida_del_nivel(client, obra, 
     la_otra = _quitar(client, presupuesto, N2)
 
     assert _cuantas(presupuesto) == 40
-    quitadas = ("10 partidas de control quitadas.", "success")
-    assert una == [quitadas]
-    assert la_otra == [quitadas, (SE_VA_N2, "warning")]
+    assert una == [("Muro N3 quitada en 10 lotes.", "success")]
+    assert la_otra == [("Muro N2 quitada en 10 lotes.", "success"), (SE_VA_N2, "warning")]
 
 
 def test_quitar_la_ultima_que_tenia_nivel_avisa_que_cada_lote_cuenta_como_una(
@@ -406,7 +405,7 @@ def test_quitar_la_ultima_que_tenia_nivel_avisa_que_cada_lote_cuenta_como_una(
 
     assert _cuantas(presupuesto) == 10
     assert avisos == [
-        ("10 partidas de control quitadas.", "success"),
+        ("Muro N2 quitada en 10 lotes.", "success"),
         (
             "El prototipo ya no tiene niveles: cada lote cuenta como una vivienda (10 en total).",
             "warning",
@@ -424,7 +423,7 @@ def test_quitar_una_elegida_a_mano_en_otro_lote_no_avisa(client, obra, control):
 
     avisos = _quitar(client, presupuesto, 3030)
 
-    assert avisos == [("1 partida de control quitada.", "success")]
+    assert avisos == [("Muro N2 quitada.", "success")]
     assert _cuantas(presupuesto) == 40
 
 
@@ -641,7 +640,7 @@ def test_en_urbanizacion_ninguna_de_las_cuatro_avisa(client, obra, control):
         [("Partida de control «MURO N1 › Relleno» creada con 2 conceptos.", "success")],
         [("«MURO N1 › Relleno» queda con 3 conceptos.", "success")],
         [("9 partidas de control elegidas.", "success")],
-        [("1 partida de control quitada.", "success")],
+        [("MURO N1 › Relleno quitada.", "success")],
     ]
 
 
@@ -707,7 +706,7 @@ def _truena(*_):
     [
         (
             _para_quitar,
-            [("10 partidas de control quitadas.", "success"), (SE_VA_N2, "warning")],
+            [("Muro N2 quitada en 10 lotes.", "success"), (SE_VA_N2, "warning")],
         ),
         (
             _para_juntar,

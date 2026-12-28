@@ -3,7 +3,8 @@ al enviar solo si el envío salió (spec #61, ticket #67; static/js/enviar-una-v
 (fixture `navegador`): mientras la app convierte la unidad, tocarlo no envía ni lo deja
 deshabilitado, ni después de correr los temporizadores pendientes, y al terminar la conversión un
 toque registra la salida. Mientras sube una foto el botón está deshabilitado, y al terminar se
-habilita, como hoy (static/js/fotos-de-avance.js). Es solo una ayuda: la garantía es el registro
+habilita, como hoy (static/js/fotos-de-avance.js). Sin conexión el envío no sale: lo dice junto al
+botón y lo escrito sigue ahí. Es solo una ayuda: la garantía es el registro
 común del doble envío (ADR 0032; `test_salida_una_vez.py`).
 
 Datos: `almacen.tests.salida_una_vez`, con 20 bultos de cemento y «1 caja = 7 bulto»: 2 caja son
@@ -162,3 +163,39 @@ def test_mientras_sube_una_foto_el_boton_esta_deshabilitado_y_al_terminar_se_hab
     (salida,) = salidas.de_la_obra(g.obra)
     assert [foto.clave for foto in salida.fotos.all()] == list(archivos_en_memoria.objetos)
     assert salida.cantidad == 3
+
+
+SIN_CONEXION = (
+    "Sin conexión: no se registró nada. Lo que escribiste sigue aquí; "
+    "vuelve a intentarlo cuando tengas señal."
+)
+
+
+def test_sin_conexion_no_se_envia_lo_dice_y_con_senal_un_toque_registra(navegador, g, cemento):
+    pagina = navegador(g.almacenista)
+    pagina.goto(a_la_partida(g, cemento, g.muros(1)))
+    cantidad = pagina.locator("[data-captura] input[name=cantidad]")
+    cantidad.fill("3")
+    pagina.locator("[data-captura] input[name=otro]").fill("Don Chuy")
+    conversion_detenida.marcar(pagina)
+    boton = pagina.get_by_role("button", name="Registrar salida")
+    aviso = pagina.locator("form[data-enviar-una-vez]").get_by_role("alert")
+
+    pagina.context.set_offline(True)
+    for _ in range(2):  # dos toques, un solo aviso
+        boton.click()
+        correr_los_temporizadores(pagina)
+        expect(aviso).to_have_text(SIN_CONEXION)
+
+    expect(aviso).to_be_in_viewport()
+    assert conversion_detenida.no_se_recargo(pagina)
+    expect(cantidad).to_have_value("3")
+    expect(boton).to_be_enabled()
+    pagina.context.set_offline(False)
+    assert not salidas.de_la_obra(g.obra).exists()
+
+    boton.click()
+
+    _salio(pagina)
+    (salida,) = salidas.de_la_obra(g.obra)
+    assert (salida.partida, salida.cantidad) == (g.muros(1), 3)

@@ -38,7 +38,7 @@ from tests.elementos import elemento, texto
 pytestmark = pytest.mark.django_db
 
 AVISO = (
-    "La obra tiene abierto su saldo inicial de avance: el paso base de cada lote aún no se "
+    "La obra tiene abierto su saldo inicial de avance: el avance base de cada lote aún no se "
     "conoce. Se autoriza cuando control de obra lo cierre."
 )
 MARTES_27 = datetime.date(2026, 10, 27)

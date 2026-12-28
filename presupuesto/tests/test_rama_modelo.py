@@ -259,14 +259,14 @@ def test_en_la_pantalla_guardar_en_el_sucesor_cuenta_las_replicas_de_su_posicion
     assert etiqueta_y_nombre_corto(51020, 2020, 3020, 4020) == [("N5", "Muro uno")] * 4
 
 
-def test_en_la_pantalla_quitar_en_el_sucesor_cuenta_las_de_su_posicion(client):
+def test_en_la_pantalla_quitar_en_el_sucesor_cuenta_los_lotes_de_su_posicion(client):
     presupuesto, _ = con_control_de_obra(client, rama_modelo_rehecha)
 
     respuesta = client.post(
         pantalla_de_partidas(presupuesto), {"quitar": partida_de_opus(3020).pk}, follow=True
     )
 
-    assert mensajes(respuesta.text) == ["4 partidas de control quitadas."]
+    assert mensajes(respuesta.text) == ["Muro N1 quitada en 4 lotes."]
     assert "Muro N1" not in de_cada_posicion(presupuesto)
 
 

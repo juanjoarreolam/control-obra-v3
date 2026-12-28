@@ -121,7 +121,9 @@ class FormularioDeVerEn(forms.Form):
                 label="Ver en",
                 choices=opciones_de_unidad(insumo, suyas.values()),
                 initial=str(elegida.pk) if elegida else "",
-                widget=forms.Select(attrs={"form": VER_EN}),
+                widget=forms.Select(
+                    attrs={"form": VER_EN, "aria-label": f"Ver en: {insumo.descripcion}"}
+                ),
             )
 
     def elegida(self, insumo):
@@ -169,7 +171,13 @@ class FormularioDeEnvio(doble_envio.ConToken):
                 max_digits=24,
                 decimal_places=10,
                 label="Se envía",
-                widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
+                widget=forms.NumberInput(
+                    attrs={
+                        "inputmode": "decimal",
+                        "step": "any",
+                        "aria-label": f"Se envía: {insumo.descripcion}",
+                    }
+                ),
             )
             arranca = (por_omision or {}).get(insumo.pk)
             self.fields[f"unidad-{insumo.pk}"] = forms.ChoiceField(
@@ -177,6 +185,7 @@ class FormularioDeEnvio(doble_envio.ConToken):
                 label="Unidad",
                 choices=opciones_de_unidad(insumo, self._unidades[insumo.pk].values()),
                 initial=str(arranca.pk) if arranca else "",
+                widget=forms.Select(attrs={"aria-label": f"Unidad: {insumo.descripcion}"}),
             )
 
     def filas(self):
@@ -225,14 +234,21 @@ class FormularioDeRecepcionDeTraspaso(forms.Form):
         super().__init__(*args, **kwargs)
         self._renglones = renglones
         for renglon in renglones:
+            llego = f"Llegó ({renglon.nombre_de_unidad})"
             self.fields[f"recibida-{renglon.pk}"] = forms.DecimalField(
                 min_value=Decimal(0),
                 max_value=renglon.enviada,
                 max_digits=24,
                 decimal_places=10,
                 initial=f"{renglon.enviada.normalize():f}",  # «100», no «1E+2»
-                label=f"Llegó ({renglon.nombre_de_unidad})",
-                widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
+                label=llego,
+                widget=forms.NumberInput(
+                    attrs={
+                        "inputmode": "decimal",
+                        "step": "any",
+                        "aria-label": f"{llego}: {renglon.insumo.descripcion}",
+                    }
+                ),
             )
 
     def campo(self, renglon):

@@ -1197,7 +1197,7 @@ autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
 ### Contratos con contratistas
 
-En **Contratistas → Subcontratos y destajos** de la obra (`subcontratos:contratos`), control de
+En **Contratos** de la obra (`subcontratos:contratos`), control de
 obra o el residente (`subcontratos.editar`, viendo costos) dan de alta el **contrato con
 contratista**: subcontrato o destajo, contratista, % de IVA, sus **retenciones al contratista**
 (ninguna o varias, cada una con nombre, que no se repite en el contrato sin distinguir
@@ -1582,9 +1582,10 @@ definida abajo), nunca al revés.
   pago», los pagos de un contrato, la captura del gasto indirecto y ligar facturas al pedido (cada
   app declara los suyos en
   `<app>/tests/pantallas_protegidas.py`). La marca de enviar una vez
-  (`data-enviar-una-vez`, que deshabilita el botón) va solo con el campo del registro (lo vigila
-  `tests/test_un_solo_registro_del_doble_envio.py`). Los pasos, en la receta «Proteger un
-  formulario contra el doble envío» de `docs/agents/recetas.md`.
+  (`data-enviar-una-vez`, que deshabilita el botón y, sin conexión, no envía y lo dice) va solo
+  con el campo del registro (lo vigila `tests/test_un_solo_registro_del_doble_envio.py`). Los
+  pasos, en la receta «Proteger un formulario contra el doble envío» de
+  `docs/agents/recetas.md`.
 - `--fail-on-template-vars`: una variable inexistente en una plantilla hace fallar la prueba.
 
 ## Despliegue y respaldos

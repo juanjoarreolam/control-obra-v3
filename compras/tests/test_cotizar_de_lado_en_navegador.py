@@ -421,7 +421,7 @@ def test_al_corregir_se_ven_enteros_lo_por_pedir_el_precio_y_su_unidad(
         renglon = tabla.locator(f"[data-renglon='i{insumo.pk}']")
         assert dentro_de(renglon.locator("td[data-etiqueta='Por pedir']"), tabla), insumo.clave
         _precio_y_unidad_se_leen(renglon, tabla, insumo.clave)
-        assert renglon.get_by_label("Precio sin IVA $").is_visible()
+        assert renglon.get_by_text("Precio sin IVA $").is_visible()
     assert _la_pagina_no_se_desplaza_de_lado(pagina)
 
 
