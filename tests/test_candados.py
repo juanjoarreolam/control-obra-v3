@@ -191,21 +191,20 @@ def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
 
 
 def candados_en_sql(relativo: str, codigo: str) -> list[str]:
-    """Las consultas en SQL directo que bloquean filas (`FOR UPDATE`, `FOR SHARE`…) fuera de
-    `EN_SQL`, en código que no es de pruebas."""
+    """El SQL directo que bloquea filas (`FOR UPDATE`, `FOR SHARE`…) fuera de `EN_SQL`, en código
+    que no es de pruebas: toda cadena que lo diga, también la que se guarda en una constante y se
+    ejecuta después, salvo los docstrings (las cadenas sueltas)."""
     if relativo in EN_SQL or _de_pruebas(relativo):
         return []
+    arbol = ast.parse(codigo)
+    sueltas = {id(nodo.value) for nodo in ast.walk(arbol) if isinstance(nodo, ast.Expr)}
     return [
         f"{relativo}:{nodo.lineno}: candado en SQL directo"
-        for nodo in ast.walk(ast.parse(codigo))
-        if isinstance(nodo, ast.Call)
-        and _cadena(nodo)[:1] in (["execute"], ["raw"])
-        and any(
-            isinstance(dentro, ast.Constant)
-            and isinstance(dentro.value, str)
-            and _CANDADO_EN_SQL.search(dentro.value)
-            for dentro in ast.walk(nodo)
-        )
+        for nodo in ast.walk(arbol)
+        if isinstance(nodo, ast.Constant)
+        and isinstance(nodo.value, str)
+        and id(nodo) not in sueltas
+        and _CANDADO_EN_SQL.search(nodo.value)
     ]
 
 
@@ -348,7 +347,10 @@ def test_solo_su_module_bloquea_la_existencia_el_almacen_y_lo_que_se_corrige():
 
     assert encontrados == []
     # Control: su module sí las bloquea, para leer ya tomado lo que se corrige.
+    # (La existencia la toma el libro en SQL directo: lo ve la guarda de abajo.)
     for modelo, (suyo, _) in SU_MODULE.items():
+        if suyo in EN_SQL:
+            continue
         assert len(_candados_de(modelo, (RAIZ / suyo).read_text(encoding="utf-8"))) == 1, modelo
 
 
@@ -356,11 +358,9 @@ def test_solo_el_libro_escribe_un_candado_en_sql():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_en_sql(r, c)]
 
     assert encontrados == []
-    # Control: el del libro se vería en cualquier otro module, y toma los insumos compartidos.
+    # Control: el del libro (la existencia y los insumos, en una constante) se vería en otro module.
     del_libro = (RAIZ / EL_LIBRO).read_text(encoding="utf-8")
-    (encontrado,) = candados_en_sql("almacen/otro.py", del_libro)
-    assert encontrado.endswith(": candado en SQL directo")
-    assert "FOR SHARE" in del_libro
+    assert candados_en_sql("almacen/otro.py", del_libro)
 
 
 def test_las_guardas_del_contrato_y_del_proveedor_ven_el_nombre_con_que_se_importa():
@@ -510,6 +510,10 @@ def mover(pks):
         "almacen/conteos.py:2: candado en SQL directo",
     ]
     assert candados_en_sql("almacen/tests/test_x.py", en_sql) == []
+    en_constante = '"""Toma FOR SHARE."""\nSQL = "SELECT 1 FROM t FOR SHARE"\ncursor.execute(SQL)\n'
+    assert candados_en_sql("almacen/conteos.py", en_constante) == [
+        "almacen/conteos.py:2: candado en SQL directo"
+    ]
     assert candados_en_sql("almacen/conteos.py", 'cursor.execute("SELECT 1")\n') == []
     del_subcontrato = "ContratoConContratista.objects.select_for_update().get(pk=1)\n"
     assert candados_sin_of("subcontratos/ejemplo.py", del_subcontrato) == [

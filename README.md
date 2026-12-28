@@ -1005,7 +1005,7 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   solo a ella (`almacen.almacenes`, avisado por la señal del alta y por `obras.parametros.renombrada`:
   `obras` no conoce el almacén). El modelo ya admite un almacén que surta a varias obras; todavía no
   hay pantalla para conectarlas. Una obra creada con `bulk_create`, que no manda señales, pide el
-  suyo con `almacenes.nace_con`.
+  suyo con `almacenes.nace_con`; la que se quede sin él lo recibe al mover material por primera vez.
 - Lo recibido de una requisición entra a las **existencias** del almacén de la obra en unidad de
   Opus (el libro convierte), al precio sin IVA por unidad de Opus; lo de la bolsa no entra. Sin
   existencias iniciales: solo cuenta lo recibido desde la fecha de corte.
@@ -1033,7 +1033,7 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
 - Toda operación que mueve el almacén abre la **unidad de trabajo** del libro
   (`with libro.unidad_de_trabajo(insumos) as trabajo:`) con todos los insumos que va a tocar:
   bloquea sus existencias de entrada y por pk, y toma los insumos compartidos para que ninguna
-  publicación les cambie la unidad mientras tanto (ADR 0010), y dentro mueve (`trabajo.salida`, `.entrada`,
+  publicación les cambie la unidad mientras tanto (ADR 0010), todo en una consulta, y dentro mueve (`trabajo.salida`, `.entrada`,
   `.entrega_directa`) y lee saldos ya bloqueados. Es reentrante (una anidada que ya está
   cubierta se une sin volver a bloquear) y tiene un solo rechazo, `libro.MovimientoRechazado`,
   que nombra el insumo y la causa: nadie lo traduce, lo atrapa cada vista (y arma su mensaje

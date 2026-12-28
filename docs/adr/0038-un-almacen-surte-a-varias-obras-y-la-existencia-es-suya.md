@@ -23,6 +23,7 @@ El doble envío no cambia: nada de esto agrega una operación que registre diner
 
 ## Consequences
 
-- Una obra creada sin pasar por `save` (`bulk_create`) no manda la señal y se queda sin almacén: quien lo haga llama a `almacenes.nace_con`. Mover material de una obra sin almacén es un error de programación, y lo dice.
+- Una obra creada sin pasar por `save` (`bulk_create`) no manda la señal y se queda sin almacén: quien lo haga llama a `almacenes.nace_con`. Tampoco lo recibe la que da de alta la versión anterior de la app mientras se despliega esta. A las dos se lo da la unidad de trabajo la primera vez que mueven material (`almacenes.asegurar`); hasta entonces se leen vacías, que es lo que son.
+- Mientras se migra, la versión anterior sigue atendiendo: la 0024 completa, con la tabla de movimientos tomada, los que haya registrado sin existencia antes de hacerla obligatoria. De ahí al cambio de versión, mover material desde la anterior falla y se repite en la nueva.
 - La migración le da a cada obra que ya existe un almacén con su nombre y no toca el saldo, el valor ni el promedio de ningún movimiento. Se puede regresar mientras ningún almacén con movimientos surta a varias obras; después se niega, porque un saldo común no se puede repartir entre los insumos de cada una.
 - Se enmienda el ADR 0010: lo que se bloquea al mover el almacén es la existencia.
