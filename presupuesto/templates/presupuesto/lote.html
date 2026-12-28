@@ -7,7 +7,7 @@
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
-        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        {% include "obras/_miga_de_la_obra.html" %}
         <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
         <li><span aria-current="page">{{ lote.nombre }}</span></li>
       </ol>

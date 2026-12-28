@@ -223,6 +223,7 @@ def nivel_de_lotificacion(request, pk):
             return redirect("presupuesto:presupuesto", pk=elegido.pk)
     contexto = {
         "presupuesto": elegido,
+        "la_ve": puede(request.user, Accion.VER_OBRA, elegido.obra),
         "causas": lotificacion.por_que_no_se_cambia(elegido),
         "form": form,
     }
