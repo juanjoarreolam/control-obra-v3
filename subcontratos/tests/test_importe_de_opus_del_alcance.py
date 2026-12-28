@@ -233,7 +233,8 @@ def test_en_un_subcontrato_la_columna_de_opus_sigue_siendo_el_importe_completo(
     assert _opus_del_renglon(client, control, s1) == "$14,500.00"
     assert _opus_del_renglon(client, con_bolsa, s1) == "$14,635.00"
     assert texto(elemento(html, "[data-nota-de-opus]")) == (
-        "Opus: el importe del presupuesto de esas mismas partidas × lotes, solo como referencia."
+        "Opus: el importe del presupuesto de esas mismas partidas × lotes, al 100 %, solo como "
+        "referencia."
     )
 
 

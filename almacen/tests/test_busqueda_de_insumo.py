@@ -142,6 +142,59 @@ def test_la_busqueda_casa_tambien_por_clave(client, arboleda, almacenista):
     assert _texto(del_conteo, "[data-ya-en-el-conteo]") == "1 que coincide ya está en el conteo."
 
 
+@pytest.mark.parametrize("buscado", ["3/8 varílla", "VARILLA 3/8", "varilla mat-v38"])
+def test_las_cuatro_pantallas_del_almacen_buscan_las_palabras_en_cualquier_orden_y_sin_acentos(
+    client, arboleda, almacenista, buscado
+):
+    """El ajuste, el conteo, la salida nueva y Existencias hacen la misma búsqueda
+    (`presupuesto.buscar_insumos`)."""
+    varilla = _con_existencia(
+        arboleda, almacenista, clave="MAT-V38", descripcion="Varilla corrugada de 3/8"
+    )
+    otra = _con_existencia(
+        arboleda, almacenista, clave="MAT-V12", descripcion="Varilla corrugada de 1/2"
+    )
+    conteo = conteos.crear(almacenista, arboleda)
+    client.force_login(almacenista)
+
+    for nombre, pk in (
+        ("nuevo_ajuste", arboleda.pk),
+        ("agregar_al_conteo", conteo.pk),
+        ("nueva_salida", arboleda.pk),
+        ("existencias", arboleda.pk),
+    ):
+        url = reverse(f"almacen:{nombre}", args=[pk])
+        hallados = _que_salen(_pagina(client, url, buscado))
+        assert hallados == [varilla.pk], nombre
+        # Control: con la palabra que traen las dos, salen las dos.
+        assert _que_salen(_pagina(client, url, "varilla")) == [otra.pk, varilla.pk], nombre
+
+
+def _que_salen(html: str) -> list[int]:
+    """Los pk de los insumos de la lista de la pantalla, en su orden."""
+    contenido = elemento(html, "#contenido")
+    return [int(pk) for pk in re.findall(r'data-(?:insumo|existencia)="(\d+)"', contenido)]
+
+
+def test_existencias_sin_resultados_lo_dice_y_conserva_lo_buscado(client, arboleda, almacenista):
+    cemento = _con_existencia(arboleda, almacenista, descripcion="Cemento gris")
+    client.force_login(almacenista)
+    url = reverse("almacen:existencias", args=[arboleda.pk])
+
+    nada = _pagina(client, url, "yeso")
+    todo = _pagina(client, url)
+
+    assert _texto(nada, "[data-vacio]") == "Sin resultados en el almacén."
+    assert _que_salen(nada) == [] and 'value="yeso"' in elemento(nada, "[data-buscar-insumo]")
+    assert _que_salen(todo) == [cemento.pk]  # control
+    # Sin nada en el almacén no hay qué buscar.
+    vacia = crear_obra("Alameda")
+    asignar(almacenista, "almacenista", vacia)
+    sin_nada = _pagina(client, reverse("almacen:existencias", args=[vacia.pk]))
+    assert "El almacén está vacío" in elemento(sin_nada, "#contenido")
+    assert "data-buscar-insumo" not in sin_nada
+
+
 def _conteo_con(almacenista, obra, insumos):
     conteo = conteos.crear(almacenista, obra)
     for insumo in insumos:

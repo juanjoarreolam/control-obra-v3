@@ -11,7 +11,10 @@
         -> DevolucionAlAlmacen                      # en su unidad; token: del registro común
     formulario_de_la_devolucion(salida) -> Formulario  # el suyo en el registro común
     por_devolver(salida) -> Decimal                 # lo que salió menos lo devuelto, en su unidad
+    revisar(insumo, cantidad, *, unidad=None)       # el rechazo de la existencia, sin registrar
+    revisar_envio(insumo, [cantidad], *, unidad=None)  # el del envío
     explotado(partida, insumo) -> Decimal | None    # su explosión en la partida, sin anidadas
+    explotado_en(partidas, insumo) -> {partida_pk: Decimal | None}  # en varias, de una lectura
     propuestas(insumo, maximo=10) -> [PartidaDeControl]  # de dónde vino: la más reciente primero
     referencias(insumo, partidas) -> {partida_pk: Decimal}  # lo recibido ahí menos lo salido neto
     registrar_propuestas(nombre, fuente, *, recibido=None)  # otra app dice de dónde vino
@@ -109,6 +112,8 @@ from presupuesto.vigente import Cargo
 CERO = Decimal(0)
 
 FOTOS = 5  # cuántas lleva a lo más una salida (o un envío)
+
+QUIEN_RECIBE = "Anota quién recibe el material."
 
 _MAXIMO_DE_PROPUESTAS = 10
 
@@ -208,25 +213,7 @@ def registrar_envio(
     claves = _confirmar(insumo.obra_id, fichas)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
         fila = trabajo.en_fila(insumo)
-        # Le pregunta al libro por todas juntas: la última partida se lleva lo que queda.
-        todas = unidades.Cantidad.en(sum(cantidades.values(), CERO), unidad)
-        if (sale := fila.lo_que_sale(todas)) > fila.existencia:
-            # Lo que sale cada una, sumado; o lo que saca la suma, si es más: lo que rebasa aunque
-            # su conversión redondeada dé la existencia (`unidades.lo_que_sale`).
-            suma = max(
-                sale,
-                sum(
-                    (
-                        unidades.Cantidad.en(cantidad, unidad).en_opus
-                        for cantidad in cantidades.values()
-                    ),
-                    CERO,
-                ),
-            )
-            raise SalidaRechazada(
-                f"Entre todas las partidas salen {exacta(suma)} {insumo.unidad} y hay "
-                f"{exacta(fila.existencia)} {insumo.unidad} en el almacén: no se registró ninguna."
-            )
+        _exigir_que_alcance(fila, insumo, cantidades.values(), unidad)
         partidas = list(cantidades)
         _validar_partidas(insumo, partidas)
         explosion = vigente.explosion_por_partida(partidas)
@@ -250,6 +237,35 @@ def registrar_envio(
         _guardar_fotos(registradas, claves)
         unidades.anotar(insumo, TipoDeDocumento.SALIDA, unidad)
     return registradas
+
+
+def _exigir_que_alcance(fila: libro.SalidasEnFila, insumo, cantidades, unidad) -> None:
+    """Que la existencia cubra las `cantidades` de un envío. Le pregunta al libro por todas juntas:
+    la última partida se lleva lo que queda."""
+    todas = unidades.Cantidad.en(sum(cantidades, CERO), unidad)
+    if (sale := fila.lo_que_sale(todas)) <= fila.existencia:
+        return
+    # Lo que sale cada una, sumado; o lo que saca la suma, si es más: lo que rebasa aunque su
+    # conversión redondeada dé la existencia (`unidades.lo_que_sale`).
+    sumadas = sum((unidades.Cantidad.en(cantidad, unidad).en_opus for cantidad in cantidades), CERO)
+    raise SalidaRechazada(
+        f"Entre todas las partidas salen {exacta(max(sale, sumadas))} {insumo.unidad} y hay "
+        f"{exacta(fila.existencia)} {insumo.unidad} en el almacén: no se registró ninguna."
+    )
+
+
+def revisar(insumo, cantidad: Decimal, *, unidad=None) -> None:
+    """El rechazo que daría `registrar` si la existencia no cubre `cantidad` (en `unidad`), sin
+    registrar nada: para decirlo junto con lo que le falte al formulario, y no en un segundo
+    rechazo. No sustituye al de `registrar`, que revisa con lo que haya entonces."""
+    with libro.unidad_de_trabajo([insumo]) as trabajo:
+        trabajo.en_fila(insumo).revisar(unidades.Cantidad.en(cantidad, unidad))
+
+
+def revisar_envio(insumo, cantidades: list[Decimal], *, unidad=None) -> None:
+    """`revisar` de un envío: el rechazo que daría `registrar_envio` con esas `cantidades`."""
+    with libro.unidad_de_trabajo([insumo]) as trabajo:
+        _exigir_que_alcance(trabajo.en_fila(insumo), insumo, cantidades, unidad)
 
 
 def _sacar(
@@ -454,7 +470,13 @@ def explotado(partida, insumo) -> Decimal | None:
     ella. Solo lo que es de la partida: lo de una partida anidada cuenta en la de adentro, igual
     que en el saldo por requisitar. Lo que compara «fuera de explosión» y lo que muestra la
     captura de la salida."""
-    return _del_insumo(vigente.explosion_por_partida([partida]).get(partida, []), insumo)
+    return explotado_en([partida], insumo)[partida.pk]
+
+
+def explotado_en(partidas, insumo) -> dict[int, Decimal | None]:
+    """`explotado` de cada una de `partidas`, {partida_pk: Decimal | None}, en una lectura."""
+    explosion = vigente.explosion_por_partida(partidas)
+    return {p.pk: _del_insumo(explosion.get(p, []), insumo) for p in partidas}
 
 
 def _del_insumo(explosion, insumo) -> Decimal | None:
@@ -492,7 +514,7 @@ def _quien_recibe(recibe) -> dict:
         return {"recibe_usuario": recibe}
     nombre = (recibe or "").strip() if isinstance(recibe, str) or recibe is None else ""
     if not nombre:
-        raise SalidaRechazada("Anota quién recibe el material.")
+        raise SalidaRechazada(QUIEN_RECIBE)
     return {"recibe_nombre": nombre[:120]}
 
 

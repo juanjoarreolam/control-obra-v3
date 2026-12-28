@@ -96,7 +96,7 @@ MIDDLEWARE = [
     # Los permisos de cada usuario se leen una vez por petición, con la vista y su plantilla.
     "cuentas.middleware.PermisosDeLaPeticion",
     # Toda vista pide sesión salvo las marcadas con @login_not_required.
-    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    "cuentas.middleware.SesionObligatoria",
     "cuentas.middleware.CambioDeContrasenaObligatorio",
     # Apagado el cobro al cliente, sus pantallas responden 404 (`config.interruptores`).
     "config.interruptores.CobroAlCliente",

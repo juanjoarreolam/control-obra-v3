@@ -936,7 +936,8 @@ def test_otro_cambio_que_no_se_autorizo_no_mueve_el_precio_de_lo_que_entra(
 
     texto = _el_cambio(client, cambio)
 
-    assert "Cambia el precio de «Muro PB» a $800.00" in _el_cambio(client, baja)  # control
+    de_cuanto = "a $800.00" if rechazado else "de $1,000.00 a $800.00 por lote"
+    assert f"Cambia el precio de «Muro PB» {de_cuanto}" in _el_cambio(client, baja)  # control
     assert ENTRA_PB_A_1000 in texto
     assert "se propuso" not in texto
 

@@ -1,7 +1,9 @@
 """«Cambiar contraseña»: la nueva es distinta de la actual, guarda solo lo suyo y los fallos de la
 actual tienen su propio límite, aparte del de la entrada (ADR 0004)."""
 
+import re
 from datetime import UTC, datetime, timedelta
+from html import unescape
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -10,13 +12,13 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from cuentas import acceso, usuarios
-from tests.elementos import elemento
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
 ACTUAL = "andamio-de-obra-27"
 NUEVA = "mi-propia-contrasena-31"
-LA_ACTUAL_NO_ES = "La antigua contraseña introducida es incorrecta."
+LA_ACTUAL_NO_ES = "La contraseña actual no es esa. Escríbela otra vez."
 
 Usuario = get_user_model()
 
@@ -83,6 +85,57 @@ def test_solo_se_compara_con_la_actual_cuando_la_actual_es_correcta(client, resi
 
     assert LA_ACTUAL_NO_ES in pantalla
     assert "Elige una distinta" not in pantalla
+
+
+# --- Lo que la pantalla pide y dónde dice el error ----------------------------------------------
+
+
+def campo(pantalla: str, nombre: str) -> tuple[str, str]:
+    """La etiqueta y la ayuda con que se pide el campo (vacía si no lleva)."""
+    (etiqueta,) = re.findall(rf'<label for="id_{nombre}">([^<]*)</label>', pantalla)
+    ayuda = elementos(pantalla, f"#id_{nombre}_helptext")
+    return etiqueta.rstrip(":"), texto(ayuda[0]) if ayuda else ""
+
+
+def errores(pantalla: str) -> dict[str, list[str]]:
+    """Lo que dice cada campo en su lista de errores; solo los que traen."""
+    campos = ("old_password", "new_password1", "new_password2")
+    listas = {nombre: elementos(pantalla, f"#id_{nombre}_error") for nombre in campos}
+    return {
+        nombre: [unescape(e) for e in re.findall(r"<li>([^<]*)</li>", lista[0])]
+        for nombre, lista in listas.items()
+        if lista
+    }
+
+
+def test_con_los_campos_vacios_pide_ocho_caracteres_sin_dar_errores(client):
+    nuevo = Usuario.objects.create_user("jperez", password=ACTUAL, debe_cambiar_contrasena=True)
+    client.force_login(nuevo)
+
+    pantalla = en_la_pantalla(client.get(reverse("cuentas:cambiar_contrasena")))
+
+    assert campo(pantalla, "old_password") == ("Contraseña actual", "")
+    assert campo(pantalla, "new_password1") == (
+        "Contraseña nueva",
+        "Al menos 8 caracteres, y que no sea una muy usada, como 12345678.",
+    )
+    assert campo(pantalla, "new_password2") == ("Escríbela otra vez", "")
+    assert errores(pantalla) == {}
+
+
+@pytest.mark.parametrize("nueva", ["12345678", "obra7"], ids=["muy_usada", "corta"])
+def test_lo_que_falla_de_la_nueva_sale_bajo_la_nueva(client, residente, nueva):
+    dicen = errores(en_la_pantalla(cambiar(client, ACTUAL, nueva)))
+
+    assert list(dicen) == ["new_password1"]
+    residente.refresh_from_db()
+    assert residente.check_password(ACTUAL)
+
+
+def test_que_no_coinciden_sale_bajo_la_repetida(client, residente):
+    dicen = errores(en_la_pantalla(cambiar(client, ACTUAL, NUEVA, "otra-distinta-31")))
+
+    assert list(dicen) == ["new_password2"]
 
 
 # --- Cambiarla no toca lo demás del usuario -----------------------------------------------------

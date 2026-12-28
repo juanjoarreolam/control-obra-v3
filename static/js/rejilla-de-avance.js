@@ -292,7 +292,7 @@
     if (!n && !c.invalidas) {
       resumen.textContent = enElCelular
         ? "Sin cambios todavía"
-        : "Sin cambios: escribe en «Hoy» lo que avanzó.";
+        : "Sin cambios: escribe en «Hoy» lo que va hecho en total, no solo lo de hoy.";
       return;
     }
     var partes = [n + " " + plural(n, "cambia", "cambian")];

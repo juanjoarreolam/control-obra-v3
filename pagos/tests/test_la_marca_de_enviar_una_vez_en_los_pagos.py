@@ -131,7 +131,8 @@ def test_el_parametro_en_otra_plantilla_pone_roja_la_guarda():
     todas = plantillas()
     protegidas = {plantilla for pantalla in declaradas() for plantilla in pantalla.plantillas}
     fechas = todas["pagos/fechas.html"]
-    con_el_parametro = fechas.replace('boton="Mover"', 'boton="Mover" enviar_una_vez=True')
+    boton = 'boton="Cambiar la programada"'
+    con_el_parametro = fechas.replace(boton, f"{boton} enviar_una_vez=True")
     assert con_el_parametro != fechas
 
     hallados = fuera_de_las_protegidas(todas | {"pagos/fechas.html": con_el_parametro}, protegidas)

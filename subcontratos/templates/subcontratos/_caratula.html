@@ -1,4 +1,4 @@
-{% comment %}La carátula de una estimación de subcontrato, en dos partes: `parte="periodo"` es el cálculo del periodo (va en el panel lateral) y `parte="contrato"` los saldos del contrato y las estimaciones autorizadas hasta ella (van al centro). {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="periodo" %}{% endcomment %}
+{% comment %}La carátula de una estimación de subcontrato, en tres partes: `parte="periodo"` es el cálculo del periodo (va en el panel lateral), `parte="contrato"` los saldos del contrato (al centro) y `parte="estimaciones"` las autorizadas hasta ella, si hay otra además de ella (en su sección, bajo la hoja y a todo el ancho: son ocho columnas). {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="periodo" %}{% endcomment %}
 {% load del_subcontrato %}{% if parte == "periodo" %}
   {% with fila=caratula.actual %}
     <dl class="propiedades caratula caratula-del-periodo" data-caratula-del-periodo>
@@ -24,7 +24,7 @@
       <dt class="caratula__total">Líquido a pagar</dt><dd class="numero caratula__total"><strong>{{ fila.liquido|pesos }}</strong></dd>
     </dl>
   {% endwith %}
-{% else %}
+{% elif parte == "contrato" %}
   <div class="caratula__contrato">
     <h3>Saldos del contrato</h3>
     <dl class="propiedades caratula">
@@ -43,10 +43,10 @@
       {% endfor %}
     </dl>
   </div>
-
+{% elif parte == "estimaciones" %}
   {% if caratula.filas|length > 1 %}
-    <div class="caratula__contrato">
-      <h3>Estimaciones del contrato</h3>
+    <section class="seccion" aria-labelledby="estimaciones-del-contrato">
+      <div class="seccion__cab"><h2 id="estimaciones-del-contrato">Estimaciones del contrato</h2></div>
       <div class="tabla tabla--apilada tabla--caratula" data-estimaciones-del-contrato>
         <table>
           <thead>
@@ -83,6 +83,6 @@
           </tfoot>
         </table>
       </div>
-    </div>
+    </section>
   {% endif %}
 {% endif %}

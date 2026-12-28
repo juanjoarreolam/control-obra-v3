@@ -13,7 +13,6 @@ from django.urls import reverse
 
 from almacen import libro, salidas
 from almacen.tests.salida_una_vez import (
-    FUERA_DE_EXPLOSION,
     REGISTRADA,
     TRES_REGISTRADAS,
     a_la_partida,
@@ -24,6 +23,7 @@ from almacen.tests.salida_una_vez import (
     en_la_lista,
     en_la_salida,
     errores,
+    fuera_de_explosion,
     manda,
     mensajes,
     registradas,
@@ -181,7 +181,8 @@ def test_el_formulario_abierto_de_nuevo_con_una_foto_que_ya_lleva_otra_salida_re
     otra = manda(almacenista, url, abierta(almacenista, url, {"cantidad": "3", "foto": [ficha]}))
 
     primera, segunda = salidas.de_la_obra(g.obra).order_by("pk")
-    assert en_la_salida(otra, segunda) and mensajes(otra) == [REGISTRADA, FUERA_DE_EXPLOSION]
+    assert en_la_salida(otra, segunda)
+    assert mensajes(otra) == [REGISTRADA, fuera_de_explosion("6")]
     (clave,) = archivos_en_memoria.objetos
     assert (_claves(primera), _claves(segunda)) == ([clave], [clave])
     assert libro.existencia(cemento) == D("4")

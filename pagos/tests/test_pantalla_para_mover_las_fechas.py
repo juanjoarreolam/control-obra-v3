@@ -125,9 +125,59 @@ def test_contabilidad_mueve_el_vencimiento_de_fa_y_deja_de_estar_vencida(client,
     assert respuesta.status_code == 302
     html = _lo_por_pagar(client, c.contabilidad)
     assert _vence_programada_y_proximidad(html, "Factura F1") == (
-        "20 Nov 2026",
+        "20 Nov 2026 era 31 Oct",
         "20 Nov 2026",
         "Después",
+    )
+
+
+def test_bajo_vence_solo_la_movida_dice_cual_era(client, c):
+    """La calculada sale tenue bajo la puesta; una programada puesta no toca lo pactado, y quien
+    vuelve a poner la calculada ya no la mueve."""
+    f1 = _fechas("factura", c.fa)
+    _mover(client, c.contabilidad, f1, "programada", "2026-11-12")
+    assert elementos(_lo_por_pagar(client, c.contabilidad), "[data-vencia]") == []
+
+    _mover(client, c.contabilidad, f1, "vencimiento", "2027-01-08")
+    html = _lo_por_pagar(client, c.contabilidad)
+    (vencia,) = elementos(html, "[data-vencia]")
+    # De otro año, con su año.
+    assert texto(vencia) == "era 31 Oct 2026"
+    assert vencia in _renglon(html, "Factura F1")
+
+    _mover(client, c.contabilidad, f1, "vencimiento", "2026-10-31")
+    assert elementos(_lo_por_pagar(client, c.contabilidad), "[data-vencia]") == []
+
+
+def test_primero_se_ofrece_la_programada_y_el_vencimiento_dice_cuando_se_cambia(client, c):
+    client.force_login(c.contabilidad)
+    html = client.get(_fechas("factura", c.fa)).text
+
+    programada = elemento(html, "[data-mover-programada]")
+    vencimiento = elemento(html, "[data-mover-vencimiento]")
+    assert html.index(programada) < html.index(vencimiento)
+    # El botón principal de la pantalla es el de todos los días.
+    assert '<button type="submit" class="boton">Cambiar la programada</button>' in programada
+    assert (
+        '<button type="submit" class="boton boton--secundario">Cambiar el vencimiento</button>'
+        in vencimiento
+    )
+    nota = "Solo si el proveedor dio otra fecha: deja de verse como vencida."
+    assert nota in texto(vencimiento)
+    assert nota not in texto(programada)
+
+
+def test_en_un_contrato_el_vencimiento_lo_cambia_su_contratista(client, c):
+    client.force_login(c.contabilidad)
+
+    estimacion = client.get(_fechas("estimacion", c.e2)).text
+    anticipo = client.get(_fechas("anticipo", c.a2)).text
+
+    assert "Solo si el contratista dio otra fecha: deja de verse como vencida." in texto(
+        elemento(estimacion, "[data-mover-vencimiento]")
+    )
+    assert "Solo si el contratista dio otra fecha: deja de verse como vencido." in texto(
+        elemento(anticipo, "[data-mover-vencimiento]")
     )
 
 

@@ -48,7 +48,6 @@
               <th scope="col">Folio</th>
               <th scope="col">Proveedor</th>
               <th scope="col">Estado</th>
-              <th scope="col">Empresa</th>
               <th scope="col" class="numero">Importe con IVA y pagado</th>
               <th scope="col" class="numero">Recibido</th>
               <th scope="col" class="numero">Facturado</th>
@@ -60,10 +59,9 @@
             {% for pedido, cuenta, del_cuadre, a_favor in cuentas %}
               <tr data-pedido="{{ pedido.folio }}"{% if pedido.estado == 'cancelado' %} class="renglon--apagado"{% endif %}>
                 <td class="celda--folio"><a class="folio" href="{% url folio_a pedido.pk %}">{{ pedido.folio }}</a></td>
-                <td class="celda--titulo">{{ pedido.proveedor }}</td>
+                <td class="celda--titulo">{{ pedido.proveedor }}<span class="tenue celda--oculta cuadre__empresa" data-empresa> {{ pedido.empresa.nombre }}</span></td>
                 <td class="celda--estado"><span class="etiqueta etiqueta--{{ pedido.estado }}">{{ pedido.get_estado_display }}</span></td>
-                <td class="celda--oculta">{{ pedido.empresa.nombre }}</td>
-                <td class="numero celda--oculta"><span class="tenue">importe {{ cuenta.total|pesos }} · pagado {{ cuenta.pagado|pesos }}</span></td>
+                <td class="numero celda--oculta" data-importe-y-pagado><span class="tenue">importe {{ cuenta.total|pesos }}</span><br><span class="tenue">pagado {{ cuenta.pagado|pesos }}</span></td>
                 <td class="numero celda--oculta"><span data-cifra="recibido">{{ del_cuadre.recibido|pesos }}</span></td>
                 <td class="numero celda--oculta"><span data-cifra="facturado">{% if del_cuadre.sin_factura %}sin factura{% else %}{{ del_cuadre.facturado|pesos }}{% endif %}</span></td>
                 <td class="celda--diferencias">{% for d in del_cuadre.diferencias %}<span class="aviso-exceso" data-diferencia="{{ d.tipo }}">{{ d.tipo.label }} por {{ d.monto|pesos }}</span>{% endfor %}</td>

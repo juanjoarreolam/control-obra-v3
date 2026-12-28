@@ -1,6 +1,6 @@
 """La página del presupuesto cuenta en la base las partidas de control de la vigente, sin armarlas
 (spec #544): una de varios conceptos cuenta una vez, las retiradas y las de otro presupuesto de la
-obra no cuentan."""
+obra no cuentan. Junto a ellas dice cuántos conceptos están sin partida, contados igual."""
 
 import pytest
 from django.db import connection
@@ -82,6 +82,57 @@ def test_la_pagina_cuenta_las_partidas_en_la_base_sin_traerlas(client):
     de_partidas = [c["sql"] for c in consultas if _DE_PARTIDAS in c["sql"].split(" WHERE ")[0]]
     # Una sola consulta le pregunta a la tabla de las partidas, y es la cuenta.
     assert [sql.split(" FROM ")[0] for sql in de_partidas] == ['SELECT COUNT(*) AS "__count"']
+
+
+def test_la_pagina_dice_cuantos_conceptos_estan_sin_partida(client):
+    control = crear_usuario("control")
+    obra, presupuesto, otro = _obra_con_partidas(control)
+    sin_partida = len(partidas.conceptos_sin_partida(presupuesto))
+    assert sin_partida > 1
+
+    pagina = _pagina(client, control, obra, presupuesto)
+
+    assert texto(elemento(pagina, "[data-conceptos-sin-partida]")) == (
+        f"{sin_partida} conceptos sin partida: sus insumos no se pueden requisitar."
+    )
+    # Control: el otro presupuesto tiene partidas y ningún concepto suelto, y no dice nada.
+    del_otro = client.get(reverse("presupuesto:presupuesto", args=[otro.pk])).text
+    assert int(texto(elemento(del_otro, "[data-cuantas-partidas]"))) > 0
+    assert "data-conceptos-sin-partida" not in del_otro
+
+
+def test_los_conceptos_sin_partida_se_cuentan_como_su_lista():
+    control = crear_usuario("control")
+    _, presupuesto, otro = _obra_con_partidas(control)
+    sin_ninguna = publicar_sintetico(crear_obra("Otra obra")).presupuesto
+
+    cuentas = [
+        vigente.cuantos_conceptos_sin_partida(cual) for cual in (presupuesto, otro, sin_ninguna)
+    ]
+
+    assert cuentas == [
+        len(partidas.conceptos_sin_partida(cual)) for cual in (presupuesto, otro, sin_ninguna)
+    ]
+    assert cuentas[0] > 1 and cuentas[1] == 0 and cuentas[2] > 1
+    Presupuesto.objects.filter(pk=presupuesto.pk).update(vigente=None)
+    assert vigente.cuantos_conceptos_sin_partida(presupuesto) == 0
+
+
+def test_un_concepto_de_un_agrupador_dentro_de_otra_partida_no_queda_suelto():
+    """Con una partida dentro de otra (la que deja una versión que mueve un agrupador), lo que
+    sigue a la de adentro sigue cubierto por la de afuera."""
+    _, presupuesto, _ = _obra_con_partidas(crear_usuario("control"))
+    antes = vigente.cuantos_conceptos_sin_partida(presupuesto)
+    adentro = concepto_de_la_cimentacion(1, EXCAVACION)
+    afuera = renglon_de_opus(presupuesto, adentro).filas.get(version=presupuesto.vigente).padre
+    suya = PartidaDeControl.objects.get(renglon=renglon_de_opus(presupuesto, adentro))
+    PartidaDeControl.objects.create(
+        presupuesto=presupuesto, renglon=afuera, lote=suya.lote, creada_por=suya.creada_por
+    )
+
+    ahora = vigente.cuantos_conceptos_sin_partida(presupuesto)
+
+    assert ahora == len(partidas.conceptos_sin_partida(presupuesto)) < antes
 
 
 def test_la_cuenta_es_la_de_la_lista_de_partidas_vigentes():

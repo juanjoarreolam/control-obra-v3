@@ -29,7 +29,7 @@
         <div class="seccion__cab">
           <h2 id="obra-{{ forloop.counter }}">{{ de_la_obra.obra.nombre }}</h2>
         </div>
-        <div class="tabla tabla--lista">
+        <div class="tabla tabla--apilada tabla--pie-apilado">
           <table>
             <thead>
               <tr>
@@ -46,21 +46,21 @@
                 {% for del_contrato in del_contratista.contratos %}
                   {% for saldo in del_contrato.saldos %}
                     <tr data-renglon="{{ del_contrato.contrato.folio }} · {{ saldo.retencion.nombre }}">
-                      <td>{{ del_contratista.contratista }}</td>
-                      <td class="celda--folio">{% if de_la_obra.obra.pk in con_contratos %}<a class="folio" href="{% url 'subcontratos:contrato' del_contrato.contrato.pk %}">{{ del_contrato.contrato.folio }}</a>{% else %}{{ del_contrato.contrato.folio }}{% endif %}</td>
-                      <td class="celda--titulo">{{ saldo.retencion.nombre }}{% if saldo.devuelto_de_mas %}<br><span class="tenue" data-devuelto-de-mas>{% nota_de_lo_devuelto_de_mas %}</span>{% endif %}</td>
-                      <td class="numero" data-retenido>{{ saldo.retenido|pesos }}</td>
-                      <td class="numero" data-devuelto>{{ saldo.devuelto|pesos }}</td>
-                      <td class="numero" data-por-devolver>{{ saldo.por_devolver|pesos }}</td>
+                      <td data-etiqueta="Contratista">{{ del_contratista.contratista }}</td>
+                      <td class="celda--folio" data-etiqueta="Contrato">{% if de_la_obra.obra.pk in con_contratos %}<a class="folio" href="{% url 'subcontratos:contrato' del_contrato.contrato.pk %}">{{ del_contrato.contrato.folio }}</a>{% else %}{{ del_contrato.contrato.folio }}{% endif %}</td>
+                      <td data-etiqueta="Retención al contratista">{{ saldo.retencion.nombre }}{% if saldo.devuelto_de_mas %}<br><span class="tenue" data-devuelto-de-mas>{% nota_de_lo_devuelto_de_mas %}</span>{% endif %}</td>
+                      <td class="numero" data-retenido data-etiqueta="Retenido">{{ saldo.retenido|pesos }}</td>
+                      <td class="numero" data-devuelto data-etiqueta="Devuelto">{{ saldo.devuelto|pesos }}</td>
+                      <td class="numero" data-por-devolver data-etiqueta="Por devolver">{{ saldo.por_devolver|pesos }}</td>
                     </tr>
                   {% endfor %}
                 {% endfor %}
                 {% with total=del_contratista.total %}
                   <tr data-total-del-contratista="{{ del_contratista.contratista.nombre }}">
                     <th scope="row" colspan="3">Total de {{ del_contratista.contratista }}</th>
-                    <td class="numero" data-retenido>{{ total.retenido|pesos }}</td>
-                    <td class="numero" data-devuelto>{{ total.devuelto|pesos }}</td>
-                    <td class="numero" data-por-devolver><strong>{{ total.por_devolver|pesos }}</strong></td>
+                    <td class="numero" data-retenido data-etiqueta="Retenido">{{ total.retenido|pesos }}</td>
+                    <td class="numero" data-devuelto data-etiqueta="Devuelto">{{ total.devuelto|pesos }}</td>
+                    <td class="numero" data-por-devolver data-etiqueta="Por devolver"><strong>{{ total.por_devolver|pesos }}</strong></td>
                   </tr>
                 {% endwith %}
               </tbody>
@@ -69,9 +69,9 @@
               {% with total=de_la_obra.total %}
                 <tr data-total-de-la-obra>
                   <th scope="row" colspan="3">Total de {{ de_la_obra.obra.nombre }}</th>
-                  <td class="numero" data-retenido>{{ total.retenido|pesos }}</td>
-                  <td class="numero" data-devuelto>{{ total.devuelto|pesos }}</td>
-                  <td class="numero" data-por-devolver><strong>{{ total.por_devolver|pesos }}</strong></td>
+                  <td class="numero" data-retenido data-etiqueta="Retenido">{{ total.retenido|pesos }}</td>
+                  <td class="numero" data-devuelto data-etiqueta="Devuelto">{{ total.devuelto|pesos }}</td>
+                  <td class="numero" data-por-devolver data-etiqueta="Por devolver"><strong>{{ total.por_devolver|pesos }}</strong></td>
                 </tr>
               {% endwith %}
             </tfoot>
@@ -82,7 +82,7 @@
 
     <section class="seccion" aria-labelledby="general">
       <div class="seccion__cab"><h2 id="general">Total general</h2></div>
-      <div class="tabla tabla--lista">
+      <div class="tabla tabla--apilada tabla--pie-apilado">
         <table>
           <thead>
             <tr>
@@ -96,9 +96,9 @@
             {% with total=retenido.total %}
               <tr data-total-general>
                 <th scope="row">{% if retenido.obras|length == 1 %}{{ retenido.obras.0.obra.nombre }}{% else %}{{ retenido.obras|length }} obras{% endif %}</th>
-                <td class="numero" data-retenido>{{ total.retenido|pesos }}</td>
-                <td class="numero" data-devuelto>{{ total.devuelto|pesos }}</td>
-                <td class="numero" data-por-devolver><strong>{{ total.por_devolver|pesos }}</strong></td>
+                <td class="numero" data-retenido data-etiqueta="Retenido">{{ total.retenido|pesos }}</td>
+                <td class="numero" data-devuelto data-etiqueta="Devuelto">{{ total.devuelto|pesos }}</td>
+                <td class="numero" data-por-devolver data-etiqueta="Por devolver"><strong>{{ total.por_devolver|pesos }}</strong></td>
               </tr>
             {% endwith %}
           </tbody>

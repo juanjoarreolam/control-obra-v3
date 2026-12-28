@@ -120,6 +120,20 @@ def test_la_busqueda_avisa_que_hay_mas_aunque_se_requisiten_menos_de_50(client, 
 
 
 @pytest.mark.parametrize(
+    ("buscado", "salen"),
+    # El control: las palabras que traen los tres dan los tres.
+    [("02 PVC túbo", [1]), ("pvc tubo", [0, 1, 2])],
+)
+def test_la_busqueda_casa_todas_las_palabras_en_cualquier_orden_y_sin_acentos(
+    client, g, buscado, salen
+):
+    """La misma de las pantallas del almacén (`presupuesto.buscar_insumos`)."""
+    tubos = _tubos(g, 3)
+
+    assert _ofrecidos(_buscar(client, g, buscado)) == [str(tubos[n].pk) for n in salen]
+
+
+@pytest.mark.parametrize(
     ("tuberos", "avisa"), [(0, False), (1, True)], ids=["casan 50", "casan 51"]
 )
 def test_la_busqueda_avisa_desde_51_que_casan(client, g, tuberos, avisa):

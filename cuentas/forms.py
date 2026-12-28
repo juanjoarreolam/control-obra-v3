@@ -35,9 +35,22 @@ class FormularioDeCambioDeContrasena(PasswordChangeForm):
     error_messages = {
         **PasswordChangeForm.error_messages,
         "bloqueado": acceso.MENSAJE_DE_BLOQUEO,
+        "password_incorrect": "La contraseña actual no es esa. Escríbela otra vez.",
         "igual_a_la_temporal": "Elige una distinta de la temporal.",
         "igual_a_la_actual": "Elige una distinta de la actual.",
     }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        actual, nueva, otra_vez = (
+            self.fields[c] for c in ("old_password", "new_password1", "new_password2")
+        )
+        actual.label, nueva.label = "Contraseña actual", "Contraseña nueva"
+        otra_vez.label = "Escríbela otra vez"
+        # Django pone de ayuda los textos de error de sus validadores: «Su contraseña es muy corta»
+        # con el campo vacío.
+        nueva.help_text = "Al menos 8 caracteres, y que no sea una muy usada, como 12345678."
+        otra_vez.help_text = ""
 
     @sensitive_variables("actual")
     def clean_old_password(self):
@@ -49,6 +62,10 @@ class FormularioDeCambioDeContrasena(PasswordChangeForm):
             actual = super().clean_old_password()
         acceso.registrar_exito(usuario, acceso.CAMBIO)
         return actual
+
+    def validate_password_for_user(self, user, password_field_name="new_password1"):
+        """Lo que falla de la nueva sale bajo la nueva; Django lo pone bajo la repetida."""
+        super().validate_password_for_user(user, "new_password1")
 
     @sensitive_variables("actual", "datos")
     def clean(self):

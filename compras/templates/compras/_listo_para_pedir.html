@@ -1,0 +1,2 @@
+{% comment %}«Listo para pedir a …», en la lista de Cotizaciones y en el comparativo: con `arma` (quien mira edita pedidos y hay algo por pedir), lleva al pedido nuevo de ese `proveedor`; si no, va como texto. `clase`: la de la liga (en un renglón que ya es liga, «sobre-renglon»).{% endcomment %}
+<span class="listo" data-listo-para-pedir>{% if arma %}<a{% if clase %} class="{{ clase }}"{% endif %} href="{% url 'compras:nuevo_pedido' obra.pk %}?proveedor={{ proveedor.pk }}">Listo para pedir a {{ proveedor }}</a>{% else %}Listo para pedir a {{ proveedor }}{% endif %}</span>
