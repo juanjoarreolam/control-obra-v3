@@ -9,8 +9,9 @@ alta en el índice único. Es una excepción a la regla de `tests/hilos.py`, que
 funciones públicas de un module colaborador: `cuotas.guardar` no llama a ninguna entre leer lo
 guardado y guardar, y la alta es lo único que los dos envíos se disputan.
 
-Los montos distintos y el vacío que borra se prueban por la operación (`cuotas.guardar`): lo que
-dice el aviso sale de lo que ella contesta; lo demás, por la pantalla.
+Los montos distintos y el vacío que no se tocó, que no borra lo del primero, se prueban por la
+operación (`cuotas.guardar`), que contesta lo que dice el aviso; lo demás, y otra vez el vacío que
+no se tocó, por la pantalla.
 
 Hoy es el martes 20 de octubre de 2026 a las 9 h (`conftest._martes`)."""
 
@@ -28,6 +29,7 @@ from nomina.tests.a_la_vez import choca_el_primer_guardado
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests import hilos
 from tests.elementos import mensajes
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -160,18 +162,49 @@ def test_con_un_monto_distinto_queda_el_del_que_choca_y_repite(primera_detenida,
     }
 
 
-def test_los_vacios_del_que_choca_borran_lo_del_primero(primera_detenida, arboleda, rh, rh2):
+def test_los_vacios_que_el_que_choca_no_toco_no_borran_lo_del_primero(
+    primera_detenida, arboleda, rh, rh2
+):
     solo_el_imss = {IMSS: D("13000.00"), INFONAVIT: None, ISN: None}
+    se_abrio_vacio = {IMSS: None, INFONAVIT: None, ISN: None}
 
     primera, segunda = hilos.la_segunda_espera(
         primera_detenida,
         lambda: cuotas.guardar(rh, arboleda, OCTUBRE, DE_OCTUBRE),
-        lambda: cuotas.guardar(rh2, arboleda, OCTUBRE, solo_el_imss),
+        lambda: cuotas.guardar(rh2, arboleda, OCTUBRE, solo_el_imss, mostrado=se_abrio_vacio),
     )
 
     assert _de_lo_guardado(primera.resultado()) == ([IMSS, INFONAVIT, ISN], 0)
-    assert _de_lo_guardado(segunda.resultado()) == ([IMSS], 2)
-    assert _guardadas(arboleda) == {IMSS: (D("13000.00"), "rh2")}
+    assert _de_lo_guardado(segunda.resultado()) == ([IMSS], 0)
+    assert _guardadas(arboleda) == {
+        IMSS: (D("13000.00"), "rh2"),
+        INFONAVIT: (D("4321.09"), "rh"),
+        ISN: (D("1500.00"), "rh"),
+    }
+
+
+def test_por_la_pantalla_el_que_choca_no_borra_la_cuota_que_no_toco(
+    primera_detenida, arboleda, rh, rh2
+):
+    de_rh, de_rh2 = _cliente(rh), _cliente(rh2)
+    abierta = envio_al_abrir(de_rh, _cuotas(arboleda), "[data-cuotas-del-mes]")
+    abierta2 = envio_al_abrir(de_rh2, _cuotas(arboleda), "[data-cuotas-del-mes]")
+
+    primera, segunda = hilos.la_segunda_espera(
+        primera_detenida,
+        lambda: de_rh.post(
+            _cuotas(arboleda),
+            {**abierta, "monto-imss": "12345.67", "monto-infonavit": "4321.09"},
+        ),
+        lambda: de_rh2.post(_cuotas(arboleda), {**abierta2, "monto-imss": "13000.00"}),
+    )
+
+    assert [r.status_code for r in (primera.resultado(), segunda.resultado())] == [302, 302]
+    assert _mensajes(de_rh2, arboleda) == ["Cuotas de octubre de 2026 guardadas: 1 monto."]
+    assert _guardadas(arboleda) == {
+        IMSS: (D("13000.00"), "rh2"),
+        INFONAVIT: (D("4321.09"), "rh"),
+    }
 
 
 def _mientras_la_primera_se_detiene(detenida, primera, *otras):

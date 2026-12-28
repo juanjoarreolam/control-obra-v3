@@ -130,6 +130,20 @@ def test_un_maistro_que_no_esta_en_la_obra_no_se_captura(obra, rh, tres):
     assert _montos(obra, en_curso) == {}
 
 
+def test_quien_salio_de_la_obra_y_ya_no_tiene_monto_no_frena_si_no_se_toco(obra, rh, tres):
+    """Su monto se mostraba al abrir y otra persona lo borró: llega igual y no es un alta."""
+    chuy, pedro, _ = tres
+    en_curso = semanas.en_curso(obra)
+    maistros.cambiar(rh, chuy, nombre=chuy.nombre, activo=False, obras=[obra], entre=[obra])
+    montos = {chuy: D("4500"), pedro: D("3000")}
+
+    with pytest.raises(semanal.NominaRechazada, match="Chuy Ibarra"):  # control: tocado, sí
+        semanal.guardar(rh, obra, en_curso, montos, mostrado={chuy: D("4400"), pedro: None})
+    semanal.guardar(rh, obra, en_curso, montos, mostrado={chuy: D("4500"), pedro: None})
+
+    assert _montos(obra, en_curso) == {"Pedro Soto": D("3000")}
+
+
 def test_el_que_salio_de_la_obra_aparece_solo_en_las_semanas_en_que_tiene_monto(obra, rh, tres):
     chuy, *_ = tres
     en_curso = semanas.en_curso(obra)
