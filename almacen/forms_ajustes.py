@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import NamedTuple
 
 from django import forms
 
@@ -46,6 +47,14 @@ def lo_contado(renglon: RenglonDeConteo) -> RenglonDeConteo | None:
     return renglon if renglon.contado is not None else None
 
 
+class _EnLaQueYaNoAplica(NamedTuple):
+    """Lo que el selector de unidad lee de lo escrito en una unidad que dejó de aplicar y ya no es
+    la del renglón, como de un renglón capturado (`almacen.forms.selector_al_reabrir`)."""
+
+    unidad_de_compra: UnidadDeCompra
+    unidad: str  # su nombre
+
+
 class UnidadesDelConteo(forms.Form):
     """Los selectores de unidad de la captura del conteo, uno por renglón (`u-<pk>`, vacía = la
     de Opus), para `almacen/_selector_de_unidad.html`: la de Opus, las que le aplican a su insumo
@@ -70,6 +79,6 @@ class UnidadesDelConteo(forms.Form):
             suyas = unidades.get(renglon.insumo_id, [])
             capturado = lo_contado(renglon)
             if elegida and str(elegida.pk) not in elegibles_al_reabrir(suyas, capturado):
-                capturado = RenglonDeConteo(unidad_de_compra=elegida, unidad=elegida.nombre)
+                capturado = _EnLaQueYaNoAplica(elegida, elegida.nombre)
             selector_al_reabrir(campo, renglon.insumo, suyas, capturado)
             self.fields[f"u-{renglon.pk}"] = campo
