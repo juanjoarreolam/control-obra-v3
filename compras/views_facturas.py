@@ -7,6 +7,10 @@ en esa pestaña, con esa factura marcada, desplegada y resaltada; seguir el enla
 Marca «no es de pedido» y regresa a por ligar quien liga en alguna obra. «Ligadas» ya no desliga:
 enlaza a la pestaña con su pedido elegido, a quien lo abre ahí.
 «Saltar» es una liga a la siguiente que espera: no cambia nada.
+«Ligadas» y «No son de pedido» van en páginas de 100, la más nueva primero (`bandeja.en_pagina`).
+El pie conserva la empresa, la pestaña y el proveedor, no la factura abierta. «Revisar estatus»
+regresa a la misma página porque regresa a la misma factura, que abre la suya; cambiar de proveedor,
+«Regresar a por ligar» y «Sacar de la app» regresan a la primera.
 «Pedidos por facturar» va en dos columnas, como «Por ligar»: la lista de pedidos, por el número
 de su folio, y el pedido elegido (`?pedido=`). Lo que la persona tiene ahí (las marcadas, las
 desplegadas, la resaltada, el filtro, la barra y el «Tomar … como SKU» por confirmar) lo lee, lo
@@ -59,6 +63,7 @@ script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres n
 import functools
 from collections.abc import Callable
 from dataclasses import replace
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -111,7 +116,9 @@ def bandeja(request):
     (`bandeja.visibles`), de un proveedor (`?proveedor=`; sin él, o si no es uno del selector de
     esa empresa, de todos: `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`;
     sin ella o si no está en la lista, la primera que espera y, si ninguna espera, la primera:
-    `bandeja.primera`). 404 si pide una factura que no ve. La de pedidos por facturar lista
+    `bandeja.primera`). 404 si pide una factura que no ve. «Ligadas» y «No son de pedido» van en
+    páginas (`?pagina=`), y la factura pedida abre la suya, diga lo que diga `pagina`
+    (`bandeja.en_pagina`); en las otras tres, `pagina` no cuenta. La de pedidos por facturar lista
     pedidos (`bandeja.pedidos_por_facturar`), no comprobantes, y a su lado el pedido elegido
     (`?pedido=`; sin él, el primero: `_pestana_de_pedidos`), con los mensajes de la petición en
     su lado derecho."""
@@ -173,6 +180,17 @@ def _bandeja(request, pedida, *, al_ligar: AlLigar | None = None):
     if not pestana.de_facturas:
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
         return render(request, "compras/facturas.html", contexto)
+
+    if pestana.en_paginas:
+        contexto["pagina"] = pagina = bandeja_de_facturas.en_pagina(
+            comprobantes, pedida.get("pagina"), factura_pedida
+        )
+        # Lo que lleva el pie; la factura abierta no, porque abriría su propia página.
+        contexto["conserva"] = urlencode(
+            {"empresa": empresa.pk, "pestana": pestana.clave}
+            | ({"proveedor": proveedor.pk} if proveedor else {})
+        )
+        comprobantes = pagina.object_list
 
     # Cada una, marcada si otra la sustituye, y con lo de los pagos que la nombran: de una que no
     # está ligada, la bandeja dice que ya tiene pagos, y su detalle, dónde cuentan.

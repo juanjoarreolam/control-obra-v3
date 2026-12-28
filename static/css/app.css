@@ -2389,6 +2389,10 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 .bandeja__lista a:hover { background: var(--surface-hover); }
 .bandeja__lista a[aria-current="true"] { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
 .bandeja__lista a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* La lista de facturas con su pie de páginas («Ligadas» y «No son de pedido»). */
+.bandeja__columna { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+/* Las dos ligas y el número no caben en un renglón de la columna: el número va en el suyo, arriba. */
+.bandeja__columna .paginas .tenue { order: -1; flex-basis: 100%; text-align: center; }
 .bandeja__proveedor { font-weight: 600; overflow-wrap: anywhere; }
 .bandeja__monto { font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bandeja__lista .tenue { grid-column: 1 / -1; font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
@@ -2563,6 +2567,9 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 @media (min-width: 64rem) {
   .bandeja__dos { grid-template-columns: 20rem minmax(0, 1fr); gap: 1.5rem; }
   .bandeja__lista { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
+  /* Con su pie, la que se pega es la columna: la lista se desplaza dentro y el pie queda a la vista. */
+  .bandeja__columna { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); }
+  .bandeja__columna .bandeja__lista { position: static; min-height: 0; max-height: none; }
   .bandeja__detalle .propiedades { max-width: 30rem; }
   /* Lo que tiene el pedido, abierto (static/js/lo-que-tiene-el-pedido.js) y pegajoso junto a las
      facturas, como la lista de pedidos: no se pliega, y su rótulo no lleva la flecha ni la mano

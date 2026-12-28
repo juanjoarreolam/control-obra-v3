@@ -240,13 +240,16 @@ def test_marcar_la_ultima_que_espera_vuelve_a_por_ligar_y_muestra_la_cancelada(
     assert _elegida(client.get(url).text) == "A1601 · María Rosales Gómez"
 
 
-# Las otras pestañas: ahí ninguna espera, y sin factura elegida el detalle muestra la primera.
+# Las otras pestañas: ahí ninguna espera, y sin factura elegida el detalle muestra la primera, que
+# en ellas es la más nueva: por eso la que ya no cuenta es la más nueva.
 
 
 def test_en_ligadas_sin_factura_elegida_muestra_la_primera_aunque_este_sustituida(
     client, admin, compras, demo, cod7, sat_en_memoria, archivos_en_memoria
 ):
-    a1601, a1532 = _subir(admin, sat_en_memoria, (1601, 1532), fechas=DEL_1_Y_2)
+    a1601, a1532 = _subir(
+        admin, sat_en_memoria, (1601, 1532), fechas={**DEL_1_Y_2, 1601: "2026-11-05T10:00:00"}
+    )
     for factura in (a1601, a1532):
         facturas.ligar(compras, factura, cod7)
     (a1610,) = facturas.subir(
@@ -270,7 +273,7 @@ def test_en_ligadas_sin_factura_elegida_muestra_la_primera_aunque_este_sustituid
     html = _bandeja(client, demo, pestana="ligadas")
 
     lista = elementos(html, "[data-factura]")
-    assert [_texto(elemento(r, "[data-folio]")) for r in lista] == ["A1601", "A1532", "A1610"]
+    assert [_texto(elemento(r, "[data-folio]")) for r in lista] == ["A1601", "A1610", "A1532"]
     assert _texto(elemento(lista[0], "[data-sustituida]")) == "Sustituida por A1610"
     assert _elegida(html) == "A1601 · María Rosales Gómez"
 
@@ -278,7 +281,13 @@ def test_en_ligadas_sin_factura_elegida_muestra_la_primera_aunque_este_sustituid
 def test_en_no_son_de_pedido_sin_factura_elegida_muestra_la_primera_aunque_este_cancelada(
     client, admin, compras, demo, sat_en_memoria, archivos_en_memoria
 ):
-    a1601, a1532 = _subir(admin, sat_en_memoria, (1601, 1532), (1601,), DEL_1_Y_2)
+    a1601, a1532 = _subir(
+        admin,
+        sat_en_memoria,
+        (1601, 1532),
+        (1601,),
+        {**DEL_1_Y_2, 1601: "2026-11-03T10:00:00"},
+    )
     for factura in (a1601, a1532):
         facturas.marcar(compras, factura)
     assert Comprobante.objects.get(pk=a1601.pk).cancelado  # control
