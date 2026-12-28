@@ -19,13 +19,11 @@ from compras.tests.ligar_en_facturas import (
     Concepto,
     Encinal,
     Linea,
-    abrir_la_pestana,
     en_diciembre,
     encinal,
-    pares_de_la_barra,
-    pedir_las_marcadas,
+    lo_que_dice_la_que_no_viene,
+    lo_que_queda_por_linea,
 )
-from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -57,17 +55,8 @@ def _pe440(e, *ligadas: Concepto, lineas=(TORNILLO, CEMENTO)) -> None:
 
 
 def _dice(client, quien, e, numero=1, *, folio="PE-440", marcada="BV-3009") -> str:
-    """Lo que dice la línea `numero`, a la que `marcada` no toca, en la barra desplegada."""
-    respuesta = pedir_las_marcadas(client, quien, e, marcada, folio=folio, barra="desplegada")
-    no_vienen = elemento(pares_de_la_barra(respuesta.content.decode()), "[data-no-vienen]")
-    linea = elemento(no_vienen, f"[data-linea-de-la-barra={numero}]")
-    return texto(elemento(linea, "[data-como-queda]"))
-
-
-def _tiene(client, quien, e) -> str:
-    """Lo que queda de la línea 1 en «Lo que tiene el pedido»."""
-    html = elemento(abrir_la_pestana(client, quien, e, folio="PE-440"), "[data-lo-que-tiene]")
-    return texto(elementos(html, "[data-de-linea=queda]")[0])
+    """Lo que dice la línea `numero`; por omisión, la 1 del PE-440, que BV-3009 no toca."""
+    return lo_que_dice_la_que_no_viene(client, quien, e, numero, folio=folio, marcada=marcada)
 
 
 # Lo que queda o lo que sobra, al lado.
@@ -93,7 +82,7 @@ def test_facturada_completa_dice_las_piezas_que_quedan_o_que_sobran(
     _pe440(e, *(tor_1(*ligada) for ligada in ligadas))
 
     assert _dice(client, e.tomas, e) == dice
-    assert _tiene(client, e.tomas, e) == tiene
+    assert lo_que_queda_por_linea(client, e.tomas, e, "PE-440")[0] == tiene
 
 
 # Si no se sabe cuánto queda, lo dice; el empate va antes.

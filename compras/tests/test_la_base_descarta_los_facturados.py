@@ -237,8 +237,10 @@ def test_solo_lee_los_renglones_de_los_pedidos_por_facturar(client, e, pestana):
     por_facturar = {_pedido(e, f"PE-{701 + n}").pk for n in range(3)}
 
     def completos(desde: int, hasta: int):
+        """Al centavo o, uno de cada dos, a $1.00: el borde del peso tampoco se lee."""
         for n in range(desde, hasta):
-            _factura(e, f"FV-{1000 + n}", "5800.00", _pedido(e, f"PE-{2000 + n}"))
+            facturado = "5799.00" if n % 2 else "5800.00"
+            _factura(e, f"FV-{1000 + n}", facturado, _pedido(e, f"PE-{2000 + n}"))
 
     completos(0, 50)
     numero, leidos, con_50 = _al_abrir(client, e, pestana)

@@ -1236,7 +1236,7 @@ def test_las_lineas_del_empate_de_una_ligada_no_saben_cuanto_les_queda(e, pe412)
 
     comparacion = comparacion_por_linea.de(pe412, ve_costos=True)
 
-    assert [linea.numero for linea in comparacion.lineas if linea.no_se_sabe_cuanto_queda] == [3, 4]
+    assert [linea.numero for linea in comparacion.lineas if linea.cuanto_queda.en_empate] == [3, 4]
     assert (_importes(_linea(comparacion, 3))[0], _importes(_linea(comparacion, 4))[0]) == (0, 0)
 
 
@@ -1345,7 +1345,7 @@ def test_el_empate_de_una_que_se_suma_no_marca_lineas(e, pe412):
         ([], None, "puede ser de la línea 3 o de la 4"),
         ([4], "por precio", "— ✓ ✓"),
     ]
-    assert not any(linea.no_se_sabe_cuanto_queda for linea in comparacion.lineas)
+    assert not any(linea.cuanto_queda.en_empate for linea in comparacion.lineas)
 
 
 # «No viene en esta factura»: ninguna de las que se suman toca la línea, no es de un empate de una
@@ -1404,7 +1404,7 @@ def test_las_del_empate_de_una_ligada_no_dicen_que_no_vienen(e, pe412):
 
     comparacion, _ = _sola(e, pe412, CODO_PVC_4)
 
-    assert [linea.numero for linea in comparacion.lineas if linea.no_se_sabe_cuanto_queda] == [3, 4]
+    assert [linea.numero for linea in comparacion.lineas if linea.cuanto_queda.en_empate] == [3, 4]
     assert _no_vienen(comparacion) == [2, 5, 6]
 
 

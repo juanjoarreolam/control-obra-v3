@@ -129,10 +129,10 @@ Lo que dice el veredicto (`Casillas.texto`, ticket #157, que es lo que dice el c
 …»); azul, las que coinciden («Coincide el SKU», «Coinciden el SKU y el precio») y lo que le falta
 a cada casilla para asegurar (`Casilla.falta`): «; el pedido no tiene SKU», «; la factura no trae
 número», «; la cantidad es parcial», «; las cantidades van en otra unidad» (lo dicen la cantidad
-y el precio, una vez), «; no se sabe cuánto queda» o, sin la casilla de precio, «; el precio no
-lo ves». Sin ninguna que coincida, el ámbar dice «No coincide nada: no asegura que sea la misma»
-y el azul, solo lo que falta («El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo
-ves», decisión 1 de #163).
+y el precio, una vez), «; no se sabe cuánto queda», «; no se sabe cuánto queda: dos cantidades»
+o, sin la casilla de precio, «; el precio no lo ves». Sin ninguna que coincida, el ámbar dice «No
+coincide nada: no asegura que sea la misma» y el azul, solo lo que falta («El pedido no tiene SKU;
+no se sabe cuánto queda; el precio no lo ves», decisión 1 de #163).
 
 La cifra de orden de una factura: los pesos sin IVA de sus conceptos con pareja, cada uno con tope
 en lo que le dejaron a su línea (o a su grupo) los anteriores, y nunca menos de $0; el concepto sin
@@ -410,6 +410,11 @@ class CuantoQueda:
     por_que_no: str | None = None
 
     @property
+    def en_empate(self) -> bool:
+        """No se sabe porque la línea es de un empate de un concepto de una ligada."""
+        return self.por_que_no == EMPATE
+
+    @property
     def rebasa(self) -> Decimal | None:
         """Por cuánto rebasan lo que sigue pedido, o None si no lo rebasan o no se sabe."""
         return -self.cantidad if self.cantidad is not None and self.cantidad < 0 else None
@@ -434,7 +439,6 @@ class LineaComparada:
     conceptos         # los que caen en ella, de las ligadas y de las que se suman, en orden
     no_viene_en_esta_factura   # ninguna de las que se suman la toca, y las ligadas no la dejaron
                                # facturada completa (a `UN_PESO`, hacia los dos lados)
-    no_se_sabe_cuanto_queda    # es línea de un empate de un concepto de una ligada
     """
 
     numero: int
@@ -445,7 +449,6 @@ class LineaComparada:
     cuanto_queda: CuantoQueda = field(default_factory=lambda: CuantoQueda(CERO))
     conceptos: tuple = field(default=(), repr=False)
     no_viene_en_esta_factura: bool = False
-    no_se_sabe_cuanto_queda: bool = False
 
     @property
     def conceptos_de_esta_factura(self) -> tuple:
@@ -781,7 +784,6 @@ class _Linea:
             no_viene_en_esta_factura=(
                 not self.facturas and not self.no_se_sabe and not regla.facturada_completa(self)
             ),
-            no_se_sabe_cuanto_queda=self.no_se_sabe,
         )
 
 
