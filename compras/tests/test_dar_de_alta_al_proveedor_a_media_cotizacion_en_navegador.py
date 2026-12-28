@@ -191,7 +191,8 @@ def test_atras_deja_lo_que_devuelve_el_navegador_y_no_lo_anotado(navegador, g):
     _capturar(pagina, g)
     _a_dar_de_alta(pagina)
 
-    pagina.evaluate("history.go(-3)")
+    # Tras contestar: si la página se va antes, la llamada se queda sin quién le conteste.
+    pagina.evaluate("() => { setTimeout(() => history.go(-3), 0); }")
     _llega_a(pagina, g.nueva)
 
     expect(_precio(pagina, g.arena)).to_have_value("3400")
