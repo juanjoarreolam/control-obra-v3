@@ -21,6 +21,7 @@ from almacen.models import (
     EstadoDeConteo,
     MotivoDeAjuste,
     Movimiento,
+    ParteDeAjuste,
 )
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
@@ -143,7 +144,8 @@ def test_con_uno_autorizado_no_se_abre_otro(arboleda, almacenista, direccion):
 
 def _cerrado_antes_del_cambio(almacenista, obra, cantidades: dict):
     """Un inventario inicial cerrado como se cerraban antes de que se autorizaran: el conteo
-    «cerrado» y sus ajustes «aplicado», con el sobrante al precio de las compras previas."""
+    «cerrado» y sus ajustes «aplicado», con el sobrante al precio de las compras previas, y la parte
+    de su obra que les puso la migración 0028."""
     conteo = conteos.crear_inventario_inicial(almacenista, obra)
     for insumo, cantidad in cantidades.items():
         if not conteo.renglones.filter(insumo=insumo).exists():
@@ -153,7 +155,13 @@ def _cerrado_antes_del_cambio(almacenista, obra, cantidades: dict):
     costo = conteos._precio_de_sobrante(obra)
     with libro.unidad_de_trabajo([r.insumo for r in renglones]) as trabajo:
         for ajuste in conteos._armar_ajustes(trabajo, almacenista, conteo, renglones):
-            ajustes.aplicar(almacenista, ajuste, costo_de_sobrante=costo)
+            movido = ajustes.aplicar(almacenista, ajuste, costo_de_sobrante=costo)
+            ParteDeAjuste.objects.create(
+                ajuste=ajuste,
+                obra=obra,
+                cantidad=movido.cantidad,
+                importe=movido.cantidad * movido.costo_unitario,
+            )
             ajustes.resolver(almacenista, ajuste, EstadoDeAjuste.APLICADO)
     conteos._cerrar(almacenista, conteo)
     return conteo

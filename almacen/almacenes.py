@@ -33,6 +33,7 @@ conecta o les separa una obra, y dice cuál es el de cada una.
 
     compartir(obras) -> {obra_pk: almacen_pk}  # `ligas`, sin que cambien hasta el fin de la
     fijar(obras) -> {obra_pk: almacen_pk}      # transacción; `fijar`, también sus almacenes
+    apartar(obra) -> int                       # el suyo (pk), para uno a la vez
 
 Un almacén puede surtir a varias obras; la **liga** (`ObraDelAlmacen`) dice cuál es el de cada una.
 Los insumos son por obra, así que la misma clave es un insumo distinto en cada obra del almacén, y
@@ -66,10 +67,10 @@ cosas, solo de lo que se almacena (`_que_se_almacenan`). El almacén que se qued
 Todo se revisa **con los candados tomados** (ADR 0010, enmienda del 2026-12-28): la liga de la obra
 que se mueve y luego los almacenes que participan, por pk, `FOR UPDATE`. Quien mueve material, pide
 un ajuste o envía un traspaso tiene su liga compartida hasta confirmar (`libro.unidad_de_trabajo`),
-y quien abre un conteo, además, su almacén (`fijar`): o termina antes y aquí ya se ve lo que dejó, o
-espera y sigue en el almacén nuevo. Conectar y separar no se protegen contra el doble envío
-(ADR 0032): el segundo encuentra que ya está hecho y no cambia nada. Cada cambio queda en el
-historial; un rechazo, no.
+y quien abre un conteo, además, su almacén (`fijar`; `apartar` si es un inventario inicial): o
+termina antes y aquí ya se ve lo que dejó, o espera y sigue en el almacén nuevo. Conectar y separar
+no se protegen contra el doble envío (ADR 0032): el segundo encuentra que ya está hecho y no cambia
+nada. Cada cambio queda en el historial; un rechazo, no.
 """
 
 import hashlib
@@ -85,6 +86,7 @@ from django.db.models.functions import Coalesce
 
 from almacen.models import (
     CONTEOS_ABIERTOS,
+    INVENTARIO_INICIAL_HECHO,
     Ajuste,
     Almacen,
     Conteo,
@@ -92,6 +94,7 @@ from almacen.models import (
     Existencia,
     Movimiento,
     ObraDelAlmacen,
+    ObraDelInventarioInicial,
     RenglonDeConteo,
     RenglonDeTraspaso,
 )
@@ -176,6 +179,16 @@ def fijar(obras) -> dict[int, int]:
     with connection.cursor() as cursor:
         cursor.execute(_ALMACENES_COMPARTIDOS, [sorted(set(suyas.values()))])
     return suyas
+
+
+def apartar(obra) -> int:
+    """El almacén (pk) de la obra, `FOR NO KEY UPDATE`: hasta el fin de la transacción ninguna obra
+    entra ni sale de él y nadie más lo aparta. Lo pide quien abre un inventario inicial, para que
+    dos a la vez, desde dos obras, no encuentren los dos que se puede. Quien ya lo apartó puede
+    `fijar`; al revés no: dos que lo comparten y luego lo quieren para sí se traban."""
+    suyo = asegurar([obra.pk])[obra.pk]
+    Almacen.objects.select_for_update(no_key=True, of=("self",)).get(pk=suyo)
+    return suyo
 
 
 def asegurar(obras) -> dict[int, int]:
@@ -443,13 +456,14 @@ def con_historia(obras) -> set[int]:
     - un traspaso, en tránsito o recibido, con un insumo suyo en el origen o en el destino;
     - un conteo del almacén, en cualquier estado, también rechazado, que se abrió desde ella o que
       tiene un insumo suyo; si su almacén surte solo a ella, cualquiera de ese almacén;
+    - un inventario inicial hecho en el que entró, también si otra lo abrió: puede llevar una parte
+      de su diferencia (`models.ParteDeAjuste`) y ya no entra en otro;
     - un ajuste de un insumo suyo, en cualquier estado. Uno pedido desde ella de una clave que no
       tiene es del insumo de otra obra: no la detiene.
 
     Cuenta los traspasos como están hoy, cada uno de una obra. **Qué ajustar aquí** cuando pasen a
-    ser del almacén: #216, haber entrado en un inventario inicial (también si otra lo abrió); #217,
-    el traspaso cuyo renglón apunta al insumo de otra obra del almacén no es de esta, pero sí de la
-    única que surte."""
+    ser del almacén: #217, el traspaso cuyo renglón apunta al insumo de otra obra del almacén no es
+    de esta, pero sí de la única que surte."""
     suya, del_insumo = OuterRef("pk"), {"insumo__obra": OuterRef("pk")}
     suyas = ObraDelAlmacen.objects.filter(obra=OuterRef(OuterRef("pk"))).values("almacen")
     del_almacen = Exists(Movimiento.objects.filter(existencia__almacen__in=suyas)) | Exists(
@@ -466,6 +480,11 @@ def con_historia(obras) -> set[int]:
         )
         | Exists(Conteo.objects.filter(obra=suya))
         | Exists(RenglonDeConteo.objects.filter(**del_insumo))
+        | Exists(
+            ObraDelInventarioInicial.objects.filter(
+                obra=suya, conteo__estado__in=INVENTARIO_INICIAL_HECHO
+            )
+        )
         | Exists(Ajuste.objects.filter(**del_insumo))
         | (del_almacen & ~Exists(otras))
     )

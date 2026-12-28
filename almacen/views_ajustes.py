@@ -48,6 +48,7 @@ from almacen.models import (
     UnidadDeCompra,
 )
 from cuentas import enviados
+from cuentas.listas import en_lista
 from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
@@ -233,6 +234,11 @@ def inventario_inicial(request, obra_pk):
     return redirect(conteos.enlace(conteo, obra))
 
 
+class _Parte(NamedTuple):
+    obra: Obra
+    cantidad: Decimal  # en la unidad de Opus del insumo
+
+
 @dataclass
 class _Renglon:
     renglon: RenglonDeConteo
@@ -243,6 +249,9 @@ class _Renglon:
     cambio: str = ""  # qué dice ahora, si otra persona lo cambió mientras se capturaba
     ajuste: Ajuste | None = None
     importe: Decimal | None = None
+    # En el inventario inicial de un almacén común, qué parte del ajuste es de cada obra; None en
+    # cualquier otro conteo, que no se reparte.
+    partes: list[_Parte] | None = None
 
 
 @dataclass(frozen=True)
@@ -356,6 +365,9 @@ def _pantalla(
     enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
     ve_costos = acceso.en_su_almacen(acceso.VEN_COSTOS, request.user, conteo.obra)
     hechos = {a.insumo_id: a for a in conteo.ajustes.select_related("insumo")}
+    comun = conteo.inicial and almacenes.comun(obra) is not None
+    entran = conteos.entrantes(conteo) if comun else []
+    reparto = conteos.reparto(conteo) if comun and hechos else {}
     importes = conteos.importes(conteo) if ve_costos and hechos else None
     filas = []
     for r in renglones:
@@ -372,6 +384,9 @@ def _pantalla(
         )
         if fila.ajuste and importes is not None:
             fila.importe = importes.por_ajuste[fila.ajuste.pk]
+        if fila.ajuste and comun:
+            suyas = reparto[fila.ajuste.pk]
+            fila.partes = [_Parte(o, suyas[o.pk]) for o in entran if o.pk in suyas]
         filas.append(fila)
     por_autorizar = conteo.estado == EstadoDeConteo.POR_AUTORIZAR
     autoriza = por_autorizar and conteos.le_toca_autorizar(request.user, conteo)
@@ -381,6 +396,9 @@ def _pantalla(
         "almacen": almacenes.como_se_llama(obra),
         "desde": acceso.desde(conteo.obra_id, obra),
         "conteo": conteo,
+        # Solo si el almacén es común: para qué obras es, y si ya se había hecho otro.
+        "entran": en_lista([o.nombre for o in entran]),
+        "es_otro": comun and not conteos.es_el_primero(conteo),
         "volver": volver,
         "volver_a": volver_a,
         "captura": captura,

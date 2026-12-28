@@ -26,9 +26,13 @@
     del_origen(origen) -> QuerySet[Movimiento]     # lo que registró un origen (una recepción…)
     de_los_origenes(origenes) -> QuerySet[Movimiento]  # de varios del mismo modelo
     cargado(partidas, insumos=None) -> {(partida_pk, insumo_pk): Decimal}  # salidas - devueltas
+    recibido_neto(obra, *, claves=None, al=None, hasta=None) -> {(clave, obra_pk): Decimal}
+                                                   # recibido en su almacén por cada obra que surte,
+                                                   # menos lo devuelto a proveedor; sin lo que llegó
+                                                   # directo al frente
     consumo(obra, *, al=None) -> {(partida_pk, lote_pk | None): Decimal}
-                                                   # importe por imputación; (None, None) es el
-                                                   # faltante del inventario inicial
+                                                   # importe por imputación; (None, None) es su
+                                                   # parte del faltante del inventario inicial
     consumo_por_dia(obra, *, al) -> ConsumoPorDia  # con partida por día local; el faltante
                                                    # del inventario inicial, aparte
     cuadre(obra, al) -> Cuadre                     # de su almacén: comprado, traspasos, ajustes
@@ -65,11 +69,11 @@ como `exigir`); sin partida no se admite. Una salida con partida se carga a ella
 partida (la devolución al almacén) le resta. Sin partida, el movimiento no se carga a ninguna
 (recepciones, traspasos, ajustes, el consumo previo del inventario inicial). `consumo` es, de los
 movimientos de la obra, el importe (cantidad × costo del movimiento) de las salidas con partida
-menos las entradas con partida, por (partida, lote), más, en `(None, None)`, el faltante del
-inventario inicial (las salidas sin partida cuyo origen es un ajuste de un conteo `inicial`), que
-es de la obra mientras su almacén surta solo a ella: en uno compartido no es de ninguna y queda en
-los ajustes del cuadre; los traspasos enviados y los ajustes en menos no son consumo. `al` corta
-por fecha local de `registrado_en`, inclusiva.
+menos las entradas con partida, por (partida, lote), más, en `(None, None)`, su parte del faltante
+del inventario inicial: el importe de su `models.ParteDeAjuste` en cada salida cuyo origen es un
+ajuste repartido. Esas partes se fijan al autorizarlo y no cambian si otra obra se conecta después.
+Un faltante sin partes, los traspasos enviados y los demás ajustes en menos no son consumo. `al`
+corta por fecha local de `registrado_en`, inclusiva.
 
 **La salida en otra unidad** (`trabajo.lo_que_sale`, con la regla de `unidades.lo_que_sale`):
 la que va en una unidad de factor distinto de 1 y difiere de la existencia en menos de 0.00005, en
@@ -123,16 +127,17 @@ de compras abren la suya; los atajos de un insumo son para preparar pruebas.
 **Cuadre** (el reporte de costo, ADR 0016): las cifras del almacén de la obra, con los movimientos
 de todas las que surte, con lo registrado hasta el día `al` inclusive, valuado con la cantidad y el
 costo de cada movimiento, sin IVA. Lo consumido no es una de ellas: es el **consumo** a la misma
-fecha (`consumo(obra, al=al)`, todas sus imputaciones y el faltante del inventario inicial; el de
-todas sus obras si surte a varias). **Comprado** es lo que entró de fuera del almacén (las
-recepciones) menos lo que salió hacia fuera sin imputación (las devoluciones a proveedor); lo que
-llegó directo al frente entra a comprado y su salida es consumo. **Traspasos**, recibidos menos
-enviados; **ajustes**, en más menos en menos, sin el faltante del inventario inicial, que es
-consumo (el sobrante sí cuenta). **En almacén** es la suma con signo de todos los movimientos. Así
-comprado + traspasos + ajustes - en almacén = consumido, exacto, y es una prueba: el cuadre y el
-consumo se calculan por separado, y un movimiento que una regla deje fuera de los dos, o en los
-dos, lo descuadra. En almacén difiere de la existencia × el costo promedio solo por el residuo de
-salir a un promedio redondeado (diez decimales), que queda a la vista en vez de esconderse.
+fecha (`consumo(obra, al=al)`, todas sus imputaciones y su parte del faltante del inventario
+inicial; el de todas sus obras si surte a varias). **Comprado** es lo que entró de fuera del almacén
+(las recepciones) menos lo que salió hacia fuera sin imputación (las devoluciones a proveedor); lo
+que llegó directo al frente entra a comprado y su salida es consumo. **Traspasos**, recibidos menos
+enviados; **ajustes**, en más menos en menos, sin el faltante del inventario inicial que se repartió
+entre las obras, que es su consumo (el sobrante sí cuenta). **En almacén** es la suma con signo de
+todos los movimientos. Así comprado + traspasos + ajustes - en almacén = consumido, exacto, y es una
+prueba: el cuadre y el consumo se calculan por separado, y un movimiento que una regla deje fuera de
+los dos, o en los dos, lo descuadra. En almacén difiere de la existencia × el costo promedio solo
+por el residuo de salir a un promedio redondeado (diez decimales), que queda a la vista en vez de
+esconderse.
 
 Quien llama no traduce `MovimientoRechazado` a su propio error: le llega a la vista, que lo
 atrapa junto con el suyo y muestra `str(error)`: el mismo texto (insumo y causa) en todas las
@@ -151,6 +156,7 @@ from django.db import connection, transaction
 from django.db.models import (
     Case,
     DecimalField,
+    Exists,
     F,
     OuterRef,
     Q,
@@ -170,6 +176,7 @@ from almacen.models import (
     Existencia,
     Movimiento,
     ObraDelAlmacen,
+    ParteDeAjuste,
     Salida,
     Sentido,
     Traspaso,
@@ -554,21 +561,49 @@ def cargado(partidas, insumos=None) -> dict[tuple[int, int], Decimal]:
     return {(fila["partida"], fila["insumo"]): fila["total"] for fila in filas}
 
 
+def recibido_neto(obra, *, claves=None, al=None, hasta=None) -> dict[tuple[str, int], Decimal]:
+    """Lo recibido en el almacén de la obra por cada una de las que surte, por (clave, obra pk) y en
+    unidad de Opus: sus recepciones menos lo devuelto a proveedor. Sin los traspasos ni los ajustes,
+    que no son de ninguna, ni las entregas directas al frente: la entrada cuyo mismo origen la sacó
+    a una partida. Con `claves`, solo ellas. `al`: fecha local inclusiva; `hasta`: el instante, o la
+    expresión que lo dice en cada movimiento. Solo los pares con movimientos. Una consulta."""
+    salio_a_la_partida = Movimiento.objects.filter(
+        origen_tipo=OuterRef("origen_tipo"),
+        origen_id=OuterRef("origen_id"),
+        existencia=OuterRef("existencia"),
+        sentido=Sentido.SALIDA,
+        partida__isnull=False,
+    )
+    recibidos = _registrados(obra, al=al).filter(
+        ~Exists(salio_a_la_partida), obra__isnull=False, partida__isnull=True
+    )
+    if claves is not None:
+        recibidos = recibidos.filter(existencia__clave__in=claves)
+    if hasta is not None:
+        recibidos = recibidos.filter(registrado_en__lte=hasta)
+    signo = Case(
+        When(sentido=Sentido.SALIDA, then=-F("cantidad")),
+        default=F("cantidad"),
+        output_field=DecimalField(max_digits=24, decimal_places=10),
+    )
+    filas = recibidos.order_by().values("existencia__clave", "obra").annotate(total=Sum(signo))
+    return {(fila["existencia__clave"], fila["obra"]): fila["total"] for fila in filas}
+
+
 def consumo(obra, *, al=None) -> dict[tuple[int | None, int | None], Decimal]:
     """La parte del consumo de la obra que pasa por el libro, por imputación (partida, lote):
     el importe (cantidad × costo con que salió: el promedio, o el del pedido en una entrega
     directa; sin IVA) de las salidas con partida menos el de las entradas con partida
-    (devoluciones al almacén); en `(None, None)`, el faltante del inventario inicial (las
-    salidas sin partida de un ajuste de un conteo `inicial`), si su almacén surte solo a ella. Los
-    traspasos enviados y los ajustes en menos no son consumo; las compras previas no pasan por el
-    libro y las suma quien reporta. `al` es una fecha local inclusiva sobre `registrado_en`. Solo
-    las imputaciones con movimientos, aunque sumen cero. Una consulta."""
+    (devoluciones al almacén); en `(None, None)`, su parte del faltante del inventario inicial, la
+    que se fijó al autorizarlo. Los traspasos enviados y los ajustes en menos no son consumo; las
+    compras previas no pasan por el libro y las suma quien reporta. `al` es una fecha local
+    inclusiva sobre `registrado_en`. Solo las imputaciones con movimientos, aunque sumen cero. Una
+    consulta."""
     filas = (
-        _registrados(obra, al=al)
-        .filter(_con_partida(obra) | _faltante_inicial(obra))
+        _del_consumo(obra, al=al)
         .order_by()
         .values("partida", "lote")
-        .annotate(total=Sum(_consumido()))
+        .annotate(total=Sum("consumido"))
     )
     return {(fila["partida"], fila["lote"]): fila["total"] for fila in filas}
 
@@ -576,7 +611,8 @@ def consumo(obra, *, al=None) -> dict[tuple[int | None, int | None], Decimal]:
 @dataclass(frozen=True)
 class ConsumoPorDia:
     """`con_partida`: el consumo con partida de cada día local de registro con movimientos con
-    partida, aunque sumen cero; `faltante_inicial`: el del inventario inicial, sin días."""
+    partida, aunque sumen cero; `faltante_inicial`: su parte del faltante del inventario inicial,
+    sin días."""
 
     con_partida: dict[datetime.date, Decimal]
     faltante_inicial: Decimal
@@ -588,14 +624,13 @@ def consumo_por_dia(obra, *, al: datetime.date) -> ConsumoPorDia:
     reporte de costo lo reparte en sus semanas. Una consulta."""
     con_partida = _con_partida(obra)
     filas = (
-        _registrados(obra, al=al)
-        .filter(con_partida | _faltante_inicial(obra))
+        _del_consumo(obra, al=al)
         .annotate(dia=TruncDate("registrado_en"))
         .order_by()
         .values("dia")
         .annotate(
-            con_partida=Sum(_consumido(), filter=con_partida),
-            faltante=Sum(_consumido(), filter=~con_partida),
+            con_partida=Sum("consumido", filter=con_partida),
+            faltante=Sum("consumido", filter=~con_partida),
         )
         .values_list("dia", "con_partida", "faltante")
     )
@@ -608,11 +643,25 @@ def consumo_por_dia(obra, *, al: datetime.date) -> ConsumoPorDia:
     return ConsumoPorDia(dict(sorted(por_dia.items())), faltante_inicial)
 
 
-def _consumido():
-    """El importe de un movimiento en el consumo: la salida suma y la entrada (la devolución al
-    almacén) resta."""
+def _del_consumo(obra, *, al) -> QuerySet[Movimiento]:
+    """Los movimientos del consumo de la obra, cada uno con lo que es de ella (`consumido`): con
+    partida, su importe, que la salida suma y la entrada (la devolución al almacén) resta; del
+    faltante del inventario inicial, el de su parte."""
+    con_partida = _con_partida(obra)
     importe = F("cantidad") * F("costo_unitario")
-    return Case(When(sentido=Sentido.ENTRADA, then=-importe), default=importe, output_field=IMPORTE)
+    su_parte = ParteDeAjuste.objects.filter(obra=obra, ajuste=OuterRef("origen_id")).order_by()
+    return (
+        _registrados(obra, al=al)
+        .filter(con_partida | _faltante_repartido(obra=obra))
+        .annotate(
+            consumido=Case(
+                When(con_partida & Q(sentido=Sentido.ENTRADA), then=-importe),
+                When(con_partida, then=importe),
+                default=Subquery(su_parte.values("importe")[:1]),
+                output_field=IMPORTE,
+            )
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -643,7 +692,7 @@ def cuadre(obra, al: datetime.date) -> Cuadre:
         traspasos=Sum(con_signo, filter=sin_imputacion & Q(origen_tipo=traspaso)),
         ajustes=Sum(
             con_signo,
-            filter=sin_imputacion & Q(origen_tipo=ajuste) & ~_faltante_inicial(obra),
+            filter=sin_imputacion & Q(origen_tipo=ajuste) & ~_faltante_repartido(),
         ),
         en_almacen=Sum(con_signo),
     )
@@ -669,16 +718,14 @@ def _con_partida(obra) -> Q:
     return Q(obra=obra, partida__isnull=False)
 
 
-def _faltante_inicial(obra) -> Q:
-    """El faltante del inventario inicial de la obra: las salidas sin partida de los ajustes de
-    un conteo `inicial`. Es consumo, no ajuste. Solo si el almacén surte solo a ella: en uno
-    compartido no es consumo de ninguna y se queda en los ajustes, para que el cuadre cierre."""
+def _faltante_repartido(**de) -> Q:
+    """El faltante del inventario inicial que es consumo previo de las obras, y no ajuste: las
+    salidas de los ajustes con partes; con `obra=`, solo aquellos en los que ella tiene una."""
     return Q(
         partida__isnull=True,
         sentido=Sentido.SALIDA,
         origen_tipo=ContentType.objects.get_for_model(Ajuste),
-        origen_id__in=Ajuste.objects.filter(conteo__inicial=True).values("pk"),
-        existencia__almacen__in=almacenes.solo_de(obra).order_by().values("pk"),
+        origen_id__in=ParteDeAjuste.objects.filter(**de).order_by().values("ajuste"),
     )
 
 
