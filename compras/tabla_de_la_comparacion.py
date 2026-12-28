@@ -120,9 +120,9 @@ class LineaDeLaBarra:
     estas (`con_estas`, igual) y lo que queda con ellas, como lo contesta la comparación
     (`LineaComparada.cuanto_queda`: la cantidad, o por qué no se sabe). `pares`: los conceptos de
     las marcadas que caen en ella; vacío en una que no tocan, que dice si es de un empate de una
-    ligada (`en_empate`) o si no viene en esta factura (`no_viene`); si ninguna, es que las
-    ligadas la dejaron facturada completa. `al_lado_de_completa`: lo que se dice junto a eso, lo
-    mismo que `cuanto_queda`; None a quien no ve costos y si es casi nada
+    ligada (`CuantoQueda.en_empate`) o si no viene en esta factura (`no_viene`); si ninguna, es
+    que las ligadas la dejaron facturada completa. `al_lado_de_completa`: solo en esa, lo que se
+    dice junto a eso (su `cuanto_queda`); None a quien no ve costos y si es casi nada
     (`CuantoQueda.es_casi_nada`). `clave`, la del insumo del pedido (`InsumoDelPedido.clave`)."""
 
     numero: int
@@ -139,7 +139,6 @@ class LineaDeLaBarra:
     con_estas: Decimal
     con_estas_en_otras: tuple[tuple[Decimal, str], ...]
     cuanto_queda: CuantoQueda
-    en_empate: bool
     no_viene: bool
     al_lado_de_completa: CuantoQueda | None
     pares: tuple[Par, ...]
@@ -295,7 +294,9 @@ def _linea_de_la_barra(
     linea: LineaComparada, conceptos: tuple[ConceptoComparado, ...], *, ve_costos: bool
 ) -> LineaDeLaBarra:
     del_pedido = linea.linea
-    ya, esta = linea.ya_facturado, linea.esta_factura
+    ya, esta, queda = linea.ya_facturado, linea.esta_factura, linea.cuanto_queda
+    # Ni la tocan, ni es de un empate, ni es de las que no vienen: las ligadas la dejaron completa.
+    completa = not (conceptos or queda.en_empate or linea.no_viene_en_esta_factura)
     return LineaDeLaBarra(
         numero=linea.numero,
         clave=del_pedido.clave,
@@ -310,12 +311,9 @@ def _linea_de_la_barra(
         ya_de=linea.folios_de_las_ligadas,
         con_estas=esta.cantidad,
         con_estas_en_otras=esta.otras,
-        cuanto_queda=linea.cuanto_queda,
-        en_empate=linea.no_se_sabe_cuanto_queda,
+        cuanto_queda=queda,
         no_viene=linea.no_viene_en_esta_factura,
-        al_lado_de_completa=(
-            linea.cuanto_queda if ve_costos and not linea.cuanto_queda.es_casi_nada else None
-        ),
+        al_lado_de_completa=queda if completa and ve_costos and not queda.es_casi_nada else None,
         pares=tuple(_par(c, en=linea, ve_costos=ve_costos) for c in conceptos),
     )
 
