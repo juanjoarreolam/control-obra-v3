@@ -113,6 +113,7 @@ from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.models import Insumo, PartidaDeControl
+from presupuesto.partidas import FUERA_DE_LOS_LOTES
 from presupuesto.por_partida import por_partida_y_lote
 
 # Las requisiciones enviadas y lo pedido a la bolsa por página, como «Pedidos de la obra».
@@ -427,7 +428,7 @@ def agregar_por_insumo(request, pk):
     presupuestos = _lotes_por_presupuesto(elegida.obra)
     if not any(lotes for _, lotes in presupuestos):
         todos = [(presupuesto, lotes, False) for presupuesto, lotes in presupuestos]
-        return _paso_cantidades_por_insumo(request, elegida, insumos, todos, saldos)
+        return _paso_cantidades_por_insumo(request, elegida, insumos, todos, saldos, [])
     if not request.GET.get("cantidades"):
         return _paso_lotes_por_insumo(request, elegida, insumos, presupuestos)
     marcados = set(enviados.enteros(request.GET.getlist("lote")))
@@ -445,7 +446,20 @@ def agregar_por_insumo(request, pk):
     if not elegidos:
         messages.info(request, "Marca al menos un lote.")
         return _paso_lotes_por_insumo(request, elegida, insumos, presupuestos)
-    return _paso_cantidades_por_insumo(request, elegida, insumos, elegidos, saldos)
+    lo_marcado = _lo_marcado(presupuestos, elegidos)
+    return _paso_cantidades_por_insumo(request, elegida, insumos, elegidos, saldos, lo_marcado)
+
+
+def _lo_marcado(presupuestos, elegidos) -> list[str]:
+    """Lo marcado en «¿En qué lotes?», por nombre, para decirlo en las cantidades: los lotes
+    («Todos los lotes (8)» si son todos los de la obra y más de uno), «Fuera de los lotes» y los
+    presupuestos sin lotes."""
+    lotes = [lote.nombre for _, marcados, _ in elegidos for lote in marcados]
+    if len(lotes) > 1 and len(lotes) == sum(len(suyos) for _, suyos in presupuestos):
+        lotes = [f"Todos los lotes ({len(lotes)})"]
+    if any(con_fuera for *_, con_fuera in elegidos):
+        lotes.append(FUERA_DE_LOS_LOTES)
+    return lotes + [p.nombre for p, marcados, con_fuera in elegidos if not (marcados or con_fuera)]
 
 
 def _lotes_por_presupuesto(obra) -> list[tuple]:
@@ -978,14 +992,16 @@ def _paso_lotes_por_insumo(request, elegida, insumos, presupuestos):
     return render(request, "compras/agregar_por_insumo_lotes.html", contexto)
 
 
-def _paso_cantidades_por_insumo(request, elegida, insumos, marcados, saldos):
+def _paso_cantidades_por_insumo(request, elegida, insumos, marcados, saldos, lo_marcado):
     """«Agregar por insumo», paso 3: las celdas de los `insumos` en lo marcado en el paso 2
     (`marcados`: [(presupuesto, sus lotes marcados, si va «Fuera de los lotes»)], el sin lotes con
     la lista vacía), de `captura_por_insumo`, en el acomodo de la requisición por insumo: los
     insumos a la izquierda; a la derecha, los lotes del elegido y sus partidas. `saldos`: el saldo
     en la obra de cada insumo, contando lo que `elegida` ya lleva (`_para_elegir`); el insumo con
     compras previas sin partida de control lo dice en su encabezado (`_SaldoDeLaObra`), como
-    «Agregar por partida», y con él se sabe si agregar lo agota. Cada insumo va en una sola unidad
+    «Agregar por partida», y con él se sabe si agregar lo agota. `lo_marcado`: los nombres de lo
+    marcado en el paso 2, bajo el título, con su liga para cambiarlo (vacía si no hubo lotes que
+    marcar). Cada insumo va en una sola unidad
     (`FormularioDeCeldas.unidad_de`), la de su encabezado: la de la dirección (`unidad-<pk>`, de
     «Ver») o la última con que se requisitó; «Otra unidad…» lleva a su página de unidades y
     regresa aquí.
@@ -1095,6 +1111,7 @@ def _paso_cantidades_por_insumo(request, elegida, insumos, marcados, saldos):
             if insumo.pk in de_la_obra
         },
         "error_de_la_captura": error_de_la_captura,
+        "lo_marcado": lo_marcado,
         # «¿En qué lotes?», con los mismos insumos y el mismo «Agrupar por».
         "a_los_lotes": urlencode(a_los_lotes),
         "por_agrupador": request.GET.get("vista") == "agrupador",

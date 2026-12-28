@@ -172,8 +172,16 @@ def test_a_cada_lote_escribe_la_misma_cantidad_en_cada_lote_de_la_partida(paso, 
     )
     muros = seccion.locator('tbody[data-si-lote="todos"] tr[data-partida]', has_text="Muros")
 
+    # «a cada lote» se queda a la vista al escribir; la cuenta, solo con algo escrito.
+    a_cada_lote = muros.locator("[data-por-lote]")
+    expect(muros.locator(".por-insumo__a-cada-lote")).to_have_text("a cada lote")
+    expect(a_cada_lote).to_be_hidden()
+
     muros.locator("input[data-a-cada-lote]").fill("2")
 
+    expect(muros.locator(".por-insumo__a-cada-lote")).to_have_text("a cada lote")
+    expect(a_cada_lote).to_have_text("2 × 3 lotes = 6 bulto")
+    expect(muros.locator("[data-falta]")).to_contain_text("faltan 12 bulto")
     for n in (1, 2, 3):
         expect(_celda(paso, cemento, g.muros(n))).to_have_value("2")
         expect(_celda(paso, cemento, g.cimentacion(n))).to_have_value("")
@@ -187,6 +195,14 @@ def test_a_cada_lote_escribe_la_misma_cantidad_en_cada_lote_de_la_partida(paso, 
 
     expect(suma).to_have_text("7")
     expect(_celda(paso, cemento, g.muros(1))).to_have_value("2")
+    # Ya no va la misma cantidad a cada uno: la cuenta no se dice.
+    seccion.locator('[data-lote="todos"] a').click()
+    expect(muros).to_be_visible()
+    expect(a_cada_lote).to_be_hidden()
+
+    muros.locator("input[data-a-cada-lote]").fill("1,250.5")
+
+    expect(a_cada_lote).to_have_text("1,250.5 × 3 lotes = 3,751.5 bulto")
 
 
 def test_con_dos_insumos_el_motivo_aparece_solo_en_el_que_rebasa(

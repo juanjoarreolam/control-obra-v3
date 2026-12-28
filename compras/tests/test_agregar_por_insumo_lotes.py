@@ -7,6 +7,7 @@ En la obra sintética (`arboleda()`), los lotes «Entrega de Edificio 1», «2»
 grupos, el Edificio 1 en «Manzana 2» y «Etapa 1» y los otros dos sin manzana ni etapa."""
 
 import re
+from html import unescape
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -209,6 +210,32 @@ def test_continuar_sin_el_edificio_3_lleva_a_las_cantidades_con_el_1_y_el_2(clie
     assert [texto(elemento(i, "[data-clave]")) for i in insumos] == ["MAT-CEM"]
 
 
+def _lo_marcado(html: str) -> str:
+    """La línea bajo el título de «Las cantidades»: lo marcado en el paso 2 y su «cambiar»."""
+    return texto(elemento(html, "[data-lo-marcado]"))
+
+
+def test_las_cantidades_nombran_los_lotes_marcados_con_su_liga_para_cambiarlos(client, g):
+    borrador = requisiciones.crear(g.residente, g.obra)
+    client.force_login(g.residente)
+    cemento = g.insumo("MAT-CEM")
+
+    html = _a_las_cantidades(client, borrador, [cemento], [g.muros(1).lote, g.muros(3).lote]).text
+    todos = _a_las_cantidades(
+        client, borrador, [cemento], [g.muros(n).lote for n in (1, 2, 3)]
+    ).text
+
+    assert _lo_marcado(html) == "Entrega de Edificio 1, Entrega de Edificio 3 cambiar"
+    assert _lo_marcado(todos) == "Todos los lotes (3) cambiar"
+    liga = re.search(r'<a href="([^"]+)">cambiar</a>', elemento(html, "[data-lo-marcado]"))
+    url = reverse("compras:agregar_por_insumo", args=[borrador.pk])
+    de_vuelta = client.get(url + unescape(liga.group(1))).text
+    assert texto(elemento(de_vuelta, "[data-titulo-del-paso]")) == "¿En qué lotes?"
+    assert _conservados(elemento(de_vuelta, "[data-lotes-por-insumo]"), "insumo") == [
+        str(cemento.pk)
+    ]
+
+
 def test_continuar_sin_ningun_lote_se_queda_y_lo_dice(client, g):
     borrador = requisiciones.crear(g.residente, g.obra)
     client.force_login(g.residente)
@@ -312,6 +339,8 @@ def test_desmarcar_la_urbanizacion_no_la_lleva_a_las_cantidades_y_marcada_si(
     edificios = ["Entrega de Edificio 1", "Entrega de Edificio 2", "Entrega de Edificio 3"]
     assert _elegidos(sin_ella) == edificios
     assert _elegidos(con_ella) == [*edificios, "Accesos"]
+    assert _lo_marcado(sin_ella) == "Todos los lotes (3) cambiar"
+    assert _lo_marcado(con_ella) == "Todos los lotes (3), Accesos cambiar"
 
 
 def test_un_presupuesto_con_lotes_tecleado_como_casilla_no_pasa(client, vivienda_y_urbanizacion):
@@ -345,6 +374,8 @@ def test_sin_presupuestos_con_lotes_el_paso_1_lleva_directo_a_las_cantidades(cli
     html = _a_los_lotes(client, borrador, g.insumo("MAT-CEM")).text
 
     assert _elegidos(html) == [g.presupuesto.nombre]
+    # No hubo lotes que marcar: no hay qué nombrar ni a dónde volver a cambiarlos.
+    assert "data-lo-marcado" not in html
 
 
 # «Fuera de los lotes» (#732): la casilla del presupuesto con una posición que tiene todas sus

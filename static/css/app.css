@@ -1842,12 +1842,13 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__llenar { all: unset; position: relative; z-index: 1; display: inline-flex; align-items: center; min-height: var(--tactil); font-size: var(--t-chico); font-weight: 600; color: var(--primary); cursor: pointer; }
 .por-insumo__llenar:hover { text-decoration: underline; }
 .por-insumo__llenar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.por-insumo__a-cada-lote { display: block; margin-bottom: 0.25rem; }
+.por-insumo__a-cada-lote { display: block; margin-bottom: 0.25rem; white-space: nowrap; }
 .por-insumo__a-cada-lote input { width: 7rem; text-align: right; }
 .por-insumo__capturado { grid-column: 2; font-size: var(--t-chico); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .por-insumo__campo input[data-rebasa] { border-color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
 .por-insumo__partidas .solicitud__que > strong { display: block; font-weight: 550; }
 .por-insumo__partidas .numero { width: 1%; white-space: nowrap; }
+.por-insumo__partidas [data-si-lote="todos"] .numero { width: 60%; white-space: normal; }
 .por-insumo__partidas tbody tr.renglon--marcado > * { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
 /* La enviada, con un lote elegido (#645, #646): cada renglón con su estado y el botón que le toca
    en cuatro columnas, como el prototipo, donde caben. Donde su caja mide menos de 32rem (en el

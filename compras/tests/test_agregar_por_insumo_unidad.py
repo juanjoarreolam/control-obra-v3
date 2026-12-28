@@ -217,7 +217,10 @@ def _tabla_de_lotes(html: str, insumo) -> list[str]:
 
 def _partidas_con_todos_los_lotes(html: str, insumo) -> list[str]:
     tbody = elemento(_de_insumo(html, insumo), "[data-si-lote=todos]")
-    return [texto(fila) for fila in elementos(tbody, "[data-partida]")]
+    return [
+        f"{texto(elemento(fila, '[data-nombre]'))} {texto(elemento(fila, '[data-falta]'))}"
+        for fila in elementos(tbody, "[data-partida]")
+    ]
 
 
 def test_en_kilo_lo_que_falta_por_lote_por_partida_y_en_la_lista_va_en_kilo(

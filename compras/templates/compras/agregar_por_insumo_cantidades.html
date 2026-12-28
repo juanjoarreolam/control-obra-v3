@@ -7,6 +7,7 @@
   {% include "compras/_pasos_por_insumo.html" with paso="3 de 3" %}
   <div class="titulo">
     <h1 data-titulo-del-paso>Las cantidades</h1>
+    {% if lo_marcado %}<p class="titulo__meta" data-lo-marcado><span>{{ lo_marcado|join:", " }}</span><a href="?{{ a_los_lotes }}">cambiar</a></p>{% endif %}
     <p class="titulo__meta">
       <span>Por partida y lote, en la unidad de cada insumo</span>
       {% if captura.sin_saldo %}<span data-sin-saldo>{{ captura.sin_saldo }} sin saldo no sale{{ captura.sin_saldo|pluralize:"n" }}</span>{% endif %}
@@ -115,12 +116,12 @@
           <div class="tabla por-insumo__partidas" data-partidas>
             <table>
               <thead><tr><th scope="col">Partida</th><th scope="col" class="numero">Cantidad</th></tr></thead>
-              {% comment %}«Todos los lotes», cada partida con lo que le falta en total y su «a cada lote» (static/js/agregar-por-insumo-ayudas.js; sin JavaScript no sale): la misma cantidad en su celda de cada lote. Su campo no lleva nombre: no viaja en el envío.{% endcomment %}
+              {% comment %}«Todos los lotes», cada partida con lo que le falta en total y su «a cada lote» (static/js/agregar-por-insumo-ayudas.js; sin JavaScript no sale): la misma cantidad en su celda de cada lote y, con más de uno, la cuenta de lo que suma (`data-por-lote`). Su campo no lleva nombre: no viaja en el envío.{% endcomment %}
               <tbody data-si-lote="todos"{% if d is insumo and lote or por_agrupador %} hidden{% endif %}>
                 {% for en in d.partidas %}
                   <tr data-partida>
                     <th scope="row" data-nombre>{% include "compras/_partida_con_su_agrupador.html" %} <span class="tenue">· {{ en.celdas|length }} lote{{ en.celdas|length|pluralize }}</span></th>
-                    {% with f=en|falta_en_su_unidad:u %}<td class="numero tenue" data-falta><span class="por-insumo__a-cada-lote" hidden><input type="text" inputmode="decimal" autocomplete="off" placeholder="a cada lote" data-a-cada-lote="{{ en.clave }}" aria-label="{% if en.agrupador %}{{ en.agrupador }} › {% endif %}{{ en.propio }}: la misma cantidad a cada lote"></span>faltan <span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></td>{% endwith %}
+                    {% with f=en|falta_en_su_unidad:u %}<td class="numero"><span class="por-insumo__a-cada-lote" hidden><input type="text" inputmode="decimal" autocomplete="off" data-a-cada-lote="{{ en.clave }}" aria-label="{% if en.agrupador %}{{ en.agrupador }} › {% endif %}{{ en.propio }}: la misma cantidad a cada lote"> <span class="tenue">a cada lote</span></span><span class="tenue"><span hidden><span data-por-lote><span data-cuenta-por-lote></span> <span data-por-unidad="{{ u.nombres }}">{{ u.nombre }}</span></span> · </span><span data-falta>faltan <span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></span></span></td>{% endwith %}
                   </tr>
                 {% endfor %}
               </tbody>

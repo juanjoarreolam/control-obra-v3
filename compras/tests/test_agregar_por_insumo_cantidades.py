@@ -372,7 +372,10 @@ def test_la_lista_dice_en_cuantos_lotes_y_partidas_tiene_celdas_cada_insumo(clie
 
 def _partidas_con_todos_los_lotes(html: str, insumo) -> list[str]:
     tbody = elemento(_de_insumo(html, insumo), "[data-si-lote=todos]")
-    return [texto(fila) for fila in elementos(tbody, "[data-partida]")]
+    return [
+        f"{texto(elemento(fila, '[data-nombre]'))} {texto(elemento(fila, '[data-falta]'))}"
+        for fila in elementos(tbody, "[data-partida]")
+    ]
 
 
 def test_con_todos_los_lotes_cada_partida_dice_lo_que_le_falta_en_total(client, g):
