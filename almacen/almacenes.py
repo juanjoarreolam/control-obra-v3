@@ -7,7 +7,15 @@ conecta o les separa una obra, y dice cuál es el de cada una.
     comun(obra) -> Almacen | None             # el suyo si surte también a otra; si no, None
     obras(almacen) -> list[Obra]              # las que surte, por nombre
     obras_del_de(obra) -> QuerySet[Obra]      # las que surte el suyo, también ella
+    los_que_surten(obras) -> subconsulta      # los almacenes (pk) de varias obras, para filtrar
+    obras_de_los_que_surten(obras) -> subconsulta  # y las obras (pk) de esos almacenes
+    como_se_llama(obra) -> str                # «Almacén Cumbres: surte a …», si es común; o, si
+                                              # surte solo a ella, «Almacén de Torre Norte»
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
+    insumos(obra) -> QuerySet[Insumo]         # uno por clave de las obras del almacén, con el que
+                                              # la representa ante la obra
+    el_de(obra, insumo) -> Insumo | None      # el que representa a la clave de `insumo`, que es de
+                                              # una obra del mismo almacén; si no lo es, None
     nace_con(obra) -> Almacen                 # el suyo, al darla de alta (lo llama `almacen.apps`)
     asegurar(obras) -> {obra_pk: almacen_pk}  # `compartir`, y le da el suyo a la que no tenga
     renombrar_con_la_obra(obra_pk, antes)     # tras renombrar la obra (también `almacen.apps`)
@@ -31,8 +39,8 @@ Los insumos son por obra, así que la misma clave es un insumo distinto en cada 
 todos comparten una sola existencia (`almacen.libro`).
 
 **El insumo que representa a una clave ante una obra** es el suyo, si lo tiene; si no, el del
-último movimiento de esa existencia. Así un renglón de existencias es uno por clave y, en un
-almacén de una sola obra, siempre el insumo de esa obra.
+último movimiento de esa existencia y, si la clave no se ha movido, el de pk menor. Así un renglón
+de existencias es uno por clave y, en un almacén de una sola obra, siempre el insumo de esa obra.
 
 **Nacer.** Dar de alta una obra crea su almacén, con su nombre, y la liga, en la transacción de
 quien la da de alta (receptor de `Obra`; `bulk_create` no manda señales, y quien lo usa llama a
@@ -84,6 +92,7 @@ from almacen.models import (
     Existencia,
     Movimiento,
     ObraDelAlmacen,
+    RenglonDeConteo,
     RenglonDeTraspaso,
 )
 from cuentas import historial
@@ -217,12 +226,57 @@ def obras_del_de(obra) -> QuerySet[Obra]:
     return Obra.objects.filter(pk__in=ligadas.values("obra"))
 
 
+def los_que_surten(obras) -> QuerySet:
+    """Los almacenes (pk) que surten a alguna de `obras`, como subconsulta. Para filtrar lo que es
+    del almacén con `almacen__in`: un join a sus obras repetiría cada fila por cada una."""
+    return ObraDelAlmacen.objects.filter(obra__in=obras).order_by().values("almacen")
+
+
+def obras_de_los_que_surten(obras) -> QuerySet:
+    """Las obras (pk) que surten los almacenes de `obras`, también ellas, como subconsulta."""
+    suyas = ObraDelAlmacen.objects.filter(almacen__in=los_que_surten(obras))
+    return suyas.order_by().values("obra")
+
+
+def como_se_llama(obra: Obra) -> str:
+    """Cómo dice una pantalla de qué almacén es, vista desde `obra`."""
+    suyo = comun(obra)
+    if suyo is None:
+        return f"Almacén de {obra}"
+    return f"Almacén {suyo}: surte a {en_lista([o.nombre for o in obras(suyo)])}"
+
+
 def representante(obra, clave: str, ultimo: str) -> Coalesce:
     """El insumo (pk) que representa a una clave ante la obra, como expresión de una consulta:
     `clave` y `ultimo` son los campos de esa consulta con la clave y con el insumo de su último
     movimiento."""
     suyo = Insumo.objects.filter(obra=obra, clave=OuterRef(clave)).order_by().values("pk")
     return Coalesce(Subquery(suyo[:1]), F(ultimo), output_field=BigIntegerField())
+
+
+def insumos(obra) -> QuerySet[Insumo]:
+    """Los insumos que se ven desde la obra: los suyos y, de cada clave que ella no tiene y otra
+    obra de su almacén sí, el que la representa (arriba). En un almacén de una sola obra, los de
+    ella."""
+    suya = getattr(obra, "pk", obra)
+    del_almacen = Insumo.objects.filter(obra__in=obras_de_los_que_surten([suya]))
+    la_tiene = Insumo.objects.filter(obra=suya, clave=OuterRef("clave"))
+    ultimo = Movimiento.objects.filter(
+        existencia__clave=OuterRef("clave"), existencia__almacen__in=los_que_surten([suya])
+    ).order_by("-pk")
+    primero = del_almacen.filter(clave=OuterRef("clave")).order_by("pk")
+    la_representa = Coalesce(
+        Subquery(ultimo.values("insumo")[:1]), Subquery(primero.values("pk")[:1])
+    )
+    return del_almacen.filter(Q(obra=suya) | (~Exists(la_tiene) & Q(pk=la_representa)))
+
+
+def el_de(obra, insumo: Insumo) -> Insumo | None:
+    if insumo.obra_id == getattr(obra, "pk", obra):
+        return insumo
+    if not obras_del_de(obra).filter(pk=insumo.obra_id).exists():
+        return None
+    return insumos(obra).select_related("obra").get(clave=insumo.clave)
 
 
 @transaction.atomic
@@ -387,17 +441,20 @@ def con_historia(obras) -> set[int]:
     - un movimiento suyo (`Movimiento.obra`) o hecho con un insumo suyo, aunque después se haya
       devuelto todo; si su almacén surte solo a ella, cualquiera de ese almacén;
     - un traspaso, en tránsito o recibido, con un insumo suyo en el origen o en el destino;
-    - un conteo abierto desde ella, en cualquier estado, también rechazado;
-    - un ajuste de un insumo suyo, en cualquier estado.
+    - un conteo del almacén, en cualquier estado, también rechazado, que se abrió desde ella o que
+      tiene un insumo suyo; si su almacén surte solo a ella, cualquiera de ese almacén;
+    - un ajuste de un insumo suyo, en cualquier estado. Uno pedido desde ella de una clave que no
+      tiene es del insumo de otra obra: no la detiene.
 
-    Cuenta los conteos, los ajustes y los traspasos como están hoy, cada uno de una obra. **Qué
-    ajustar aquí** cuando pasen a ser del almacén: #215, los renglones con un insumo suyo en un
-    conteo que se abrió desde otra obra; #216, haber entrado en un inventario inicial (también si
-    otra lo abrió); #217, el traspaso cuyo renglón apunta al insumo de otra obra del almacén no es
-    de esta, pero sí de la única que surte."""
+    Cuenta los traspasos como están hoy, cada uno de una obra. **Qué ajustar aquí** cuando pasen a
+    ser del almacén: #216, haber entrado en un inventario inicial (también si otra lo abrió); #217,
+    el traspaso cuyo renglón apunta al insumo de otra obra del almacén no es de esta, pero sí de la
+    única que surte."""
     suya, del_insumo = OuterRef("pk"), {"insumo__obra": OuterRef("pk")}
     suyas = ObraDelAlmacen.objects.filter(obra=OuterRef(OuterRef("pk"))).values("almacen")
-    del_almacen = Movimiento.objects.filter(existencia__almacen__in=suyas)
+    del_almacen = Exists(Movimiento.objects.filter(existencia__almacen__in=suyas)) | Exists(
+        Conteo.objects.filter(almacen__in=suyas)
+    )
     otras = ObraDelAlmacen.objects.filter(almacen__in=suyas).exclude(obra=OuterRef("pk"))
     con = (
         Exists(Movimiento.objects.filter(obra=suya))
@@ -408,8 +465,9 @@ def con_historia(obras) -> set[int]:
             )
         )
         | Exists(Conteo.objects.filter(obra=suya))
+        | Exists(RenglonDeConteo.objects.filter(**del_insumo))
         | Exists(Ajuste.objects.filter(**del_insumo))
-        | (Exists(del_almacen) & ~Exists(otras))
+        | (del_almacen & ~Exists(otras))
     )
     return set(Obra.objects.filter(con, pk__in=obras).order_by().values_list("pk", flat=True))
 
@@ -465,14 +523,9 @@ def _impedimentos(obras: list[Obra], destino: Almacen | None = None) -> dict[int
 
 
 def _conteos_abiertos(almacenes: Iterable[int]) -> dict[int, Conteo]:
-    """El conteo abierto de cada uno de `almacenes` (pks) que lo tiene, lo haya abierto la obra que
-    sea. El conteo es de una obra hasta el #215."""
-    ligas_suyas = ObraDelAlmacen.objects.filter(obra=OuterRef("obra")).values("almacen")
-    abiertos = Conteo.objects.filter(
-        estado__in=CONTEOS_ABIERTOS,
-        obra__in=ObraDelAlmacen.objects.filter(almacen__in=almacenes).values("obra"),
-    ).annotate(del_almacen=Subquery(ligas_suyas[:1]))
-    return {conteo.del_almacen: conteo for conteo in abiertos}
+    """El conteo abierto de cada uno de `almacenes` (pks) que lo tiene."""
+    abiertos = Conteo.objects.filter(estado__in=CONTEOS_ABIERTOS, almacen__in=almacenes)
+    return {conteo.almacen_id: conteo for conteo in abiertos}
 
 
 def _por_el_conteo(almacen: str, conteo: Conteo) -> str:

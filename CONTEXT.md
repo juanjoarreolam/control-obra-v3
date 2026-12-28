@@ -498,7 +498,7 @@ Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a 
 Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización. Si de algún renglón llega menos de lo enviado, quien recibe escribe por qué (es obligatorio) y se avisa a quienes autorizan ajustes en la obra que lo envió; el faltante no se vuelve ajuste.
 
 **Ajuste de inventario**:
-Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse.
+Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse. Es del almacén, no de una obra: si surte a varias, se ve desde todas, lo autoriza quien puede en cualquiera de ellas y no es costo de ninguna. Un insumo no tiene dos por autorizar a la vez en el mismo almacén. Lo que nunca ha entrado entra al costo de Opus de la obra desde la que se pidió.
 _Avoid_: Ajuste (a secas)
 
 **Compras previas**:
@@ -506,7 +506,7 @@ Lo que se compró para una obra en curso antes de su fecha de corte, capturado c
 _Avoid_: Pedidos históricos
 
 **Conteo físico**:
-Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia que se alcanza a ver en pantalla se vuelve un ajuste de inventario y el conteo se autoriza completo. Sin diferencias se cierra solo. El inventario inicial se captura y se autoriza igual.
+Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia que se alcanza a ver en pantalla se vuelve un ajuste de inventario y el conteo se autoriza completo. Sin diferencias se cierra solo. Es del almacén: hay uno abierto a la vez, el mismo desde todas las obras que surte, y basta el permiso en una para capturarlo o autorizarlo, pero quien lo abrió, lo contó o lo envió no lo autoriza con el permiso de otra (Dirección en alguna, sí). El inventario inicial se captura y se autoriza igual.
 
 **Inventario inicial**:
 Captura de lo que de verdad hay en el almacén con la que una obra en curso fija sus existencias en una fecha, una sola vez. Se captura y se envía como un conteo físico y, como él, se autoriza una sola vez: cambia las existencias y los costos de toda la obra, así que lleva segunda firma. Sin diferencias se cierra solo. Al autorizarse, el faltante contra lo registrado se toma como consumo previo, cargado a la obra sin partida, y el sobrante entra al precio de las compras previas (o al costo de Opus si no las hay), el mismo con que lo ve quien lo autoriza. En un insumo con compras previas el sobrante es material de ellas: el reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado. Su fecha es la de la autorización (o la del cierre, sin diferencias); desde entonces toda salida se registra. Uno rechazado no cuenta como el de la obra: se puede hacer otro.

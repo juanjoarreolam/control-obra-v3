@@ -7,11 +7,14 @@ import pytest
 from django.test import RequestFactory
 from django.urls import resolve, reverse
 
+from almacen import conteos
+from almacen.tests.almacen_comun import cumbres
 from compras import bolsa
 from compras.tests.utiles import arboleda
 from config import navegacion
 from config.tests.utiles import requisitar
-from obras.tests.utiles import asignar, crear_administrador, crear_obra
+from cuentas.acciones import Accion
+from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra
 from presupuesto import vigente
 from tests.elementos import elemento, etiqueta
 
@@ -184,3 +187,20 @@ def test_el_menu_no_cuesta_mas_consultas_si_la_sesion_esta_en_otra_obra(client, 
     en_la_suya = con_la_sesion_en(g.obra)
     assert con_la_sesion_en(real_de_minas) == en_la_suya
     assert con_la_sesion_en(None) == en_la_suya
+
+
+def test_sin_la_obra_de_la_vista_un_conteo_dice_una_obra_de_su_almacen_que_se_ve():
+    """El respaldo, para un conteo que se abrió en una obra que Rosa no ve: otra de las que surte su
+    almacén, aunque la sesión haya quedado en una de otro."""
+    c = cumbres()
+    con_rol(c.admin, c.rosa, c.fresnos.obra, Accion.VER_AJUSTES)
+    url = reverse("almacen:conteo", args=[conteos.crear(c.ana, c.etapa_1.obra).pk])
+
+    def obra_del_menu(quien):
+        request = RequestFactory().get(url)
+        request.user, request.resolver_match = quien, resolve(url)
+        request.session = {"obra_actual": c.fresnos.obra.pk}
+        return navegacion.contexto(request)["nav_obra"]
+
+    assert obra_del_menu(c.rosa) == c.etapa_2.obra
+    assert obra_del_menu(c.raul) == c.etapa_1.obra  # la ve: en la que se abrió

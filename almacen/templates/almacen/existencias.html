@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load rotulos %}
+{% load del_almacen %}
 
 {% block titulo %}Existencias · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -23,14 +24,14 @@
     {% de_toda_la_obra obra %}
     <p class="titulo__meta" data-almacen><span>{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}: surte a {{ surte_a }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span></p>
     {% if inicial_hecho %}
-      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
+      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
       <p class="tenue">En unidad de Opus y en una unidad de compra. Solo cuenta lo recibido desde la fecha de corte.</p>
     {% endif %}
   </div>
 
   {% if inicial.estado == "por_autorizar" %}
-    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial espera autorización.</a></p>
+    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">El inventario inicial espera autorización.</a></p>
   {% elif not inicial_hecho %}
     {% if abre_inventario %}
       <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
@@ -43,7 +44,7 @@
         {% endif %}
       </form>
     {% elif inicial %}
-      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial se está capturando.</a></p>
+      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">El inventario inicial se está capturando.</a></p>
     {% endif %}
   {% endif %}
 
