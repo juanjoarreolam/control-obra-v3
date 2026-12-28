@@ -12,6 +12,7 @@ pedidos: de las otras ligadas del proveedor se enlazan las de las obras donde qu
     del_pedido(pedido, proveedor=None) -> str                 # con él elegido, sin selección
     con_la_factura(pedido, factura, proveedor) -> str         # con ella marcada, desplegada y
                                                               # resaltada
+    al_volver(quien, pedido, estado, *, a_la_resaltada=False) -> str  # la de una acción
 
     pestana(quien, pedido, estado, *, ve_costos, liga, al_ligar=None) -> dict   # el lado derecho
     barra_al_marcar(quien, pedido, estado, *, ve_costos, liga) -> BarraAlMarcar # solo la barra
@@ -173,6 +174,21 @@ def con_la_factura(pedido: Pedido, factura: Comprobante, proveedor: Proveedor | 
     sola = frozenset({factura.pk})
     estado = Estado(proveedor=proveedor, marcadas=sola, desplegadas=sola, resaltada=factura.pk)
     return direccion(pedido, estado, [factura], ancla=f"candidata-{factura.pk}")
+
+
+def al_volver(quien, pedido: Pedido, estado: Estado, *, a_la_resaltada: bool = False) -> str:
+    """Adónde lleva una acción de `pedido` que conserva `estado`: `direccion`, con las candidatas
+    que `quien` ve ahora. El ancla va en la confirmación del «Tomar» si hay uno por confirmar; con
+    `a_la_resaltada`, en el renglón de la resaltada, si es candidata; si no, en el detalle. Dos
+    consultas (`facturas.candidatas_sin_conceptos`)."""
+    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, estado.marcadas)
+    if estado.tomar is not None:
+        ancla = "tomar-sku"
+    elif a_la_resaltada and any(f.pk == estado.resaltada for f in candidatas):
+        ancla = f"candidata-{estado.resaltada}"
+    else:
+        ancla = "detalle"
+    return direccion(pedido, estado, candidatas, ancla=ancla)
 
 
 # ───── Lo que se pinta: la pestaña ─────

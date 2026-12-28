@@ -258,6 +258,60 @@ def test_si_la_linea_5_ya_tiene_peg_2_no_se_toma_y_regresa_con_el_mismo_estado(c
     ]
 
 
+def _pulsado(html: str) -> dict:
+    """Lo que lleva a la dirección «Tomar PEG-1L como SKU» en la línea 5: `tomar` y `en`."""
+    consulta = parse_qs(urlsplit(_liga_de_peg_1l(html)).query)
+    return {clave: consulta[clave] for clave in ("tomar", "en")}
+
+
+def _enviar(client, html: str, boton: str, **mas):
+    """Lo que manda `boton` del formulario de las casillas, con lo de `mas` en lugar de lo suyo o
+    de más: lo que la pantalla no manda. Sin seguir a donde vuelve."""
+    envio = como_datos(lo_que_manda(html, CASILLAS, boton)) | mas
+    return client.post(a_donde_envia(html, CASILLAS, boton)[1], envio)
+
+
+def test_revisar_estatus_suelta_el_tomar_por_confirmar(client, e):
+    html = _abrir(client, e, AL_TOMAR)
+    pulsado = _pulsado(html)
+
+    # Control: «Comparar las marcadas», con lo mismo, sí lo pide confirmar.
+    comparar = _enviar(client, html, COMPARAR, **pulsado)
+    assert urlsplit(comparar.url).fragment == "tomar-sku"
+    assert elementos(_abierta(client.get(comparar.url)), "[data-confirmar-sku]")
+
+    revisar = _enviar(client, html, REVISAR, **pulsado)
+    assert urlsplit(revisar.url).fragment == "detalle"
+    revisada = _abierta(client.get(revisar.url))
+    assert "data-confirmar-sku" not in revisada
+    assert _estado(revisada) == AL_TOMAR
+
+
+def test_un_rechazo_al_ligar_suelta_el_tomar_por_confirmar(client, e):
+    html = _abrir(client, e, AL_TOMAR)
+    pulsado = _pulsado(html)
+    Comprobante.objects.filter(pk=e["BV-2001"].pk).update(estado=estatus.CANCELADO)
+
+    rechazada = _abierta(_enviar(client, html, LIGAR, **pulsado))
+
+    assert elementos(rechazada, "[data-no-se-ligo]")
+    assert "data-confirmar-sku" not in rechazada
+    assert _estado(rechazada) == AL_TOMAR
+    # Control: la barra sigue ofreciéndolo.
+    assert _pulsado(rechazada) == pulsado
+
+
+def test_tomar_peg_1l_suelta_el_tomar_por_confirmar(client, e):
+    html = _abrir(client, e, AL_TOMAR)
+
+    respuesta = _enviar(client, _pedir_peg_1l(client, html), CONFIRMAR, **_pulsado(html))
+
+    assert _sku(e, 5) == {"PEG-1L"}
+    consulta = parse_qs(urlsplit(respuesta.url).query)
+    assert consulta["barra"] == ["desplegada"]  # control: lo demás sí viaja
+    assert not {"tomar", "en"} & set(consulta)
+
+
 # ───── Ligar, desligar, elegir otro pedido y cambiar el filtro sueltan la selección ─────
 
 
@@ -520,6 +574,21 @@ def test_la_direccion_vieja_lleva_a_la_pestana_con_cada_factura_como_venia(clien
         desplegadas=("BV-2003",),
         resaltadas=("BV-2002",),
         barra="plegada",
+    )
+
+
+def test_la_direccion_vieja_con_una_resaltada_de_otro_proveedor_lleva_al_detalle(client, e):
+    client.force_login(e.tomas)
+
+    respuesta = client.get(
+        reverse("compras:ligar_facturas", args=[e["PE-412"].pk]),
+        {"marcada": e["BV-2001"].pk, "resaltada": e["AN-55"].pk},
+    )
+
+    # Control: con BV-2002, que sí es candidata, el ancla va en su renglón (las de arriba).
+    assert urlsplit(respuesta.url).fragment == "detalle"
+    assert _estado(_abierta(client.get(respuesta.url))) == _Estado(
+        marcadas=("BV-2001",), barra="plegada"
     )
 
 

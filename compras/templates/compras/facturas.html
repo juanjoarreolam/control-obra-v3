@@ -131,7 +131,7 @@
           <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-lista>
             {% for f in facturas %}
               <li data-factura>
-                <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;factura={{ f.pk }}{{ con_el_proveedor }}{{ con_la_busqueda }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
+                <a href="?{{ conserva }}&amp;factura={{ f.pk }}#detalle"{% if f == elegida %} aria-current="true"{% endif %}>
                   <strong class="bandeja__proveedor">{{ f.proveedor }}</strong>
                   <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
                   <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
@@ -214,16 +214,7 @@
                 {% if esperan_factura %}
                   <div class="tabla tabla--apilada" data-esperan-factura>
                     <table>
-                      <thead>
-                        <tr>
-                          <th scope="col">Pedido</th>
-                          <th scope="col">Obra</th>
-                          <th scope="col">Estado</th>
-                          <th scope="col" class="numero">Total</th>
-                          <th scope="col" class="numero">Ya facturado</th>
-                          <th scope="col" class="numero">Falta por facturar</th>
-                        </tr>
-                      </thead>
+                      {% include "compras/_encabezado_de_pedidos_a_proveedor.html" %}
                       <tbody>{% for p, a_la_pestana in esperan_factura %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
                     </table>
                   </div>
@@ -233,16 +224,7 @@
                     <summary data-cuantos-plegados>{{ sin_nada_por_facturar|length }} pedido{{ sin_nada_por_facturar|pluralize }} sin nada por facturar</summary>
                     <div class="tabla tabla--apilada">
                       <table>
-                        <thead>
-                          <tr>
-                            <th>Pedido</th>
-                            <th>Obra</th>
-                            <th>Estado</th>
-                            <th class="numero">Total</th>
-                            <th class="numero">Ya facturado</th>
-                            <th class="numero">Falta por facturar</th>
-                          </tr>
-                        </thead>
+                        {% include "compras/_encabezado_de_pedidos_a_proveedor.html" %}
                         <tbody>{% for p, a_la_pestana in sin_nada_por_facturar %}{% include "compras/_pedido_a_proveedor.html" %}{% endfor %}</tbody>
                       </table>
                     </div>
@@ -266,7 +248,7 @@
                       <button type="submit" class="boton boton--secundario">No es de pedido</button>
                     </form>
                   {% endif %}
-                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;pestana=por_ligar&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
+                  {% if saltar %}<a class="boton boton--secundario" href="?{{ conserva }}&amp;factura={{ saltar.pk }}#detalle" data-saltar>Saltar</a>{% endif %}
                 </div>
               {% endif %}
             {% elif f.situacion == "no_es_de_pedido" and liga %}
