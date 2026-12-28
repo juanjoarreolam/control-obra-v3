@@ -101,7 +101,7 @@ def _diferencias(html: str, nombre: str) -> list[str]:
     """Lo que dice la celda de la diferencia en cada renglón de `nombre`, en orden."""
     return re.findall(
         rf'<td class="comparacion__maistro">{re.escape(nombre)}</td>'
-        r'(?:(?!</tr>).)*?data-etiqueta="Diferencia">(.*?)</td>',
+        r'(?:(?!</tr>).)*?data-etiqueta="Ganado menos pagado">(.*?)</td>',
         html,
         re.DOTALL,
     )
@@ -121,6 +121,20 @@ def test_quien_ve_costos_ve_lo_pagado_el_ganado_y_la_diferencia_de_cada_semana(c
     assert _diferencias(html, "Chuy Ibarra") == [f"{MENOS}$978,817.71"] * 2
     assert "Semana del 12/10/2026" in html and "Semana del 19/10/2026" in html
     assert "<script>" not in html
+
+
+def test_la_columna_de_la_diferencia_dice_que_se_resta(client, g, chuy):
+    """Aquí el negativo es lo pagado de más, y en el reporte de costo lo gastado de menos: cada
+    columna dice su resta, en la tabla y en la tarjeta del celular."""
+    client.force_login(g.direccion)
+
+    html = client.get(_url(g.obra)).text
+
+    encabezados = re.findall(r"<th[^>]*>([^<]*)</th>", html)
+    assert encabezados.count("Ganado menos pagado") == encabezados.count("Pagado") > 1
+    assert "Diferencia" not in encabezados
+    renglon = _de_la_semana(html, chuy)
+    assert re.findall(r'data-etiqueta="([^"]*)"', renglon)[-1] == "Ganado menos pagado"
 
 
 def test_al_lado_del_ganado_va_el_de_salario_real_que_no_entra_en_la_diferencia(client, g, chuy):

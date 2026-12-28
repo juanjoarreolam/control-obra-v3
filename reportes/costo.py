@@ -81,8 +81,9 @@ se descuenta de ellas, como el libro ya deja fuera el faltante. Lo consumido es 
 del libro con las compras previas descontadas, calculado aparte: que cierre es una prueba, no una
 resta.
 
-**Diferencia** = real - ganado (positiva: sobrecosto), y la **desviación** es su porcentaje sobre
-el ganado (None sin ganado). Quién ve el reporte lo decide la pantalla.
+**Diferencia** = real - ganado (positiva: sobrecosto; su columna dice «Real menos ganado»), y la
+**desviación** es su porcentaje sobre el ganado (None sin ganado). Quién ve el reporte lo decide la
+pantalla.
 
 **Por partida de control**: el real atribuible a una partida en su lote es su consumo y sus
 compras previas más lo devengado en ella; la nómina, las cuotas, lo sin partida, la bolsa, los

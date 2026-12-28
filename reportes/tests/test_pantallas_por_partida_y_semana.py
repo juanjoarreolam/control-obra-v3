@@ -5,6 +5,7 @@ renglones pendientes al pie. Por semana: «Antes de la app» primero y los acumu
 sin «ver reportes» o sin «ver costos» no se entra."""
 
 import datetime
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -41,6 +42,7 @@ almacenista, cemex, robledo, foto, cabo = (
 )
 
 VISTAS = ["reportes:partidas", "reportes:semanas"]
+MENOS = "\N{MINUS SIGN}"
 
 
 def _url(vista, obra, **parametros):
@@ -71,6 +73,24 @@ def test_por_partida_muestra_cada_partida_con_su_ganado_y_el_total(client, con_a
     assert muestra_monto(html, D("53317.33"))  # el presupuesto de las seis partidas
     assert "Mano de obra ganada" in html
     assert 'aria-current="page">Por partida' in html
+
+
+@pytest.mark.parametrize("vista", ["reportes:obra", *VISTAS])
+def test_la_columna_de_la_diferencia_dice_que_se_resta(client, con_avance, vista):
+    """En el reporte de costo el negativo es lo gastado de menos, y en Pagado contra ganado lo
+    pagado de más: cada columna dice su resta, en la tabla y en la tarjeta del celular."""
+    client.force_login(con_avance.direccion)
+
+    html = client.get(_url(vista, con_avance.obra)).text
+
+    encabezados = re.findall(r"<th[^>]*>([^<]*)</th>", html)
+    assert encabezados[encabezados.index("Real") + 1] == "Real menos ganado"
+    assert "Diferencia" not in encabezados
+    etiquetas = re.findall(r'data-etiqueta="([^"]*)"', html)
+    assert etiquetas.count("Real menos ganado") == etiquetas.count("Real") > 0
+    assert "Diferencia" not in etiquetas
+    # Lo ganado sin gasto va en negativo: 0 - 2,220.
+    assert f'data-etiqueta="Real menos ganado">{MENOS}$2,220.00<' in html
 
 
 def test_filtrar_por_lote_deja_sus_partidas(client, con_avance):

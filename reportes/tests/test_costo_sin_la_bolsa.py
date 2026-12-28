@@ -257,8 +257,8 @@ def test_cada_total_es_menor_que_el_de_direccion_exactamente_en_su_cifra(client,
     assert muestra_monto(_del_total(sin_ella, "Presupuesto"), PRESUPUESTO_SIN_ELLA)
     assert muestra_monto(_del_total(sin_ella, "Real"), REAL_SIN_ELLA)
     # La diferencia real menos ganado también va sin ella: 8,000 - 2,220.
-    assert muestra_monto(_del_total(sin_ella, "Diferencia"), D("5780.00"))
-    assert muestra_monto(_del_total(completa, "Diferencia"), D("5917.35"))
+    assert muestra_monto(_del_total(sin_ella, "Real menos ganado"), D("5780.00"))
+    assert muestra_monto(_del_total(completa, "Real menos ganado"), D("5917.35"))
 
 
 def test_sin_ver_la_bolsa_sus_montos_no_salen_en_ningun_lado_de_la_obra(client, con_bolsa):

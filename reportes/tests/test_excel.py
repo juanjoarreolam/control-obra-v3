@@ -138,7 +138,7 @@ def test_el_excel_de_la_obra_trae_los_renglones_por_tipo_de_costo(client, con_no
         "Presupuesto",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Desviación %",
     )
     reporte = costo.de_la_obra(g.obra, AL, con_bolsa=True)
@@ -237,7 +237,7 @@ def test_el_excel_por_partida_trae_las_filas_y_el_total_del_lote_filtrado(client
         "Avance %",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Desviación %",
         "Mano de obra ganada",
         "Nota",
@@ -375,7 +375,7 @@ def test_el_excel_por_semana_trae_antes_de_la_app_y_cada_semana_con_sus_acumulad
         "Al",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Ganado acumulado",
         "Real acumulado",
         "% físico de la obra",

@@ -11,7 +11,7 @@
     <div class="tabla tabla--costo tabla--costo-semanas">
       <table>
         <thead>
-          <tr><th scope="col">Semana</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Diferencia</th><th scope="col" class="numero">Ganado acumulado</th><th scope="col" class="numero">Real acumulado</th><th scope="col" class="numero" data-columna-del-fisico>% físico de la obra</th><th scope="col" class="numero">% de costo</th></tr>
+          <tr><th scope="col">Semana</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Real menos ganado</th><th scope="col" class="numero">Ganado acumulado</th><th scope="col" class="numero">Real acumulado</th><th scope="col" class="numero" data-columna-del-fisico>% físico de la obra</th><th scope="col" class="numero">% de costo</th></tr>
         </thead>
         <tbody>
           {% for fila in reporte.filas %}
@@ -25,7 +25,7 @@
               {% endif %}
               <td class="numero" data-etiqueta="Ganado">{{ fila.ganado|pesos }}</td>
               <td class="numero" data-etiqueta="Real">{{ fila.real|pesos }}</td>
-              <td class="numero" data-etiqueta="Diferencia">{{ fila.diferencia|pesos }}</td>
+              <td class="numero" data-etiqueta="Real menos ganado">{{ fila.diferencia|pesos }}</td>
               <td class="numero" data-etiqueta="Ganado acumulado">{{ fila.ganado_acumulado|pesos }}</td>
               <td class="numero" data-etiqueta="Real acumulado">{{ fila.real_acumulado|pesos }}</td>
               <td class="numero" data-etiqueta="% físico de la obra" data-fisico>{{ fila.fisico|por_ciento }}</td>

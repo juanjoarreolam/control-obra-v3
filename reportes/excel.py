@@ -29,7 +29,13 @@ from reportes.de_la_bolsa import DeLaBolsa
 def de_la_obra(reporte: costo.DeLaObra) -> bytes:
     hoja = Hoja("Obra")
     hoja.fila(
-        "Tipo de insumo", "Presupuesto", "Ganado", "Real", "Diferencia", "Desviación %", "Nota"
+        "Tipo de insumo",
+        "Presupuesto",
+        "Ganado",
+        "Real",
+        "Real menos ganado",
+        "Desviación %",
+        "Nota",
     )
     for del_costo in (*reporte.renglones, reporte.total):
         hoja.fila(*_del_renglon(del_costo))
@@ -81,7 +87,7 @@ def por_partida(reporte: costo.PorPartida) -> bytes:
         "Avance %",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Desviación %",
         "Mano de obra ganada",
         "Nota",
@@ -171,7 +177,7 @@ def por_semana(reporte: costo.PorSemana) -> bytes:
         "Al",
         "Ganado",
         "Real",
-        "Diferencia",
+        "Real menos ganado",
         "Ganado acumulado",
         "Real acumulado",
         "% físico de la obra",
