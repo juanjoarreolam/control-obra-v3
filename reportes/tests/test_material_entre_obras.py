@@ -232,6 +232,19 @@ def test_lo_que_sobra_de_un_insumo_no_tapa_lo_tomado_de_otro(archivos_en_memoria
     assert movido(suyo, VARILLA) == {OTRA: (7, 0, 0, 0)}
 
 
+def test_los_insumos_van_por_su_descripcion_y_no_por_su_clave(archivos_en_memoria):
+    """Como en Existencias. «MAT-CEM Cemento gris» va antes que «ACE-038 Insumo ACE-038», que por
+    su clave iría primero."""
+    una, otra = cumbres_de_siempre(archivos_en_memoria)
+    otra.tiene("ACE-038", "ton", "18000")
+    otra.recibe("7", "1000", "ACE-038", bucket=archivos_en_memoria)
+
+    van = [d.insumo for d in reporte(una).entre_obras]
+
+    assert [insumo.clave for insumo in van] == [CEMENTO, "ACE-038"]
+    assert [insumo.descripcion for insumo in van] == ["Cemento gris", "Insumo ACE-038"]
+
+
 def test_del_sobrante_del_inventario_inicial_a_cada_obra_le_entra_su_parte():
     una, otra = cumbres()
     una.compro(300, 190)
@@ -482,7 +495,8 @@ def test_no_consulta_mas_con_mas_obras_ni_con_mas_insumos(archivos_en_memoria):
             for clave in claves:
                 if clave not in (CEMENTO, ARENA):
                     e.tiene(clave, "ton", "18000")
-                e.compro(10, 190) if clave == CEMENTO else None
+                if clave == CEMENTO:
+                    e.compro(10, 190)
                 e.recibe("9", "200", clave, bucket=archivos_en_memoria)
         hacer(todas[0], dict.fromkeys(claves, "4"))
         for e in todas:
@@ -492,17 +506,12 @@ def test_no_consulta_mas_con_mas_obras_ni_con_mas_insumos(archivos_en_memoria):
     assert cuesta("Lomas", 4, [CEMENTO, ARENA, VARILLA]) == cuesta("Cumbres", 2, [CEMENTO])
 
 
-def test_la_obra_que_no_comparte_solo_pregunta_si_comparte(archivos_en_memoria):
+def test_la_obra_que_no_comparte_solo_pregunta_si_comparte(archivos_en_memoria, monkeypatch):
     fresnos = etapa("Los Fresnos")
     fresnos.recibe("9", "200", CEMENTO, bucket=archivos_en_memoria)
     usa(fresnos, "3")
 
-    def cuestan(con_la_pregunta) -> int:
-        anterior = almacenes.comun
-        almacenes.comun = con_la_pregunta or anterior
-        try:
-            return _cuestan(lambda: reporte(fresnos))
-        finally:
-            almacenes.comun = anterior
+    preguntando = _cuestan(lambda: reporte(fresnos))
+    monkeypatch.setattr(almacenes, "comun", lambda obra: None)
 
-    assert cuestan(None) - cuestan(lambda obra: None) == 1
+    assert preguntando - _cuestan(lambda: reporte(fresnos)) == 1
