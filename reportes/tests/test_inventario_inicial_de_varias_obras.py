@@ -5,7 +5,6 @@ almacén y su inventario inicial se repartió entre ellas (#216, enmienda del 20
 El cuadre de un almacén común es de todas sus obras (#220): lo dice igual el reporte de cualquiera,
 y lo consumido es la suma de lo que cuesta el material en el de cada una."""
 
-import datetime
 from decimal import Decimal as D
 from typing import NamedTuple
 
@@ -26,12 +25,10 @@ from compras.tests.cumbres import (
     etapa,
     hacer,
 )
-from obras.models import Obra
 from reportes import costo
+from reportes.tests.cumbres_en_uso import HOY, cierra, material, reporte
 
 pytestmark = pytest.mark.django_db
-
-HOY = datetime.date(2026, 10, 20)
 
 
 @pytest.fixture(autouse=True)
@@ -39,14 +36,9 @@ def _hoy(time_machine):
     time_machine.move_to("2026-10-20 15:00", tick=False)
 
 
-def _reporte(e: Etapa):
-    return costo.de_la_obra(e.obra, HOY, con_bolsa=True, ve_costos_en=Obra.objects.all())
-
-
 def _consumo_previo(e: Etapa) -> D:
     """Sin salidas ni nómina, todo el real de materiales es de antes de la app."""
-    reporte = _reporte(e)
-    return reporte.por_tipo[0].real + reporte.sin_partida.real
+    return material(reporte(e))
 
 
 class _Comun(NamedTuple):
@@ -58,10 +50,9 @@ class _Comun(NamedTuple):
 def _cuadre_comun(*etapas: Etapa) -> _Comun:
     """Lo que dice del almacén el reporte de cualquiera de sus obras; antes, que cierra y que lo
     consumido es lo que suman los reportes de todas."""
-    uno, *otros = [_reporte(e).cuadre for e in etapas]
+    uno, *otros = [reporte(e).cuadre for e in etapas]
     assert all(otro == uno for otro in otros)
-    entro = uno.comprado + uno.compras_previas + uno.traspasos + uno.ajustes
-    assert entro - uno.en_almacen == uno.consumido
+    assert cierra(uno)
     assert uno.consumido == sum(_consumo_previo(e) for e in etapas)
     return _Comun(uno.compras_previas, uno.en_almacen, uno.consumido)
 
@@ -76,7 +67,7 @@ def test_el_sobrante_repartido_se_descuenta_del_consumo_previo_de_cada_obra():
     conteos.autorizar(direccion_de(una.obra), conteo)
 
     assert [_consumo_previo(e) for e in etapas] == [D("51150.00"), D("19050.00")]
-    assert _reporte(una).por_tipo[0].real == D("51150.00")  # en Muros, donde se compró
+    assert reporte(una).por_tipo[0].real == D("51150.00")  # en Muros, donde se compró
     assert _cuadre_comun(una, otra) == (D(78000), D(7800), D(70200))
 
 
@@ -129,8 +120,8 @@ def test_el_faltante_repartido_es_consumo_previo_sin_partida_de_cada_obra(archiv
 
     hacer(una, {ARENA: "8"})
 
-    assert _reporte(una).sin_partida.real == D("1800.00")
-    assert _reporte(otra).sin_partida.real == D("600.00")
+    assert reporte(una).sin_partida.real == D("1800.00")
+    assert reporte(otra).sin_partida.real == D("600.00")
     assert _cuadre_comun(una, otra) == (0, D(2400), D(2400))
     # Y en la vista por semana, antes de la app.
     por_semana = costo.por_semana(otra.obra, HOY, con_bolsa=True)
@@ -142,13 +133,13 @@ def test_en_el_segundo_lo_que_no_es_de_la_que_entra_no_es_costo_de_ninguna(archi
     una.compro(100, 195)
     una.recibe("9", "300", bucket=archivos_en_memoria)
     hacer(una, {CEMENTO: "20", ARENA: "8"})
-    de_una = _reporte(una)
+    de_una = reporte(una)
     otra.compro(50, 210)
     conectar(una, otra)
 
     # Conectar a Etapa 2, que no ha movido nada, no le cambia nada a Etapa 1.
-    assert _reporte(una).por_tipo == de_una.por_tipo
-    assert _reporte(una).sin_partida == de_una.sin_partida
+    assert reporte(una).por_tipo == de_una.por_tipo
+    assert reporte(una).sin_partida == de_una.sin_partida
     assert _consumo_previo(una) == D(80 * 195 + 300)
 
     hacer(otra, {CEMENTO: "26", ARENA: "7"})
@@ -168,7 +159,7 @@ def test_en_un_almacen_de_una_sola_obra_es_el_de_siempre():
     hacer(fresnos, {ARENA: "8"})
 
     assert _consumo_previo(fresnos) == D("12000.00")
-    cuadre = _reporte(fresnos).cuadre
+    cuadre = reporte(fresnos).cuadre
     assert (cuadre.compras_previas, cuadre.ajustes, cuadre.en_almacen, cuadre.consumido) == (
         D(15000),
         0,
@@ -187,9 +178,9 @@ def test_el_reporte_no_hace_mas_consultas_con_mas_obras_ni_mas_insumos_repartido
             for clave in claves:
                 e.compro(10, 190, clave)
         hacer(todas[0], dict.fromkeys(claves, "4"))
-        _reporte(todas[0])  # llena los cachés
+        reporte(todas[0])  # llena los cachés
         with CaptureQueriesContext(connection) as hechas:
-            _reporte(todas[0])
+            reporte(todas[0])
         return len(hechas)
 
     assert cuesta("Lomas", 3, [CEMENTO, ARENA]) == cuesta("Cumbres", 2, [CEMENTO])
