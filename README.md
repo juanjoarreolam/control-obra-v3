@@ -1233,7 +1233,8 @@ reparte entre ellas (`ParteDeAjuste`, fija desde entonces):
 - El **sobrante**, por la cantidad que cada una compró antes, y entra al promedio ponderado de
   esas compras. A cada una se le descuenta su parte hasta lo que compró, y lo que rebasa, a las
   demás (`previas.importes`). El de lo que ninguna compró entra al costo de Opus y no se
-  descuenta a nadie.
+  descuenta a nadie. Por eso las compras previas de todas las obras se capturan antes de
+  autorizarlo: las partes ya no cambian después.
 - El **faltante**, por lo que cada una había recibido al contar (`libro.recibido_neto`: recepciones
   al almacén menos devoluciones a proveedor); si ninguna recibió, en partes iguales.
 - Si después se conecta una obra en curso **con compras previas**, Existencias ofrece **Hacer otro

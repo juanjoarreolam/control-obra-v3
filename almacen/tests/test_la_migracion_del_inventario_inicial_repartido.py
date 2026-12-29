@@ -149,17 +149,6 @@ def test_el_que_esperaba_autorizacion_se_reparte_al_autorizarlo(obras):
     assert _cifras(obra)[0] == _cifras(obras["autorizado"].obra)[0]
 
 
-def test_el_que_abrio_la_version_anterior_sin_decir_quien_entra_es_de_su_obra(obras):
-    """Mientras se despliega, la anterior abre uno sin sus obras: se autoriza igual."""
-    obra = obras["por autorizar"].obra
-    conteo = conteos.inventario_inicial(obra)
-    conteo.entrantes.all().delete()
-
-    conteos.autorizar(direccion_de(obra), conteo)
-
-    assert _cifras(obra)[0] == _cifras(obras["autorizado"].obra)[0]
-
-
 def test_no_se_revierte_si_en_un_almacen_entraron_varias_obras():
     una, otra = obra_con_almacen("Cumbres Etapa 1"), obra_con_almacen("Cumbres Etapa 2")
     compartir(una.obra, otra.obra)

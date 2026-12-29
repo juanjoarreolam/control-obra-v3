@@ -322,10 +322,7 @@ def es_el_primero(conteo: Conteo) -> bool:
 
 
 def _pks_de_entrantes(conteo: Conteo) -> list[int]:
-    """Por pk. El que abrió la versión anterior de la app, mientras se desplegaba esta, no las
-    guardó: es de la obra desde la que se abrió, la única de su almacén."""
-    suyas = conteo.entrantes.order_by("obra").values_list("obra", flat=True)
-    return list(suyas) or [conteo.obra_id]
+    return list(conteo.entrantes.order_by("obra").values_list("obra", flat=True))
 
 
 def _por_entrar(obra) -> list[Obra]:

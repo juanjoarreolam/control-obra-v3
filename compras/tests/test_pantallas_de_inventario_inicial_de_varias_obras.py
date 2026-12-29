@@ -26,6 +26,7 @@ from tests.elementos import elemento, elementos, texto
 pytestmark = pytest.mark.django_db
 
 DE_LAS_DOS = "Cumbres Etapa 1 y Cumbres Etapa 2"
+ANTES_DE_AUTORIZAR = "se capturan antes de autorizarlo"
 
 
 def _existencias(client, e: Etapa) -> str:
@@ -53,6 +54,13 @@ def _renglon(html: str, e: Etapa, clave: str) -> str:
     return elemento(html, f"#insumo-{e.insumo(clave).pk}")
 
 
+def _reparto(renglon: str) -> list[str]:
+    """Lo que toca a cada obra, una por línea."""
+    return [
+        texto(parte) for parte in elementos(elemento(renglon, "[data-reparto]"), "[data-parte]")
+    ]
+
+
 def test_el_conteo_dice_para_que_obras_es_y_que_parte_toca_a_cada_una(client):
     una, otra = cumbres()
     una.compro(300, 190)
@@ -66,6 +74,7 @@ def test_el_conteo_dice_para_que_obras_es_y_que_parte_toca_a_cada_una(client):
     assert DE_LAS_DOS in texto(elemento(captura, "[data-obras-del-inventario]"))
     instrucciones = texto(elemento(captura, "[data-instrucciones-del-conteo]"))
     assert "se reparte entre las obras según lo que cada una compró antes" in instrucciones
+    assert f"Las compras previas de {DE_LAS_DOS} {ANTES_DE_AUTORIZAR}" in instrucciones
 
     contar_y_enviar(una, conteo, {CEMENTO: "40", ARENA: "5"})
     por_autorizar = _pantalla(client, otra, conteo)
@@ -75,10 +84,7 @@ def test_el_conteo_dice_para_que_obras_es_y_que_parte_toca_a_cada_una(client):
     for html in (por_autorizar, autorizado):
         cemento = _renglon(html, una, CEMENTO)
         assert "Sobrante 40 bulto" in texto(cemento)
-        assert (
-            texto(elemento(cemento, "[data-reparto]"))
-            == "30 de Cumbres Etapa 1, 10 de Cumbres Etapa 2"
-        )
+        assert _reparto(cemento) == ["30 de Cumbres Etapa 1", "10 de Cumbres Etapa 2"]
         # Nadie compró arena antes: el sobrante es del almacén.
         arena = _renglon(html, una, ARENA)
         assert texto(elemento(arena, "[data-reparto]")) == "No es de ninguna obra"
@@ -129,11 +135,12 @@ def test_existencias_ofrece_otro_por_la_obra_en_curso_que_se_conecto_despues(
     instrucciones = texto(elemento(captura, "[data-instrucciones-del-conteo]"))
     assert "es un ajuste del almacén y no es costo de ninguna obra" in instrucciones
     assert "consumo previo" not in instrucciones
+    assert f"Las compras previas de Cumbres Etapa 2 {ANTES_DE_AUTORIZAR}" in instrucciones
 
     contar_y_enviar(una, segundo, {CEMENTO: "26", ARENA: "7"})
     html = _pantalla(client, otra, segundo)
     cemento, arena = (_renglon(html, una, clave) for clave in (CEMENTO, ARENA))
-    assert texto(elemento(cemento, "[data-reparto]")) == "6 de Cumbres Etapa 2"
+    assert _reparto(cemento) == ["6 de Cumbres Etapa 2"]
     assert "En menos 1 m3" in texto(arena) and "Consumo previo" not in texto(arena)
     assert texto(elemento(arena, "[data-reparto]")) == "No es de ninguna obra"
 
@@ -141,6 +148,24 @@ def test_existencias_ofrece_otro_por_la_obra_en_curso_que_se_conecto_despues(
     hecho = texto(elemento(_existencias(client, una), "[data-inventario-hecho]"))
     assert "Inventario inicial del" in hecho
     assert _ofrece(client, una) == _ofrece(client, otra) == ""
+
+
+@pytest.mark.parametrize("rol", ["direccion", "residente"])
+def test_a_quien_solo_consulta_el_almacen_no_se_le_ofrece_hacer_otro(client, con_el_primero, rol):
+    una, otra = con_el_primero
+    otra.compro(50, 210)
+    conectar(una, otra)
+    assert "Hacer otro inventario inicial" in _ofrece(client, una)  # control: hay otro por hacer
+
+    client.force_login(getattr(una, rol))
+    existencias = client.get(reverse("almacen:existencias", args=[una.obra.pk]))
+    abrir = client.post(reverse("almacen:inventario_inicial", args=[una.obra.pk]))
+
+    assert existencias.status_code == 200
+    assert elemento(existencias.text, "[data-inventario-hecho]")
+    assert elementos(existencias.text, "[data-abrir-inventario]") == []
+    assert abrir.status_code == 403
+    assert Conteo.objects.filter(inicial=True).count() == 1
 
 
 def test_existencias_no_ofrece_otro_por_una_obra_sin_compras_previas(client, con_el_primero):
@@ -167,5 +192,9 @@ def test_en_un_almacen_de_una_sola_obra_no_se_habla_de_reparto(client):
         assert elementos(html, "[data-obras-del-inventario]") == []
         assert elementos(html, "[data-reparto]") == []
     assert "Sobrante 8 m3" in texto(_renglon(por_autorizar, fresnos, ARENA))
-    assert "se reparte" not in texto(elemento(captura, "[data-instrucciones-del-conteo]"))
+    instrucciones = texto(elemento(captura, "[data-instrucciones-del-conteo]"))
+    assert "Cuenta lo que hay en el almacén" in instrucciones
+    assert "se reparte" not in instrucciones
+    # En una sola obra, las que se capturen después sí descuentan el sobrante.
+    assert ANTES_DE_AUTORIZAR not in instrucciones
     assert _ofrece(client, fresnos) == ""

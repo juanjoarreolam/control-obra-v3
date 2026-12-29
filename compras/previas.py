@@ -572,9 +572,11 @@ def importes(obra, al: datetime.date) -> Importes:
     comprado del insumo (más lo que rebase en otra obra con la que se repartió, `_descuentos`),
     repartido entre sus compras por su importe (no por su cantidad: las de un insumo pueden ir en
     unidades distintas). Un insumo sin sobrante (sin inventario inicial, sin
-    diferencia o con faltante) no descuenta nada; si sus compras previas se capturaron después del
-    cierre, se descuenta lo que valió su sobrante, que entró a su costo de Opus. Hasta tres
-    consultas; una sin compras previas."""
+    diferencia o con faltante) no descuenta nada. Las capturadas después del cierre descuentan lo
+    que valió el sobrante (que entró al costo de Opus) solo si a la obra le tocó parte de él: la
+    única de su almacén siempre la tiene; en uno común no la tiene quien no había capturado las
+    suyas, y ese material cuenta aquí y otra vez cuando sale. Hasta tres consultas; una sin compras
+    previas."""
     compras = CompraPrevia.objects.filter(obra=obra, fecha__lte=al).order_by("insumo", "pk")
     de_cada_clave: dict[str, list[tuple[tuple[int, int | None] | None, Decimal]]] = {}
     for clave, partida, lote, cantidad, precio in compras.values_list(
