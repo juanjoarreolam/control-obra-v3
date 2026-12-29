@@ -128,9 +128,7 @@ def test_otra_unidad_que_en_el_almacen_solo_ofrece_conservar_la_del_almacen(
     url = reverse("presupuesto:revisar", args=[archivo.pk])
     urbanizacion = {"tipo": "urbanizacion"}
     rechazada = client.post(url, urbanizacion)
-    assert "Falta decidir la unidad y descripción de: MAT-CEM." in elemento(
-        rechazada.text, "[data-publicar]"
-    )
+    assert "Falta decidir la unidad de: MAT-CEM." in elemento(rechazada.text, "[data-publicar]")
     assert not Version.objects.filter(presupuesto__obra=etapa_2).exists()
 
     publicada = client.post(url, {**urbanizacion, "resolucion-MAT-CEM": CONSERVAR_EL_BULTO})
@@ -474,6 +472,23 @@ def test_si_choca_tambien_dentro_de_la_obra_manda_el_almacen(abre, sube, etapa_2
     assert _insumo(etapa_2).unidad == "bulto"
 
 
+def test_el_rechazo_dice_de_cada_clave_lo_que_falta_decidir(abre, sube, etapa_2):
+    """Del cemento, en otra unidad que en el almacén, solo la unidad; de la varilla, con otra
+    descripción que en otro presupuesto de la obra, también la descripción."""
+    publicar(*_con_quien(sube(etapa_2)))
+    corrugada = {**EN_TON, "Descripcion": "Varilla corrugada"}
+    archivo = sube(etapa_2, de_otro_archivo(**recursos(cemento=EN_SACO, varilla=corrugada)))
+
+    formulario = elemento(abre(archivo), "[data-publicar]")
+    assert "MAT-CEM: unidad:<" in formulario
+    assert "MAT-VAR: unidad y descripción:<" in formulario
+    with pytest.raises(PublicacionRechazada) as rechazo:
+        publicar(*_con_quien(archivo))
+    assert str(rechazo.value) == (
+        "Falta decidir la unidad de: MAT-CEM. Falta decidir la unidad y descripción de: MAT-VAR."
+    )
+
+
 @pytest.mark.parametrize(("resolucion", "queda"), [("obra", "bulto"), ("archivo", "saco")])
 def test_en_una_obra_que_no_comparte_el_mismo_choque_ofrece_las_dos(
     abre, sube, cumbres, resolucion, queda
@@ -550,7 +565,7 @@ def test_el_conflicto_que_aparece_al_publicar_se_rechaza_y_la_pagina_lo_ofrece(
     assert rechazada.status_code == 200
     assert elementos(rechazada.text, "[data-conflicto-con-el-almacen=MAT-CEM]")
     formulario = elemento(rechazada.text, "[data-publicar]")
-    assert "Falta decidir la unidad y descripción de: MAT-CEM." in formulario
+    assert "Falta decidir la unidad de: MAT-CEM." in formulario
     assert "Conservar la del almacén (bulto)" in formulario
     assert 'value="Prototipo A"' in formulario  # lo que ya había escrito sigue
     assert not Presupuesto.objects.filter(obra=etapa_2).exists()
