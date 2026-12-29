@@ -72,10 +72,10 @@ def equivalencia(request, insumo_pk):
 def alta(request, insumo_pk):
     """Da de alta `nombre` con su `factor` (1 nombre = factor de la unidad de Opus; con `sentido`
     `al_reves`, 1 de Opus = factor de la nueva) para el insumo, desde la obra donde puede
-    (`acceso.donde_da_de_alta_unidades`). Responde la unidad (201); si la
-    clave ya la tiene, `ya_existe` con la que tiene; si el nombre es nuevo en el catálogo y se
-    parece a otros, los `parecidos`, y se agrega hasta que se confirma (`confirmar`); si no se
-    puede, el `error` (400)."""
+    (`acceso.donde_da_de_alta_unidades`). Responde la unidad (201); si la clave ya la tiene,
+    `ya_existe` con la que tiene; si el nombre es nuevo en el catálogo y se parece a otros, los
+    `parecidos`, y se agrega hasta que se confirma (`confirmar`); si no se puede, el `error`
+    (400)."""
     insumo = _del_que_da_de_alta(request, insumo_pk)
     form = FormularioDeLaVentana(request.POST)
     if not form.is_valid():

@@ -12,7 +12,7 @@ conecta o les separa una obra, y dice cuál es el de cada una.
     surtidos(almacenes) -> {almacen_pk: Surtido}   # cada uno (pks) con las obras que surte y cómo
                                               # lo nombra una pantalla que no se ve desde él
     otros(obra) -> [Surtido]                  # los demás almacenes: a dónde le envía la obra
-    como_se_llama(obra) -> str                # «Almacén Cumbres: surte a …», si es común; o, si
+    como_se_llama(obra, comun) -> str         # «Almacén Cumbres: surte a …», si es común; o, si
                                               # surte solo a ella, «Almacén de Torre Norte»
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
     insumos(obra) -> QuerySet[Insumo]         # uno por clave de las obras del almacén, con el que
@@ -341,9 +341,9 @@ def _surtidos(ligas: QuerySet[ObraDelAlmacen]) -> dict[int, Surtido]:
     return {almacen.pk: Surtido(almacen, tuple(obras)) for almacen, obras in suyas.items()}
 
 
-def como_se_llama(obra: Obra) -> str:
-    """Cómo dice una pantalla de qué almacén es, vista desde `obra`."""
-    suyo = comun(obra)
+def como_se_llama(obra: Obra, suyo: Almacen | None) -> str:
+    """Cómo dice una pantalla de qué almacén es, vista desde `obra`. `suyo`: lo que dijo
+    `comun(obra)`, que la pantalla ya preguntó."""
     if suyo is None:
         return f"Almacén de {obra}"
     return con_las_que_surte(suyo, obras(suyo))
