@@ -22,6 +22,7 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 ANTES = ("almacen", "0021_quien_conto_el_conteo")
 A_MEDIAS = ("almacen", "0023_cada_obra_con_su_almacen")
+CON_REPETIDOS = ("almacen", "0030_cada_traspaso_entre_dos_almacenes")
 AL = datetime.date(2100, 1, 1)
 ESCRITOS = ("pk", "insumo", "saldo", "valor", "promedio")
 
@@ -165,3 +166,21 @@ def test_lo_que_registra_la_version_anterior_mientras_se_migra_tambien_queda_com
         arce.insumo("MAT-ARE").pk: D("6"),
     }
     assert almacenes.de(Obra.objects.get(nombre="Torre Norte")).nombre == "Torre Norte (2)"
+
+
+def test_los_almacenes_que_solo_difieren_en_mayusculas_se_quedan_con_el_siguiente_libre():
+    """La 0031: el nombre es único sin distinguir mayúsculas. El que se dio de alta primero conserva
+    el suyo, aunque vaya después por nombre."""
+    nombres = ["Cumbres", "CUMBRES", "CUMBRES (2)", "Torre Arce", "cumbres"]
+    with como_antes(CON_REPETIDOS) as entonces:
+        antes = entonces.get_model("almacen", "Almacen").objects
+        pks = [antes.create(nombre=nombre).pk for nombre in nombres]
+
+    quedan = Almacen.objects.in_bulk(pks)
+    assert [quedan[pk].nombre for pk in pks] == [
+        "Cumbres",
+        "CUMBRES (3)",
+        "CUMBRES (2)",
+        "Torre Arce",
+        "cumbres (4)",
+    ]

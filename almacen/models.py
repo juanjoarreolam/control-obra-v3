@@ -27,6 +27,7 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models.functions import Lower
 
 from almacen.cifras import equivale
 from cuentas.fechas import fecha
@@ -44,12 +45,15 @@ class Almacen(models.Model):
     con su nombre (`almacen.almacenes`)."""
 
     # El de la obra lleva hasta 120: cabe el sufijo « (2)» del que ya está tomado.
-    nombre = models.CharField(max_length=140, unique=True)
+    nombre = models.CharField(max_length=140)
 
     class Meta:
         ordering = ["nombre"]
         verbose_name = "almacén"
         verbose_name_plural = "almacenes"
+        constraints = [
+            models.UniqueConstraint(Lower("nombre"), name="almacen_unico_por_nombre"),
+        ]
 
     def __str__(self) -> str:
         return self.nombre

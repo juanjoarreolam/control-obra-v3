@@ -253,16 +253,6 @@ def test_cambiarle_solo_las_mayusculas_a_su_propio_nombre_si_se_puede(pantalla, 
     assert almacenes.de(obras[ETAPA_1]).nombre == "CUMBRES ETAPA 1"
 
 
-def test_guardar_el_nombre_sin_cambiarlo_no_choca_con_otro_que_ya_se_llamaba_casi_igual(
-    pantalla, obras
-):
-    Almacen.objects.create(nombre="CUMBRES ETAPA 1")
-
-    html = pantalla.renombrar(ETAPA_1, ETAPA_1)
-
-    assert mensajes_con_su_nivel(html) == [("«Cumbres Etapa 1» guardado.", "success")]
-
-
 def test_no_pisa_el_nombre_que_otra_persona_le_puso_mientras_tanto(pantalla, obras):
     pantalla.renombrar(ETAPA_1, "Bodega norte")
 

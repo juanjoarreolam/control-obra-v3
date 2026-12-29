@@ -447,10 +447,19 @@ def nace_con(obra) -> Almacen:
 
 def _nuevo_para(obra) -> Almacen:
     """Un almacén nuevo, todavía sin obras, con el nombre de la obra o el siguiente libre."""
-    for nombre in _libres_para(obra.nombre):
-        almacen, nuevo = Almacen.objects.get_or_create(nombre=nombre)  # otro pudo tomarlo a la vez
-        if nuevo:
+    return _con_el_nombre_de(obra.nombre, Almacen())
+
+
+def _con_el_nombre_de(la_obra: str, almacen: Almacen) -> Almacen:
+    """`almacen`, guardado con el nombre de la obra (`la_obra`) o el siguiente libre."""
+    for nombre in _libres_para(la_obra, almacen.pk):
+        almacen.nombre = nombre
+        try:
+            with transaction.atomic():
+                almacen.save()
             return almacen
+        except IntegrityError:  # otro lo tomó a la vez: el que sigue
+            continue
 
 
 @transaction.atomic
@@ -464,9 +473,7 @@ def renombrar_con_la_obra(obra_pk: int, antes: str) -> None:
         return
     if not re.fullmatch(re.escape(antes) + r"( \(\d+\))?", suyo.nombre):
         return
-    ahora = Obra.objects.values_list("nombre", flat=True).get(pk=obra_pk)
-    suyo.nombre = next(_libres_para(ahora, suyo.pk))
-    suyo.save(update_fields=["nombre"])
+    _con_el_nombre_de(Obra.objects.values_list("nombre", flat=True).get(pk=obra_pk), suyo)
 
 
 def _libres_para(nombre: str, suyo: int | None = None) -> Iterator[str]:
@@ -505,7 +512,7 @@ def renombrar(quien, almacen: Almacen, nombre: str, *, mostrado: dict | None = N
     if not ahora:
         raise AlmacenRechazado("Escribe el nombre del almacén.")
     ya_existe = AlmacenRechazado(f"Ya existe un almacén que se llama «{ahora}».")
-    if ahora != antes and _lo_lleva_otro(ahora, tomado.pk):
+    if _lo_lleva_otro(ahora, tomado.pk):
         raise ya_existe
     tomado.nombre = ahora
     try:
