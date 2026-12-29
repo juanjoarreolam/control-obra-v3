@@ -94,7 +94,7 @@ def existencias(request, obra_pk):
     contexto = {
         "obra": obra,
         "almacen_comun": comun,
-        "surte_a": en_lista([o.nombre for o in almacenes.obras(comun)]) if comun else "",
+        "surte_a": almacenes.las_que_surte(comun) if comun else "",
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,

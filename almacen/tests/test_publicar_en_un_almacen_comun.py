@@ -1,7 +1,7 @@
 """Publicar un presupuesto en una obra que comparte almacén compara sus claves con las de las demás
 obras de ese almacén (spec #210, ticket #218): otra unidad de Opus es un conflicto que solo se
 resuelve conservando la del almacén, y otra descripción se avisa sin detener. La misma regla que
-conectar una obra (`almacenes._distintas`). A la vez que otros, en `test_publicar_a_la_vez`."""
+conectar una obra (`almacen.diferencias`). A la vez que otros, en `test_publicar_a_la_vez`."""
 
 from decimal import Decimal as D
 

@@ -20,7 +20,6 @@ from almacen.cifras import cifra
 from almacen.forms import FormularioDeEnvio, FormularioDeRecepcionDeTraspaso
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso
 from cuentas import doble_envio, enviados
-from cuentas.listas import en_lista
 from obras.models import Obra
 from presupuesto.models import Insumo
 
@@ -144,7 +143,7 @@ def enviar(request, obra_pk):
     contexto = {
         "obra": origen,
         "almacen_comun": comun,
-        "las_que_surte": en_lista([o.nombre for o in almacenes.obras(comun)]) if comun else "",
+        "las_que_surte": almacenes.las_que_surte(comun) if comun else "",
         "form": form,
         "filas": filas,
         "da_de_alta_unidades": any(enlaces.values()),

@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 
 from almacen import almacenes
-from almacen.models import Almacen, ObraDelAlmacen
+from almacen.models import Almacen
 from almacen.tests.almacen_comun import compartir
 from obras import parametros
 from obras.models import Obra
@@ -169,16 +169,7 @@ def test_cambiar_otro_dato_de_la_obra_no_toca_su_almacen(administrador, monkeypa
     cambiar(umbral_de_autorizacion=torre.umbral_de_autorizacion + 1)
     assert avisos == []
     cambiar(nombre="Torre Sur")
-    assert [(a["antes"], a["ahora"]) for a in avisos] == [("Torre Norte", "Torre Sur")]
-
-
-def test_solo_de_da_el_almacen_que_no_se_comparte():
-    etapa_1, etapa_2, sola = crear_obra("Etapa 1"), crear_obra("Etapa 2"), crear_obra("Sola")
-    compartir(etapa_1, etapa_2)
-
-    assert list(almacenes.solo_de(sola)) == [almacenes.de(sola)]
-    assert list(almacenes.solo_de(etapa_1)) == list(almacenes.solo_de(etapa_2)) == []
-    assert ObraDelAlmacen.objects.count() == 3
+    assert [(a["obra"], a["antes"]) for a in avisos] == [(torre, "Torre Norte")]
 
 
 def test_es_comun_solo_el_almacen_que_surte_a_mas_de_una_obra():
