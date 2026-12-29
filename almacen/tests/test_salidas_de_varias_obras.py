@@ -151,6 +151,19 @@ def test_el_insumo_de_la_otra_obra_se_cambia_por_el_suyo(client, c):
     assert (_consumido(c.otra.obra), _consumido(c.una.obra)) == (D("10250"), D("0"))
 
 
+def test_de_una_clave_que_la_obra_no_tiene_sigue_el_insumo_que_la_representa(client, c, tabique):
+    """Con el de una tercera obra, que no lo ha movido, en la dirección: el de Etapa 1, con el que
+    Etapa 2 ve esa existencia."""
+    tercera = crear_obra("Cumbres Etapa 3")
+    compartir(c.una.obra, tercera)
+    de_la_tercera = _insumo(tercera, TABIQUE, unidad="pza")
+    client.force_login(c.otra.almacenista)
+
+    captura = client.get(_a(c.otra, de_la_tercera, c.otra.muros(1)))
+
+    assert captura.context["insumo"] == tabique
+
+
 # ───── Entre todas las obras no se rebasa la existencia ─────
 
 

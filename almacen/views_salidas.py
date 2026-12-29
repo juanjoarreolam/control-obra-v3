@@ -5,10 +5,10 @@ Ver: `VER_ALMACEN` o `EDITAR_ALMACEN` en la obra. Dar salida y registrar devoluc
 
 La salida nueva ofrece todo lo que hay en el almacén de la obra, un renglón por clave, también lo
 que compró otra obra que él surte. `insumo=` es el insumo de cualquiera de esas obras: si la obra
-tiene la clave, es el suyo (`_insumo_elegido`); si no, sigue el de la otra, sin propuestas ni unidad
-por omisión, que son de la otra, y registrar la salida da de alta la clave en la obra
-(`salidas.registrar`). En un almacén que surte a varias obras, los pasos «¿Qué sale?» y la captura
-dicen si la clave no está en los presupuestos de esta.
+tiene la clave, es el suyo (`_insumo_elegido`); si no, sigue el de otra que la representa, sin
+propuestas ni unidad por omisión, que son de la otra, y registrar la salida da de alta la clave en
+la obra (`salidas.registrar`). En un almacén que surte a varias obras, los pasos «¿Qué sale?» y la
+captura dicen si la clave no está en los presupuestos de esta.
 
 La captura va por pasos con GET (como la de requisiciones): sin `insumo` → qué sale (de lo que
 hay en existencia, `q=` para buscar); `insumo=` → si llegó con requisiciones (`salidas.propuestas`),
@@ -566,13 +566,10 @@ def _elegido(request, nombre, consulta):
 
 
 def _insumo_elegido(request, obra) -> Insumo | None:
-    """El de `insumo=`, si es de una obra del almacén de `obra`: el de ella con esa clave, si lo
-    tiene; si no, el de la otra."""
-    en_el_almacen = Insumo.objects.filter(obra__in=almacenes.obras_del_de(obra))
-    insumo = _elegido(request, "insumo", en_el_almacen)
-    if insumo is None or insumo.obra_id == obra.pk:
-        return insumo
-    return Insumo.objects.filter(obra=obra, clave=insumo.clave).first() or insumo
+    """El de `insumo=`, si es de una obra del almacén de `obra`: el que representa a su clave ante
+    ella, que es el suyo si la tiene (`almacenes.el_de`)."""
+    elegido = _elegido(request, "insumo", Insumo.objects.all())
+    return elegido and almacenes.el_de(obra, elegido)
 
 
 def _propuestas(obra, insumo, **maximo) -> list:
