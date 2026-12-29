@@ -427,6 +427,46 @@ def test_ni_la_que_saco_1_bulto_ni_la_que_compro_se_separan(pantalla, obras, tom
     assert _surtidas(obras[ETAPA_1]) == [ETAPA_1, ETAPA_2, FRESNOS]
 
 
+def test_no_sale_la_obra_de_quien_espera_un_ajuste_y_solo_tiene_rol_en_ella(
+    pantalla, obras, tomas, direccion
+):
+    """Luis pidió, desde Etapa 2, un ajuste de una clave que Etapa 2 no tiene: va con el insumo de
+    Etapa 1. Si su obra saliera, el aviso de la resolución no tendría dónde llegarle."""
+    cemento = _entran(obras[ETAPA_1], tomas)
+    compartir(obras[ETAPA_1], obras[ETAPA_2], obras[FRESNOS])
+    luis = crear_usuario("luis")
+    asignar(luis, "almacenista", obras[ETAPA_2])
+    ajuste = ajustes.solicitar(luis, cemento, D("2"), en_mas=False, motivo=MotivoDeAjuste.MERMA)
+    detenida = (
+        "«Cumbres Etapa 1» tiene por autorizar un ajuste que pidió luis, que solo tiene rol en "
+        "Cumbres Etapa 2: esa obra no cambia de almacén hasta que se autorice o se rechace."
+    )
+
+    html = pantalla.ver(ETAPA_1)
+    renglon = elemento(html, f"[data-surtida={ETAPA_2}]")
+    assert not elementos(renglon, "[data-separar]")
+    assert texto(elemento(renglon, "[data-impedimento]")) == detenida
+    assert _error(pantalla.separar(ETAPA_2)) == detenida
+    # A Los Fresnos, donde Luis no está, no la detiene.
+    assert elementos(elemento(html, f"[data-surtida={FRESNOS}]"), "[data-separar]")
+
+    ajustes.rechazar(direccion, ajuste, "Recuenta")
+    pantalla.separar(ETAPA_2)
+    assert _surtidas(obras[ETAPA_1]) == [ETAPA_1, FRESNOS]
+
+
+def test_el_ajuste_de_quien_tiene_rol_en_otra_obra_del_almacen_no_la_detiene(
+    pantalla, obras, tomas
+):
+    cemento = _entran(obras[ETAPA_1], tomas)
+    compartir(obras[ETAPA_1], obras[ETAPA_2])
+    ajustes.solicitar(tomas, cemento, D("2"), en_mas=False, motivo=MotivoDeAjuste.MERMA)
+
+    pantalla.separar(ETAPA_2)
+
+    assert _surtidas(obras[ETAPA_1]) == [ETAPA_1]
+
+
 def test_un_almacen_que_surte_a_una_sola_obra_no_ofrece_separarla(pantalla, obras):
     renglon = elemento(pantalla.ver(ETAPA_1), f"[data-surtida={ETAPA_1}]")
     assert not elementos(renglon, "[data-separar]")

@@ -10,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from almacen import ajustes, almacenes, conteos, libro, salidas
-from almacen.models import Ajuste, Conteo, EstadoDeAjuste, EstadoDeConteo
+from almacen.models import Ajuste, Conteo, EstadoDeAjuste, EstadoDeConteo, ObraDelAlmacen
 from almacen.tests.almacen_comun import compartir, cumbres
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -579,6 +579,35 @@ def test_lo_que_nunca_ha_entrado_se_busca_una_vez_por_clave(client, c):
     ]
 
 
+def test_la_clave_que_la_obra_no_tiene_se_ofrece_con_el_insumo_de_su_ultimo_movimiento(client, c):
+    """Ni con el de pk menor ni dos veces: desde Etapa 3, que no tiene cemento."""
+    nueva = _etapa_3(c)
+    primero, ultimo = c.etapa_1.insumo(CEMENTO), c.etapa_2.insumo(CEMENTO)
+    assert primero.pk < ultimo.pk  # el último movimiento es la entrada de Etapa 2
+    client.force_login(c.con("tomas", None, Accion.SOLICITAR_AJUSTES))
+    url = reverse("almacen:nuevo_ajuste", args=[nueva.pk])
+
+    def ofrecidos() -> list[str]:
+        renglones = elementos(client.get(url, {"q": "cemento"}).text, "[data-insumo]")
+        return [etiqueta(r, "[data-insumo]") for r in renglones]
+
+    assert ofrecidos() == [f'<tr data-insumo="{ultimo.pk}">']
+    c.etapa_1.entra(CEMENTO, "1", costo="205")
+    assert ofrecidos() == [f'<tr data-insumo="{primero.pk}">']
+
+
+def test_en_una_obra_que_todavia_no_tiene_almacen_se_buscan_los_suyos(client, c):
+    """La que dio de alta la versión anterior mientras se despliega (ADR 0038)."""
+    cemento = c.fresnos.insumo(CEMENTO)
+    ObraDelAlmacen.objects.filter(obra=c.fresnos.obra).delete()
+    client.force_login(c.con("tomas", None, Accion.SOLICITAR_AJUSTES))
+
+    url = reverse("almacen:nuevo_ajuste", args=[c.fresnos.obra.pk])
+    renglones = elementos(client.get(url, {"q": "cemento"}).text, "[data-insumo]")
+
+    assert [etiqueta(r, "[data-insumo]") for r in renglones] == [f'<tr data-insumo="{cemento.pk}">']
+
+
 # ───── El costo de lo que nunca ha entrado ─────
 
 
@@ -664,6 +693,21 @@ def test_ve_los_importes_quien_ve_costos_en_alguna_obra_del_almacen(client, c):
     assert "En menos 2 bulto" in renglon and "$" not in renglon
 
 
+def test_la_bandeja_da_los_importes_a_quien_ve_costos_en_alguna_obra_del_almacen(client, c):
+    ajuste = _pide(c.ana, c.etapa_1.insumo(CEMENTO))
+    con_costos = c.con("costos", c.etapa_1, Accion.VER_COSTOS)
+    sin_costos = c.con("sin", c.fresnos, Accion.VER_COSTOS)  # en otro almacén no cuenta
+    renglones = {}
+    for quien in (con_costos, sin_costos):
+        con_rol(c.admin, quien, c.etapa_2.obra, Accion.VER_AJUSTES)
+        client.force_login(quien)
+        pagina = client.get(_bandeja(c.etapa_2)).text
+        renglones[quien] = texto(elemento(pagina, f"#ajuste-{ajuste.pk}"))
+
+    assert "$410.00" in renglones[con_costos]
+    assert "2 bulto en menos" in renglones[sin_costos] and "$" not in renglones[sin_costos]
+
+
 # ───── Lo que otro cambió (spec #186), desde otra obra ─────
 
 
@@ -690,6 +734,27 @@ def test_lo_escrito_para_un_renglon_que_volvio_con_el_insumo_de_la_otra_obra_se_
     assert "Cambió mientras capturabas" in texto(elemento(renglon, "[data-cambio]"))
     assert f'id="c-{nuevo.pk}" value="118"' in renglon
     assert conteo.renglones.get().contado == D("117")
+
+
+@pytest.mark.parametrize("de", ["etapa_1", "etapa_2"])
+def test_lo_escrito_para_un_renglon_que_otro_quito_dice_que_ya_no_esta(client, c, de):
+    """También el que se agregó con el insumo de una obra que no es en la que se abrió."""
+    conteo = conteos.crear(c.ana, c.etapa_1.obra)
+    cemento = getattr(c, de).insumo(CEMENTO)
+    renglon = conteos.agregar(c.ana, conteo, cemento)
+    client.force_login(c.ana)
+    tenia = _valor_del_campo(client.get(_conteo(conteo)).text, f"tenia-{renglon.pk}")
+    pk = renglon.pk
+    conteos.quitar(c.etapa_2.almacenista, renglon)
+
+    respuesta = client.post(
+        _conteo(conteo),
+        {f"c-{pk}": "118", f"tenia-{pk}": tenia, "accion": "guardar"},
+        follow=True,
+    )
+
+    assert f"{cemento.descripcion} ya no está en el conteo" in " ".join(mensajes(respuesta.text))
+    assert _claves(conteo) == []
 
 
 def _valor_del_campo(pagina: str, nombre: str) -> str:
