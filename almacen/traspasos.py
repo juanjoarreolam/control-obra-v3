@@ -360,9 +360,10 @@ def _exigir_lados(
     """Que `destino` siga ahí, no sea el de `origen` y surta a las obras `surtia` (pks; None: a las
     que sean), y que lo enviado sea del almacén de `origen`. Las obras del destino. Se exige dos
     veces: antes de los candados, contra las que vio quien eligió, y ya con ellos, contra las que se
-    leyeron para tomarlos."""
+    leyeron para tomarlos. La obra que se quedó sin almacén lo recibe entre las dos, al tomarlos
+    (`almacenes.asegurar`)."""
     de_cada_una = almacenes.ligas({origen.pk, *(insumo.obra_id for insumo in enviados)})
-    suyo = de_cada_una[origen.pk]
+    suyo = de_cada_una.get(origen.pk)
     if destino.pk == suyo:
         raise TraspasoRechazado(
             "Un traspaso va a otro almacén, no a otra obra del mismo: elige el almacén de destino."

@@ -21,10 +21,11 @@ from django.urls import reverse
 from almacen import almacenes, libro, traspasos, unidades
 from almacen.models import Almacen, Traspaso
 from almacen.tests.almacen_comun import compartir, cumbres
+from almacen.tests.obras_sin_almacen import nacen_sin_almacen
 from almacen.tests.test_libro import _insumo
-from almacen.tests.test_salidas import obra_con_almacen
+from almacen.tests.test_salidas import entra, obra_con_almacen
 from cuentas.acciones import Accion
-from obras.models import Aviso
+from obras.models import Aviso, Obra
 from obras.tests.utiles import (
     avisos_de,
     con_rol,
@@ -616,6 +617,17 @@ def test_si_llegan_nueve_de_diez_a_quien_autoriza_en_las_dos_etapas_le_llega_un_
     assert avisos_de(c.rosa) == [(raul[0], _traspaso_url(traspaso, c.etapa_2))]
 
 
+def test_a_quien_autoriza_en_una_etapa_y_abre_el_traspaso_desde_la_otra_le_llega_con_su_liga(c):
+    vera = c.con("vera", c.etapa_1, Accion.AUTORIZAR_AJUSTES)
+    con_rol(c.admin, vera, c.etapa_2.obra, Accion.VER_ALMACEN)
+    traspaso = _envia(c.etapa_1, c.fresnos, CEMENTO, "10")
+
+    _recibe(traspaso, c.fresnos.almacenista, "9", nota="Uno roto")
+
+    ((_, liga),) = avisos_de(vera)
+    assert liga == _traspaso_url(traspaso, c.etapa_2)
+
+
 # ───── El insumo en el destino ─────
 
 
@@ -776,6 +788,29 @@ def test_el_traspaso_que_da_de_alta_la_clave_es_historia_de_la_obra_del_insumo(c
 def _con_teja(c) -> Insumo:
     _insumo(c.fresnos.obra, TEJA, "pza")
     return c.fresnos.entra(TEJA, "100", costo="6")
+
+
+# ───── Desde una obra que todavía no tiene almacén ─────
+
+
+def test_la_obra_sin_almacen_no_envia_mas_de_lo_que_hay_ni_lo_de_otra_obra(c):
+    """La que dio de alta la versión anterior mientras se despliega la de los almacenes."""
+    nacen_sin_almacen("Torre Norte", "Torre Sur")
+    norte, sur = (Obra.objects.get(nombre=nombre) for nombre in ("Torre Norte", "Torre Sur"))
+    suyo, ajeno = (_insumo(obra, CEMENTO, "bulto") for obra in (norte, sur))
+
+    def envia(insumo, cantidad):
+        renglon = traspasos.PorEnviar(insumo, D(cantidad))
+        return traspasos.enviar(c.admin, norte, c.fresnos.obra, [renglon])
+
+    with pytest.raises(libro.MovimientoRechazado, match="Sale más de la existencia: hay 0"):
+        envia(suyo, "1")
+    with pytest.raises(traspasos.TraspasoRechazado, match="no es de Torre Norte"):
+        envia(ajeno, "1")
+    assert not Traspaso.objects.exists()
+    # Control: con existencia, el suyo sí sale.
+    entra(suyo, "3", c.admin)
+    assert envia(suyo, "1").origen == almacenes.de(norte)
 
 
 # ───── La obra que lo envió no cambia de almacén mientras va en camino ─────

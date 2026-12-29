@@ -1,5 +1,5 @@
-"""Las obras que dio de alta la versión anterior a los almacenes (ADR 0038), para las pruebas de sus
-migraciones."""
+"""Las obras que dio de alta la versión anterior a los almacenes (ADR 0038), para las pruebas de las
+migraciones y de lo que hacen hasta que reciben el suyo."""
 
 import datetime
 from decimal import Decimal as D
