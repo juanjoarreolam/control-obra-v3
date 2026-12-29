@@ -404,7 +404,7 @@ def _armar_facturado_de_mas(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _pedidos_por_recibir(quien: _Quien, obra) -> QuerySet[Pedido]:
     emitidos = Pedido.objects.filter(estado=EstadoDePedido.EMITIDO)
-    return _en(quien.donde_puede(Accion.EDITAR_ALMACEN, emitidos), obra)
+    return _en(quien.donde_vale(ALMACEN.quien_edita, emitidos), obra)
 
 
 def _armar_pedidos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:

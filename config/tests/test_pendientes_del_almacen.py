@@ -1,6 +1,6 @@
-"""Los pendientes de un almacén que surte a varias obras (spec #210): el conteo y el ajuste salen
-una sola vez a cada quien que puede resolverlos, en una obra donde puede, y en la casa de cada una
-de ellas."""
+"""Los pendientes de un almacén que surte a varias obras (spec #210): el conteo, el ajuste y el
+traspaso por recibir salen una sola vez a cada quien que puede resolverlos, en una obra
+donde puede, y en la casa de cada una de ellas."""
 
 from decimal import Decimal as D
 
@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from almacen import ajustes, conteos
+from almacen import ajustes, conteos, traspasos
 from almacen.tests.almacen_comun import cumbres
 from almacen.tests.test_libro import _insumo
 from config import pendientes
@@ -208,3 +208,79 @@ def test_mas_ajustes_no_son_mas_consultas(c):
         ajustes.solicitar(c.ana, insumo, D("3"), en_mas=True, motivo="merma")
 
     assert [consultas(que) for que in (pendientes.de, pendientes.contar)] == uno
+
+
+# ───── El traspaso por recibir ─────
+
+
+def _a_cumbres(c):
+    c.fresnos.entra("MAT-CEM", "15", costo="190")
+    renglon = traspasos.PorEnviar(c.fresnos.insumo("MAT-CEM"), D("8"))
+    return traspasos.enviar(c.fresnos.almacenista, c.fresnos.obra, c.etapa_2.obra, [renglon])
+
+
+def _recibir(traspaso, de) -> str:
+    return f"{reverse('almacen:recibir_traspaso', args=[traspaso.pk])}?obra={de.obra.pk}"
+
+
+def test_el_traspaso_a_cumbres_es_un_pendiente_y_no_dos_para_quien_edita_en_las_dos(client, c):
+    tomas = c.con("tomas", c.etapa_2, Accion.EDITAR_ALMACEN)
+    lupe = c.con("lupe", c.etapa_1, Accion.EDITAR_ALMACEN)
+    con_rol(c.admin, lupe, c.etapa_2.obra, Accion.EDITAR_ALMACEN)
+    traspaso = _a_cumbres(c)
+
+    que = "Traspaso por recibir"
+    en_etapa_1 = (que, "Cumbres Etapa 1", _recibir(traspaso, c.etapa_1))
+    assert _de(lupe) == [en_etapa_1]
+    assert _de(tomas) == [(que, "Cumbres Etapa 2", _recibir(traspaso, c.etapa_2))]
+    (pendiente,) = pendientes.de(lupe)
+    assert pendiente.titulo == "De Los Fresnos"
+    # En la casa de cada etapa sale desde ella.
+    for etapa in (c.etapa_1, c.etapa_2):
+        assert _en_la_casa(lupe, etapa) == [(que, etapa.obra, _recibir(traspaso, etapa))]
+    assert _en_la_casa(tomas, c.etapa_1) == []
+    # Quien lo envió no lo tiene por recibir, y a quien edita en Los Fresnos sí le espera el suyo.
+    assert _de(c.fresnos.almacenista) == []
+    arena = traspasos.PorEnviar(c.etapa_2.insumo("MAT-ARE"), D("2"))
+    vuelta = traspasos.enviar(tomas, c.etapa_2.obra, c.fresnos.obra, [arena])
+    sin_obra = reverse("almacen:recibir_traspaso", args=[vuelta.pk])
+    assert _de(c.fresnos.almacenista) == [(que, "Los Fresnos", sin_obra)]
+    # La liga abre la pantalla de recibir, pintada desde la obra del pendiente.
+    client.force_login(tomas)
+    assert client.get(_recibir(traspaso, c.etapa_2)).context["obra"] == c.etapa_2.obra
+
+
+def test_mis_obras_cuenta_el_traspaso_en_las_dos_etapas(client, c):
+    lupe = c.con("lupe", c.etapa_1, Accion.EDITAR_ALMACEN)
+    con_rol(c.admin, lupe, c.etapa_2.obra, Accion.EDITAR_ALMACEN)
+    con_rol(c.admin, lupe, c.fresnos.obra, Accion.VER_ALMACEN)
+    _a_cumbres(c)
+    client.force_login(lupe)
+
+    inicio = client.get(reverse("inicio")).text
+
+    assert texto(elemento(inicio, "[data-total-de-pendientes]")) == "1"
+    for de, dice in (
+        (c.etapa_1, "1 pendiente"),
+        (c.etapa_2, "1 pendiente"),
+        (c.fresnos, "Al corriente"),
+    ):
+        assert dice in texto(elemento(inicio, f'[data-mi-obra="{de.obra.pk}"]'))
+
+
+def test_mas_traspasos_por_recibir_cuestan_las_mismas_consultas(c):
+    tomas = c.con("tomas", c.etapa_2, Accion.EDITAR_ALMACEN)
+
+    def consultas():
+        with CaptureQueriesContext(connection) as hechas:
+            cuantos = len(pendientes.de(tomas))
+        return len(hechas), cuantos
+
+    _a_cumbres(c)
+    con_uno, uno = consultas()
+    dos_bultos = [traspasos.PorEnviar(c.fresnos.insumo("MAT-CEM"), D("2"))]
+    traspasos.enviar(c.fresnos.almacenista, c.fresnos.obra, c.etapa_1.obra, dos_bultos)
+    con_dos, dos = consultas()
+
+    assert (uno, dos) == (1, 2)
+    assert con_dos == con_uno

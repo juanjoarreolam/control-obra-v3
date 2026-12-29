@@ -145,8 +145,9 @@ def enviar(
     with libro.unidad_de_trabajo(enviados + ya_estan, obras=[origen], altas_en=suyas) as trabajo:
         # Con los candados tomados: mientras se esperaba, una obra pudo cambiar de almacén o la
         # publicación de una del destino, cambiar un insumo.
-        surtia = {obra.pk for obra in suyas} if surtia is None else surtia
-        suyas = _exigir_lados(origen, destino, surtia, enviados)
+        # Las leídas también cuentan: son las que tomaron el almacén del destino.
+        leidas = {obra.pk for obra in suyas}
+        suyas = _exigir_lados(origen, destino, [surtia or leidas, leidas], enviados)
         en_destino = almacenes.representantes(destino, claves_enviadas)
         for insumo in enviados:
             _exigir_misma_unidad(insumo, origen, suyas[0])
@@ -350,10 +351,10 @@ def _validar_envio(renglones: list[PorEnviar]) -> None:
 
 
 def _exigir_lados(
-    origen: Obra, destino: Almacen, surtia: Collection[int], enviados: list[Insumo]
+    origen: Obra, destino: Almacen, surtia: list[Collection[int]], enviados: list[Insumo]
 ) -> tuple[Obra, ...]:
     """Con las ligas y el almacén del destino ya tomados: que `destino` siga ahí, no sea el de
-    `origen` y surta a las obras de `surtia`, y que lo enviado sea del almacén de `origen`. Las
+    `origen` y surta a las obras de cada `surtia`, y que lo enviado sea del almacén de `origen`. Las
     obras del destino."""
     de_cada_una = almacenes.ligas({origen.pk, *(insumo.obra_id for insumo in enviados)})
     suyo = de_cada_una[origen.pk]
@@ -366,8 +367,9 @@ def _exigir_lados(
         raise TraspasoRechazado(
             f"El almacén «{destino}» ya no existe: se quedó sin obras. Elige el almacén de destino."
         )
-    if cambio := cambio_el_destino(ahora, surtia):
-        raise TraspasoRechazado(cambio)
+    for pks in surtia:
+        if cambio := cambio_el_destino(ahora, pks):
+            raise TraspasoRechazado(cambio)
     for insumo in enviados:
         if de_cada_una.get(insumo.obra_id) != suyo:
             raise TraspasoRechazado(f"{insumo.descripcion} no es de {origen}.")
