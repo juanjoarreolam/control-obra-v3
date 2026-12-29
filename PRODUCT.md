@@ -24,7 +24,7 @@ Una herramienta interna hecha a la medida de cómo trabaja esta constructora. Po
 
 ## Operating Context
 
-- Cada obra tiene un solo almacén en sitio. Los presupuestos de vivienda son prototipos que se repiten por lote; la urbanización no tiene lotes.
+- A cada obra la surte un solo almacén, y un almacén puede surtir a varias obras (dos etapas con la misma bodega). Los presupuestos de vivienda son prototipos que se repiten por lote; la urbanización no tiene lotes.
 - Flujos principales: requisición → bolsa de la obra → cotización y comparativo → pedido (PDF) → recepción → pago; salidas, traspasos, ajustes y conteos en almacén; captura de avance con foto → estimación al cliente (PDF en el formato que exige Infonavit).
 - Varias operaciones esperan una autorización antes de surtir efecto, y nadie autoriza lo que creó, salvo dirección.
 - El importador de Opus corre en el equipo del administrador, que sube el archivo resultante a la app.

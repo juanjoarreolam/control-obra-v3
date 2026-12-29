@@ -7,7 +7,7 @@ Gestión interna de las obras de la constructora: lo que ocurre después de pres
 ### Obra y presupuesto
 
 **Obra**:
-Un desarrollo físico contratado, con un único almacén en sitio, que agrupa uno o varios presupuestos; todo lo demás cuelga de una obra.
+Un desarrollo físico contratado, que agrupa uno o varios presupuestos. La surte exactamente un almacén, que puede surtir también a otras obras; lo demás (compras, avance, programa, subcontratos, nómina y costo) es de una obra.
 _Avoid_: Proyecto, contrato (una obra puede tener varios **contratos**)
 
 **Ficha de la obra**:
@@ -470,15 +470,15 @@ _Avoid_: Aviso, alerta, discrepancia
 ### Almacén
 
 **Almacén**:
-El inventario físico de una obra; los pedidos se entregan directo en él y abastece a todos los presupuestos de la obra.
-_Avoid_: Almacén central (no existe)
+El inventario físico que surte a una o varias obras: los pedidos de ellas se entregan directo en él y abastece a todos sus presupuestos. Una obra nace con el suyo, con su nombre. Las existencias, el costo promedio, los traspasos, los ajustes y los conteos son del almacén; las recepciones, las devoluciones a proveedor, las salidas y las devoluciones al almacén dicen además de qué obra son.
+_Avoid_: Almacén central (no existe uno que reparta a los demás)
 
 **Existencia**:
-Cantidad de un insumo en el almacén de una obra, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que se movió en el almacén). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
+Cantidad de una clave de insumo en un almacén, la misma para todas las obras que surte, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que se movió en el almacén). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
 _Avoid_: Stock, inventario (a secas)
 
 **Costo promedio**:
-Costo ponderado de un insumo en el almacén de una obra, con el que se valúan sus existencias, salidas, traspasos y ajustes.
+Costo ponderado de una clave de insumo en un almacén, el mismo para todas las obras que surte, con el que se valúan sus existencias, salidas, traspasos y ajustes.
 
 **Imputación**:
 La partida de control y el lote a los que se carga un movimiento del almacén, fijados el día que se registra: no cambian si una versión mueve la partida a otro lote. Vacía, el movimiento es de la obra.
