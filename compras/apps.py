@@ -68,13 +68,12 @@ class ComprasConfig(AppConfig):
 
         registrar_propuestas("requisiciones", partidas_de_lo_recibido, recibido=recibido_al_almacen)
 
-        # El sobrante del inventario inicial entra al precio de las compras previas (#49):
-        # `almacen` está abajo y no las conoce. Entre varias obras se reparte por lo que cada una
-        # compró antes (spec #210).
+        # El sobrante del inventario inicial entra al precio de las compras previas (#49) y se
+        # reparte entre las obras por lo que cada una compró antes (spec #210): `almacen` está
+        # abajo y no las conoce.
         from almacen import conteos
         from compras import previas
 
-        conteos.registrar_precios_previos(previas.precio_por_insumo)
         conteos.registrar_compras_previas(previas.por_obra_y_clave)
 
         # `obras` no conoce las compras previas: una obra con compras previas ya no cambia su
