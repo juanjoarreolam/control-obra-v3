@@ -427,7 +427,8 @@ si no, se rechaza en su fila (`compras.libro_de_previas`, `compras.previas`).
   **saldo de la obra** del insumo (`saldo.de_la_obra`: explosión de todo el presupuesto −
   requisitado − compras previas) y avisa cuando se agota.
 - `previas.precio_por_insumo(obra)`: su precio promedio por unidad de Opus, para el inventario
-  inicial y el costo real.
+  inicial y el costo real. `previas.por_obra_y_clave(obras)`: cuánto compró cada obra de cada
+  clave y por cuánto, para repartirlo entre varias.
 
 ### Bolsa de la obra
 
@@ -1138,7 +1139,8 @@ registra.
   lo que sobró en el frente regresa (en la unidad de la salida, hasta lo que salió) al costo de esa salida y resta de su partida y
   su lote. Lo cargado a cada partida es `almacen.libro.cargado` (salidas − devoluciones, en
   cantidades por insumo) y el consumo de la obra es `libro.consumo` (importes por partida y
-  lote, con el faltante del inventario inicial en `(None, None)`, entre dos fechas locales).
+  lote, con la parte de la obra del faltante del inventario inicial en `(None, None)`, entre dos
+  fechas locales).
 - **Entrega directa al frente**: al recibir, el almacenista marca «Llegó directo al frente» en el
   insumo, solo si no hay duda del lote (le queda un solo renglón por recibir, o llega justo lo que
   falta); entra y sale a la vez al mismo costo (`libro.registrar_entrega_directa`), cargado a la
@@ -1231,6 +1233,24 @@ salvo dirección: `conteos.le_toca_autorizar`) lo autoriza o lo rechaza completo
 almacén regresa a Ajustes. Mientras espera, Existencias dice «El inventario inicial espera
 autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
+Es del almacén: si surte a varias obras, **entran todas las que no han entrado en otro**
+(`ObraDelInventarioInicial`, que se guarda al abrirlo) y al autorizarlo cada diferencia se
+reparte entre ellas (`ParteDeAjuste`, fija desde entonces):
+
+- El **sobrante**, por la cantidad que cada una compró antes, y entra al promedio ponderado de
+  esas compras. A cada una se le descuenta su parte hasta lo que compró, y lo que rebasa, a las
+  demás (`previas.importes`). El de lo que ninguna compró entra al costo de Opus y no se
+  descuenta a nadie. Por eso las compras previas de todas las obras se capturan antes de
+  autorizarlo: las partes ya no cambian después.
+- El **faltante**, por lo que cada una había recibido al contar (`libro.recibido_neto`: recepciones
+  al almacén menos devoluciones a proveedor); si ninguna recibió, en partes iguales.
+- Si después se conecta una obra en curso **con compras previas**, Existencias ofrece **Hacer otro
+  inventario inicial** (`conteos.por_las_que_se_hace_otro`). En ese, solo se reparte el sobrante
+  de lo que compraron las que entran; lo demás es un ajuste del almacén, al costo promedio.
+
+La pantalla dice para qué obras es y cuánto toca a cada una. En un almacén de una sola obra toda la
+diferencia es de ella y no se dice nada de esto.
+
 - **Lo registrado** es la existencia del libro: recepciones al almacén menos salidas, traspasos
   enviados y devoluciones a proveedor. Una salida registrada antes de contar no es consumo
   previo; lo que sale entre la captura y la autorización se descuenta aparte (si el faltante ya
@@ -1243,16 +1263,17 @@ autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
   ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
   ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
-  registra ese precio en su `AppConfig.ready` (`conteos.registrar_precios_previos`), porque
+  registra ese precio y lo que compró cada obra en su `AppConfig.ready`
+  (`conteos.registrar_precios_previos` y `registrar_compras_previas`), porque
   `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
   reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
   cuando sale (ADR 0016).
 - La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
-  diferencias). Desde entonces toda salida se registra: no hay otro inventario inicial, y un
+  diferencias). Desde entonces toda salida se registra: no hay otro para esas obras, y un
   faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las
   existencias muestran «Inventario inicial del …». Los que se cerraban sin autorización antes de
   esta regla (conteo «cerrado», ajustes «aplicado») siguen siendo el de su obra.
-- Uno **rechazado** no cuenta como el de la obra: Existencias vuelve a ofrecer hacerlo.
+- Uno **rechazado** no cuenta: Existencias vuelve a ofrecer hacerlo.
 - Mientras se captura se puede descartar (y abrir otra vez). Lo ve también quien ve el almacén;
   los importes, solo quien ve costos. Al autorizarse queda en el historial de cambios con su
   importe neto.

@@ -183,9 +183,7 @@ def test_el_consumo_es_de_cada_obra_y_el_cuadre_de_su_almacen(hoy, etapas, cabo)
 
 
 @pytest.mark.parametrize("comparte", [False, True], ids=["sola", "comparte"])
-def test_el_faltante_del_inventario_inicial_es_consumo_de_la_obra_solo_si_no_comparte(
-    hoy, comparte
-):
+def test_el_faltante_del_inventario_inicial_es_consumo_de_la_obra_que_recibio(hoy, comparte):
     una, otra = obra_con_almacen("Etapa 1"), obra_con_almacen("Etapa 2")
     if comparte:
         compartir(una.obra, otra.obra)
@@ -196,8 +194,8 @@ def test_el_faltante_del_inventario_inicial_es_consumo_de_la_obra_solo_si_no_com
 
     cuadre = libro.cuadre(una.obra, HOY)
 
-    assert _consumido(una.obra) == (D(0) if comparte else D("400"))
-    assert cuadre.ajustes == (D("-400") if comparte else D(0))
+    assert _consumido(una.obra) == D("400")
+    assert cuadre.ajustes == 0
     assert _consumido(otra.obra) == 0
     assert _cierra(cuadre, una.obra, otra.obra)
 

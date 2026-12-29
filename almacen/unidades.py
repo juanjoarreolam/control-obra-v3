@@ -117,6 +117,7 @@ propuesta del programa la lee, pero no anota: no la captura nadie.
                                                    # convertir (TOPE_DEL_RESTO) se la lleva
     lo_mas_que_sale(unidad, existencia, *, decimales) -> Decimal   # el tope del aviso
     hacia_abajo(tope, decimales) -> Decimal   # el único redondeo hacia abajo
+    repartir(cantidad, {quien: peso}) -> {quien: Decimal}   # en proporción; suman la cantidad
     a_diez_decimales(valor) -> Decimal   # HALF_UP, como el valor: también una cantidad que se
                                          # divide sin convertir de unidad
 
@@ -555,6 +556,20 @@ def a_diez_decimales(valor: Decimal) -> Decimal:
     """`valor` HALF_UP a diez decimales, la precisión de las cantidades: la de lo que convierte
     este valor y la de una cantidad que se divide sin convertir de unidad."""
     return valor.quantize(_DIEZ_DECIMALES, ROUND_HALF_UP)
+
+
+def repartir(cantidad: Decimal, pesos: Mapping[int, Decimal]) -> dict[int, Decimal]:
+    """`cantidad` (mayor que cero) entre los de `pesos` con peso mayor que cero, en proporción a él
+    y a diez decimales. Las partes suman exacto `cantidad`: la última, en el orden de `pesos`, se
+    lleva el resto del redondeo. No están los que quedan en cero; sin ningún peso, vacío."""
+    pesan = {quien: peso for quien, peso in pesos.items() if peso > 0}
+    total, queda, partes = sum(pesan.values(), CERO), cantidad, {}
+    for n, (quien, peso) in enumerate(pesan.items(), start=1):
+        # Nunca más de lo que queda: a una última de peso ínfimo le tocaría una parte negativa.
+        parte = queda if n == len(pesan) else a_diez_decimales(cantidad * peso / total)
+        partes[quien] = min(parte, queda)
+        queda -= partes[quien]
+    return {quien: parte for quien, parte in partes.items() if parte}
 
 
 def normalizado(nombre: str) -> str:
