@@ -94,7 +94,7 @@ def existencias(request, obra_pk):
     contexto = {
         "obra": obra,
         "almacen_comun": comun,
-        "almacen": almacenes.como_se_llama(obra),
+        "almacen": almacenes.como_se_llama(obra, comun),
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,

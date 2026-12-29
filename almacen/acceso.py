@@ -63,11 +63,11 @@ liga en `?obra=`, si es del almacén y ahí la persona puede; si no, la obra en 
 tampoco puede ahí, la primera, por nombre, donde pueda. Nunca es una donde no puede. `desde` la
 escribe, y solo si no es la que saldría sola: quien no comparte almacén no ve ese `?obra=`.
 
-**Un traspaso** es de dos almacenes y no recuerda desde qué obra se envió: se ve con el permiso en
-alguna obra de cualquiera de los dos y se recibe con el permiso en alguna del destino; la lista y el
-envío, en la obra desde la que se entra. Se pinta desde la obra de `?obra=`, si es de uno de los dos
-y ahí la persona puede; si no, desde la primera, por nombre, del destino y luego del origen, donde
-pueda (`desde_cual`).
+**Un traspaso** es de dos almacenes: se ve con el permiso en alguna obra de cualquiera de los dos y
+se recibe con el permiso en alguna del destino; la lista y el envío, en la obra desde la que se
+entra. Se pinta desde la obra de `?obra=`, si es de uno de los dos y ahí la persona puede; si no,
+desde la primera, por nombre, del destino y luego del origen, donde pueda (`desde_cual`). La obra
+desde la que se envió, que el traspaso guarda (`Traspaso.enviado_desde`), no decide nada de esto.
 
 La pantalla del conteo la ve quien abre su familia, la captura quien la edita y regresa a la
 pantalla de su familia (del inventario inicial, a Ajustes para quien no abre el almacén). Aquí,

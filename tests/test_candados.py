@@ -40,6 +40,7 @@ las vistas. Y las pruebas concurrentes del almacén y de compras usan el arnés 
 import ast
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 from tests.arquitectura import CAPAS
 
@@ -49,15 +50,24 @@ EL_LIBRO = "almacen/libro.py"
 LOS_ALMACENES = "almacen/almacenes.py"
 EL_CONTRATO = "cobro/contratos.py"
 EL_PROVEEDOR = "compras/proveedores.py"
-# Lo que bloquea solo su module: {modelo: (su module, cómo lo nombra el hallazgo)}. La compra
-# previa, la cotización y el maistro, para que el historial diga lo que de verdad había.
+
+
+class SuModule(NamedTuple):
+    archivo: str
+    cual: str  # cómo lo nombra el hallazgo
+    candados: int = 1  # cuántos `select_for_update` tiene ahí
+
+
+# Lo que bloquea solo su module. La compra previa, la cotización y el maistro, para que el historial
+# diga lo que de verdad había.
 SU_MODULE = {
-    "Existencia": (EL_LIBRO, "la existencia"),
-    "Almacen": (LOS_ALMACENES, "el almacén"),
-    "ObraDelAlmacen": (LOS_ALMACENES, "la liga de la obra con su almacén"),
-    "CompraPrevia": ("compras/previas.py", "la compra previa"),
-    "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
-    "Maistro": ("obras/maistros.py", "el maistro"),
+    # En SQL directo (`EN_SQL`), que se vigila aparte.
+    "Existencia": SuModule(EL_LIBRO, "la existencia", candados=0),
+    "Almacen": SuModule(LOS_ALMACENES, "el almacén"),
+    "ObraDelAlmacen": SuModule(LOS_ALMACENES, "la liga de la obra con su almacén"),
+    "CompraPrevia": SuModule("compras/previas.py", "la compra previa"),
+    "Cotizacion": SuModule("compras/cotizaciones.py", "la cotización"),
+    "Maistro": SuModule("obras/maistros.py", "el maistro"),
 }
 # Los únicos que escriben un candado en SQL directo.
 EN_SQL = {EL_LIBRO, LOS_ALMACENES}
@@ -212,19 +222,19 @@ def candados_en_sql(relativo: str, codigo: str) -> list[str]:
     ]
 
 
-def candados_de_lo_que_se_corrige(relativo: str, codigo: str) -> list[str]:
+def candados_fuera_de_su_module(relativo: str, codigo: str) -> list[str]:
     """Los `select_for_update` de los modelos de `SU_MODULE` (`_candados_de`) fuera de su module
     (enmiendas del 2026-12-18, del 2026-12-21 y del 2026-12-28 al ADR 0010), en código que no es de
     pruebas."""
     if _de_pruebas(relativo):
         return []
     encontrados = []
-    for modelo, (suyo, cual) in SU_MODULE.items():
-        if relativo == suyo:
+    for modelo, suyo in SU_MODULE.items():
+        if relativo == suyo.archivo:
             continue
-        module = suyo.removesuffix(".py").replace("/", ".")
+        module = suyo.archivo.removesuffix(".py").replace("/", ".")
         encontrados += [
-            f"{relativo}:{nodo.lineno}: bloquea {cual} (usa {module})"
+            f"{relativo}:{nodo.lineno}: bloquea {suyo.cual} (usa {module})"
             for nodo in _candados_de(modelo, codigo)
         ]
     return encontrados
@@ -347,16 +357,13 @@ def test_solo_compras_proveedores_bloquea_al_proveedor():
 
 
 def test_solo_su_module_bloquea_la_existencia_el_almacen_y_lo_que_se_corrige():
-    encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_lo_que_se_corrige(r, c)]
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_fuera_de_su_module(r, c)]
 
     assert encontrados == []
     # Control: su module sí las bloquea, para leer ya tomado lo que se corrige.
-    # (La existencia la toma el libro en SQL directo: lo ve la guarda de abajo.)
-    for modelo, (suyo, _) in SU_MODULE.items():
-        if modelo == "Existencia":
-            continue
-        candados = _candados_de(modelo, (RAIZ / suyo).read_text(encoding="utf-8"))
-        assert len(candados) == 1, modelo
+    for modelo, suyo in SU_MODULE.items():
+        candados = _candados_de(modelo, (RAIZ / suyo.archivo).read_text(encoding="utf-8"))
+        assert len(candados) == suyo.candados, modelo
 
 
 def test_solo_el_libro_y_los_almacenes_escriben_un_candado_en_sql():
@@ -485,18 +492,18 @@ def corregir(compra, cotizacion):
 """
     la_previa = "bloquea la compra previa (usa compras.previas)"
     la_cotizacion = "bloquea la cotización (usa compras.cotizaciones)"
-    assert candados_de_lo_que_se_corrige("compras/saldo.py", de_lo_que_se_corrige) == [
+    assert candados_fuera_de_su_module("compras/saldo.py", de_lo_que_se_corrige) == [
         f"compras/saldo.py:5: {la_previa}",
         f"compras/saldo.py:6: {la_cotizacion}",
     ]
     # Cada una, solo en el suyo.
-    assert candados_de_lo_que_se_corrige("compras/previas.py", de_lo_que_se_corrige) == [
+    assert candados_fuera_de_su_module("compras/previas.py", de_lo_que_se_corrige) == [
         f"compras/previas.py:6: {la_cotizacion}"
     ]
-    assert candados_de_lo_que_se_corrige("compras/cotizaciones.py", de_lo_que_se_corrige) == [
+    assert candados_fuera_de_su_module("compras/cotizaciones.py", de_lo_que_se_corrige) == [
         f"compras/cotizaciones.py:5: {la_previa}"
     ]
-    assert candados_de_lo_que_se_corrige("compras/tests/test_x.py", de_lo_que_se_corrige) == []
+    assert candados_fuera_de_su_module("compras/tests/test_x.py", de_lo_que_se_corrige) == []
     del_almacen = """
 def mover(pks):
     Existencia.objects.select_for_update(no_key=True, of=("self",)).filter(pk__in=pks)
@@ -504,11 +511,11 @@ def mover(pks):
 """
     la_existencia = "bloquea la existencia (usa almacen.libro)"
     el_almacen = "bloquea el almacén (usa almacen.almacenes)"
-    assert candados_de_lo_que_se_corrige("almacen/conteos.py", del_almacen) == [
+    assert candados_fuera_de_su_module("almacen/conteos.py", del_almacen) == [
         f"almacen/conteos.py:3: {la_existencia}",
         f"almacen/conteos.py:4: {el_almacen}",
     ]
-    assert candados_de_lo_que_se_corrige(EL_LIBRO, del_almacen) == [f"{EL_LIBRO}:4: {el_almacen}"]
+    assert candados_fuera_de_su_module(EL_LIBRO, del_almacen) == [f"{EL_LIBRO}:4: {el_almacen}"]
     en_sql = 'cursor.execute("SELECT 1 FROM t FOR SHARE")\nT.objects.raw("SELECT 1 for update")\n'
     assert candados_en_sql("almacen/conteos.py", en_sql) == [
         "almacen/conteos.py:1: candado en SQL directo",

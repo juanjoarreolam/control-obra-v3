@@ -1,6 +1,6 @@
 """Libro de movimientos del almacén: el único lugar que escribe y calcula existencias y costos.
 
-    with unidad_de_trabajo(insumos, obras=(), altas_en=()) as trabajo:  # bloquea de entrada
+    with unidad_de_trabajo(insumos, altas_en=()) as trabajo:  # bloquea de entrada
         trabajo.entrada(insumo, cantidad, *, costo_unitario, origen, quien, partida=None, lote=…)
         trabajo.salida(insumo, cantidad, *, origen, quien, partida=None, lote=…)  # al promedio
         trabajo.entrega_directa(insumo, cantidad, *, costo_unitario, partida, lote=…, origen, quien)
@@ -12,10 +12,10 @@
         trabajo.cargado_a(partidas, insumo) -> {partida_pk: Decimal}  # en una lectura
         fila = trabajo.en_fila(insumo)             # salidas seguidas con el saldo leído una vez
         fila.existencia / fila.lo_que_sale(cantidad) / fila.salida(cantidad, *, origen, …)
-        trabajo.exigir(insumos)                    # para una regla que necesita la fila
+        trabajo.exigir(insumos, altas_en=())       # para una regla que necesita la fila
     preparar_existencias(insumos)                  # antes de abrir una unidad por insumo
     apartar_claves(almacen, claves)                # antes de dar de alta en él las que no tiene
-    bloquear_para_publicar(obra, unidades)         # lo que toma `presupuesto` al publicar
+    bloquear_para_publicar(obra, unidades_nuevas)  # lo que toma `presupuesto` al publicar
     registrar_entrada / registrar_salida / registrar_entrega_directa(insumo, …)
                                                    # atajos de un insumo, en su unidad (pruebas)
     MovimientoRechazado(insumo, causa)             # el único rechazo: `.insumo`, `.causa`
@@ -28,7 +28,7 @@
     del_origen(origen) -> QuerySet[Movimiento]     # lo que registró un origen (una recepción…)
     de_los_origenes(origenes) -> QuerySet[Movimiento]  # de varios del mismo modelo
     cargado(partidas, insumos=None) -> {(partida_pk, insumo_pk): Decimal}  # salidas - devueltas
-    recibido_neto(obra, *, claves=None, al=None, hasta=None) -> {(clave, obra_pk): Decimal}
+    recibido_neto(obra, *, claves=None, hasta=None) -> {(clave, obra_pk): Decimal}
                                                    # recibido en su almacén por cada obra que surte,
                                                    # menos lo devuelto a proveedor; sin lo que llegó
                                                    # directo al frente
@@ -117,11 +117,12 @@ comparte (FOR SHARE) la liga de cada obra con su almacén: ninguna se conecta a 
 todo queda en el nuevo. La existencia que falte se crea antes de bloquear, por almacén y clave.
 Después toma FOR SHARE los insumos que cubre: así mover el almacén espera a la publicación que les
 está cambiando la unidad de Opus, y al revés, sin formar en fila a dos obras entre sí. Todo va en
-una consulta (`_CANDADOS`). Es el único que bloquea existencias e insumos. `obras` son las que la
-operación toca además de las de sus insumos (el destino de un traspaso), y `altas_en`, las obras
-donde va a dar de alta un insumo, cuyo almacén comparte también: así ninguna obra entra mientras se
-compara la unidad de la clave nueva. Cubre a un insumo si entró su obra y la existencia de su clave:
-con el cemento de una obra y otra obra de su mismo almacén, cubre también el cemento de esa otra.
+una consulta (`_CANDADOS`). Nadie más bloquea existencias; insumos, solo ella y quien publica
+(`bloquear_para_publicar`). `altas_en` son las obras donde la operación va a dar de alta un insumo
+(la que saca lo de otra de su almacén, las del destino de un traspaso), cuyo almacén comparte
+también: así ninguna obra entra mientras se compara la unidad de la clave nueva. Cubre a un insumo
+si entró su obra y la existencia de su clave: con el cemento de una obra y otra de su mismo almacén
+en `altas_en`, cubre también el cemento de esa otra.
 Dentro, los movimientos y las lecturas de saldo ya no bloquean; las reglas del llamador que
 necesitan la fila (fuera de explosión, lo devuelto de una salida, un solo ajuste pendiente, lo
 contado) corren dentro. Es reentrante: dentro de otra que ya cubre los insumos, se une a ella sin
@@ -147,13 +148,14 @@ de esconderse.
 
 **Lo que entró y lo que usó cada obra** (`entro_y_uso`, para Material entre obras:
 `almacen.entre_obras`), por clave, en cantidad y en importe. **Entró**: lo recibido de sus pedidos
-menos lo que devolvió a proveedor (`recibido_neto`), más su parte del sobrante del inventario
-inicial. Lo que se quedó de lo recibido vale lo que costó: el precio medio de lo que ella recibió, y
-no el promedio del almacén, con que sale lo devuelto y que mezcla los precios de las demás; el
-cuadre sí lo resta a ese promedio. **Usó**: sus salidas menos sus devoluciones al almacén, más su
-parte del faltante. La entrega directa, que es una entrada y una salida del mismo origen, no está en
-ninguna de las dos: no pasó por la bodega. Tampoco los traspasos ni los ajustes sin partes, que no
-son de ninguna obra.
+menos lo que devolvió a proveedor, más su parte del sobrante del inventario inicial. No llama a
+`recibido_neto`, porque de lo recibido y de lo devuelto necesita también el importe: las dos eligen
+los movimientos con `_recibidos` y cada una suma los suyos. Lo que se quedó de lo recibido vale lo
+que costó: el precio medio de lo que ella recibió, y no el promedio del almacén, con que sale lo
+devuelto y que mezcla los precios de las demás; el cuadre sí lo resta a ese promedio. **Usó**: sus
+salidas menos sus devoluciones al almacén, más su parte del faltante. La entrega directa, que es una
+entrada y una salida del mismo origen, no está en ninguna de las dos: no pasó por la bodega. Tampoco
+los traspasos ni los ajustes sin partes, que no son de ninguna obra.
 
 Quien llama no traduce `MovimientoRechazado` a su propio error: le llega a la vista, que lo
 atrapa junto con el suyo y muestra `str(error)`: el mismo texto (insumo y causa) en todas las
@@ -237,21 +239,15 @@ class UnidadDeTrabajo:
         """La existencia (pk) del insumo si la unidad lo cubre: entró su obra y su clave."""
         return self._existencias.get((self._almacenes.get(insumo.obra_id), insumo.clave))
 
-    def exigir(self, insumos, obras=(), altas_en=()) -> None:
-        """Truena si alguno de `insumos` (None se ignora) o de `obras` no está en la unidad, o si
-        no se abrió para dar de alta un insumo en alguna de `altas_en`; para las reglas del
-        llamador que necesitan su fila bloqueada."""
+    def exigir(self, insumos, altas_en=()) -> None:
+        """Truena si alguno de `insumos` (None se ignora) no está en la unidad, o si no se abrió
+        para dar de alta un insumo en alguna de `altas_en`; para las reglas del llamador que
+        necesitan su fila bloqueada."""
         sin_pedirla = [str(obra) for obra in altas_en if obra.pk not in self._altas]
         if sin_pedirla:
             raise RuntimeError(
                 f"{', '.join(sin_pedirla)}: la unidad de trabajo del almacén no se abrió para dar "
                 "de alta un insumo ahí; ábrela de entrada con `altas_en`."
-            )
-        otras = [str(obra) for obra in obras if obra.pk not in self._almacenes]
-        if otras:
-            raise RuntimeError(
-                f"{', '.join(otras)}: no está en la unidad de trabajo del almacén; ábrela de "
-                "entrada con todas las obras que va a tocar."
             )
         fuera = [i for i in insumos if i is not None and self._existencia_de(i) is None]
         if fuera:
@@ -433,24 +429,23 @@ _abiertas = threading.local()  # `pila`: las unidades abiertas en este hilo (y s
 
 
 @contextmanager
-def unidad_de_trabajo(insumos, obras=(), altas_en=()) -> Iterator[UnidadDeTrabajo]:
+def unidad_de_trabajo(insumos, altas_en=()) -> Iterator[UnidadDeTrabajo]:
     """Abre la unidad de trabajo con todos los `insumos` que la operación va a tocar (None se
-    ignora) y las `obras` que toca además de las de ellos: bloquea sus existencias de entrada, en
-    una sola consulta y por pk, hasta el fin de la transacción. `altas_en`: las obras donde puede
-    dar de alta un insumo; ninguna otra entra ni sale de su almacén hasta entonces, así que quien
-    compara su unidad de Opus con la de las demás obras las ve a todas. Si ya hay una abierta en
-    este hilo que los cubre, se une a ella sin volver a bloquear; si la abierta no los cubre, es un
-    error de programación (`RuntimeError`). No está atada a la transacción: al salir deja de
-    cubrirlos (los candados siguen hasta el COMMIT)."""
-    insumos = [insumo for insumo in insumos if insumo is not None]
-    obras, altas_en = [*obras, *altas_en], list(altas_en)
+    ignora): bloquea sus existencias de entrada, en una sola consulta y por pk, hasta el fin de la
+    transacción. `altas_en`: las obras donde puede dar de alta un insumo como alguno de `insumos`;
+    ninguna otra entra ni sale de su almacén hasta entonces, así que quien compara su unidad de Opus
+    con la de las demás obras las ve a todas. Si ya hay una abierta en este hilo que los cubre, se
+    une a ella sin volver a bloquear; si la abierta no los cubre, es un error de programación
+    (`RuntimeError`). No está atada a la transacción: al salir deja de cubrirlos (los candados
+    siguen hasta el COMMIT)."""
+    insumos, altas_en = [insumo for insumo in insumos if insumo is not None], list(altas_en)
     pila = _pila()
     with transaction.atomic():
         if pila:
-            pila[-1].exigir(insumos, obras, altas_en)
+            pila[-1].exigir(insumos, altas_en)
             yield pila[-1]
             return
-        pila.append(_tomar(insumos, obras, altas_en))
+        pila.append(_tomar(insumos, altas_en))
         try:
             yield pila[-1]
         finally:
@@ -570,22 +565,18 @@ def cargado(partidas, insumos=None) -> dict[tuple[int, int], Decimal]:
     movimientos = Movimiento.objects.filter(partida__in=partidas)
     if insumos is not None:
         movimientos = movimientos.filter(insumo__in=insumos)
-    signo = Case(
-        When(sentido=Sentido.ENTRADA, then=-F("cantidad")),
-        default=F("cantidad"),
-        output_field=DecimalField(max_digits=24, decimal_places=10),
-    )
-    filas = movimientos.order_by().values("partida", "insumo").annotate(total=Sum(signo))
+    neto = Sum(_neto(F("cantidad"), _CANTIDAD, resta=Sentido.ENTRADA))
+    filas = movimientos.order_by().values("partida", "insumo").annotate(total=neto)
     return {(fila["partida"], fila["insumo"]): fila["total"] for fila in filas}
 
 
-def recibido_neto(obra, *, claves=None, al=None, hasta=None) -> dict[tuple[str, int], Decimal]:
+def recibido_neto(obra, *, claves=None, hasta=None) -> dict[tuple[str, int], Decimal]:
     """Lo recibido en el almacén de la obra por cada una de las que surte, por (clave, obra pk) y en
     unidad de Opus: sus recepciones menos lo devuelto a proveedor. Sin los traspasos ni los ajustes,
     que no son de ninguna, ni las entregas directas al frente: la entrada cuyo mismo origen la sacó
-    a una partida. Con `claves`, solo ellas. `al`: fecha local inclusiva; `hasta`: el instante, o la
-    expresión que lo dice en cada movimiento. Solo los pares con movimientos. Una consulta."""
-    recibidos = _recibidos(_registrados(obra, al=al))
+    a una partida. Con `claves`, solo ellas. `hasta`: el instante, o la expresión que lo dice en
+    cada movimiento. Solo los pares con movimientos. Una consulta."""
+    recibidos = _recibidos(_del_almacen(obra))
     if claves is not None:
         recibidos = recibidos.filter(existencia__clave__in=claves)
     if hasta is not None:
@@ -688,7 +679,7 @@ def entro_y_uso(obras, *, al: datetime.date) -> dict[tuple[str, int], EntroYUso]
     """De cada clave, lo que entró por cada una de `obras` y lo que usó («Lo que entró y lo que usó
     cada obra», arriba), hasta `al` inclusive, por (clave, obra pk). Solo los pares con algo que
     contar, aunque sume cero. Tres consultas, con pocos insumos y obras o con muchos."""
-    importe = F("cantidad") * F("costo_unitario")
+    lo_que_vale = F("cantidad") * F("costo_unitario")
     entrada, salida = Q(sentido=Sentido.ENTRADA), Q(sentido=Sentido.SALIDA)
     suyos = _hasta(Movimiento.objects.filter(obra__in=obras), al)
     tipo = ContentType.objects.get_for_model
@@ -699,7 +690,7 @@ def entro_y_uso(obras, *, al: datetime.date) -> dict[tuple[str, int], EntroYUso]
         .values_list("existencia__clave", "obra")
         .annotate(
             recibido=Sum("cantidad", filter=entrada),
-            costo=Sum(importe, filter=entrada, output_field=IMPORTE),
+            costo=Sum(lo_que_vale, filter=entrada, output_field=IMPORTE),
             devuelto=Sum("cantidad", filter=salida, default=CERO),
         )
     )
@@ -718,7 +709,7 @@ def entro_y_uso(obras, *, al: datetime.date) -> dict[tuple[str, int], EntroYUso]
         .values_list("existencia__clave", "obra")
         .annotate(
             de_cantidad=Sum(_neto(F("cantidad"), _CANTIDAD, resta=Sentido.ENTRADA)),
-            de_importe=Sum(_neto(importe, IMPORTE, resta=Sentido.ENTRADA)),
+            de_importe=Sum(_neto(lo_que_vale, IMPORTE, resta=Sentido.ENTRADA)),
         )
     ]
     for en_mas, *de_la_obra in partes:
@@ -981,7 +972,7 @@ def preparar_existencias(insumos) -> None:
     nadie borra el almacén de una obra que se conecta a otro (`almacenes.conectar`)."""
     if insumos:
         with transaction.atomic():
-            _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
+            _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, frozenset())
 
 
 def apartar_claves(almacen: Almacen, claves) -> None:
@@ -995,50 +986,53 @@ def apartar_claves(almacen: Almacen, claves) -> None:
     )
 
 
-def bloquear_para_publicar(obra, unidades: dict[str, str]) -> None:
+def bloquear_para_publicar(obra, unidades_nuevas: dict[str, str]) -> None:
     """Lo que toma quien publica en `obra`, con su presupuesto ya tomado y antes de comparar claves:
     su almacén (`almacenes.apartar`) y, por pk, sus insumos que pasarían a otra unidad de Opus con
-    `unidades` (las del archivo, por clave). Así espera a quien ya los está moviendo, que los
+    `unidades_nuevas` (las del archivo, por clave). Así espera a quien ya los está moviendo, que los
     comparte, y al comparar ve su movimiento aunque sea el primero de la clave; y quien los quiera
     mover espera a la publicación."""
     almacenes.apartar(obra)
-    suyos = Insumo.objects.filter(obra=obra, clave__in=unidades)
-    cambian = [i.pk for i in suyos if not unidad_de_opus.misma(i.unidad, unidades[i.clave])]
+    suyos = Insumo.objects.filter(obra=obra, clave__in=unidades_nuevas)
+    cambian = [i.pk for i in suyos if not unidad_de_opus.misma(i.unidad, unidades_nuevas[i.clave])]
     if cambian:
         tomados = Insumo.objects.select_for_update(no_key=True, of=("self",))
         list(tomados.filter(pk__in=cambian).order_by("pk"))
 
 
-def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:
-    """La unidad con los candados de `insumos` y `obras` ya tomados (`_CANDADOS`). Si falta alguna
-    existencia, la crea sin tener bloqueada ninguna y los vuelve a pedir; también si una obra cambió
-    de almacén mientras esperaba. A la segunda ya no puede pasar: tiene las ligas compartidas."""
+def _tomar(insumos, altas_en) -> UnidadDeTrabajo:
+    """La unidad con los candados de `insumos` y `altas_en` ya tomados (`_CANDADOS`). Si falta
+    alguna existencia, la crea sin tener bloqueada ninguna y los vuelve a pedir; también si una obra
+    cambió de almacén mientras esperaba. A la segunda ya no puede pasar: tiene las ligas
+    compartidas."""
     pares = {(insumo.obra_id, insumo.clave) for insumo in insumos}
-    otras = {obra.pk for obra in obras} - {obra for obra, _ in pares}
     altas = frozenset(obra.pk for obra in altas_en)
-    unidad = _bloquear(pares, otras, altas)
+    if altas and not pares:
+        raise RuntimeError(
+            "La unidad de trabajo del almacén se abre para dar de alta un insumo con el que se "
+            "copia: sin él no comparte los almacenes de `altas_en`."
+        )
+    unidad = _bloquear(pares, altas)
     if unidad is None:
-        _crear_las_que_falten(pares, otras, altas)
-        unidad = _bloquear(pares, otras, altas)
+        _crear_las_que_falten(pares, altas)
+        unidad = _bloquear(pares, altas)
     if unidad is None:
         raise RuntimeError(
-            f"No se pudo abrir la unidad de trabajo del almacén: {sorted(pares)}, {sorted(otras)}."
+            f"No se pudo abrir la unidad de trabajo del almacén: {sorted(pares)}, {sorted(altas)}."
         )
     return unidad
 
 
-def _bloquear(
-    pares: set[tuple[int, str]], otras: set[int], altas: frozenset[int]
-) -> UnidadDeTrabajo | None:
+def _bloquear(pares: set[tuple[int, str]], altas: frozenset[int]) -> UnidadDeTrabajo | None:
     """Toma las existencias de `pares` (obra, clave) y comparte sus insumos, también los de esas
-    claves en las `otras` obras, y los almacenes de `altas` (ya entre esas obras). None, sin
-    bloquear ninguna existencia, si alguna no existe todavía.
+    claves en las obras de `altas`, y los almacenes de estas. None, sin bloquear ninguna existencia,
+    si alguna no existe todavía.
 
     FOR NO KEY UPDATE en la existencia: forma en fila a quien la mueve o la ajusta sin detener a
     quien solo inserta algo que la referencia. FOR SHARE en el insumo: nadie le cambia la unidad de
     Opus mientras se mueve, y quien ya se la está cambiando (publicar) termina primero. En SQL
     directo: Django no trae FOR SHARE, y así abrir la unidad cuesta una consulta."""
-    obras = {obra for obra, _ in pares} | otras
+    obras = {obra for obra, _ in pares} | altas
     almacenes_de, existencias = {}, {}
     if pares:
         de, claves = zip(*sorted(pares), strict=True)
@@ -1057,25 +1051,20 @@ def _bloquear(
                 existencias[almacen, clave] = pk
         if any((almacenes_de.get(obra), clave) not in existencias for obra, clave in pares):
             return None
-    if sin_insumo := obras - almacenes_de.keys():  # solo una de `otras`: ninguna de esas claves
+    if sin_insumo := obras - almacenes_de.keys():  # solo una de `altas`: ninguna de esas claves
         almacenes_de |= almacenes.compartir(sin_insumo)
     if not obras <= almacenes_de.keys():
         return None
-    if altas and not pares:
-        almacenes.fijar(altas)
     return UnidadDeTrabajo(almacenes_de, existencias, altas)
 
 
-def _crear_las_que_falten(
-    pares: set[tuple[int, str]], otras: set[int], altas: frozenset[int] = frozenset()
-) -> None:
+def _crear_las_que_falten(pares: set[tuple[int, str]], altas: frozenset[int]) -> None:
     """Las existencias de `pares` (obra, clave) que no hay, por almacén y clave: quien crea la misma
     a la vez espera aquí, cuando todavía no tiene bloqueada ninguna, y el orden fijo evita que dos
     se crucen. A la obra que se quedó sin almacén le da el suyo (`almacenes.asegurar`). Los
     almacenes, antes, y a la vez los de `altas` (`almacenes.pedir`)."""
-    almacenes_de = almacenes.asegurar({obra for obra, _ in pares} | otras)
-    los_que_toca = {obra for obra, _ in pares} | altas
-    almacenes.pedir({almacenes_de[obra] for obra in los_que_toca}, para_dar_de_alta=bool(altas))
+    almacenes_de = almacenes.asegurar({obra for obra, _ in pares} | altas)
+    almacenes.pedir(set(almacenes_de.values()), para_dar_de_alta=bool(altas))
     Existencia.objects.bulk_create(
         [
             Existencia(almacen_id=almacen, clave=clave)

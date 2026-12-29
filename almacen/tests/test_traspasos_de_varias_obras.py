@@ -255,7 +255,7 @@ def test_el_destino_que_ya_no_puede_serlo_se_rechaza_con_un_mensaje(client, c, p
 
 
 @pytest.mark.parametrize("paso", ["desaparecio", "ya_es_el_propio", "cambio_de_obras"])
-def test_enviar_revisa_el_destino_con_los_candados_tomados(c, paso):
+def test_enviar_revisa_que_el_destino_siga_siendo_el_que_se_eligio(c, paso):
     """El destino como lo leyó la pantalla, ya cambiado cuando se envía."""
     norte = crear_obra("Torre Norte")
     destino = almacenes.de(norte)

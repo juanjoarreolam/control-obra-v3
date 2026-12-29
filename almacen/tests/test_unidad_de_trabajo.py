@@ -80,10 +80,11 @@ def test_la_unidad_comparte_la_liga_de_cada_obra_y_el_almacen_solo_si_da_de_alta
     se compara la unidad de la clave nueva. Siempre en una consulta."""
     arboleda, alameda = crear_obra(), crear_obra("Alameda")
     (cemento,) = _con_existencia(arboleda, almacenista, "MAT-CEM")
+    (de_alameda,) = _con_existencia(alameda, almacenista, "MAT-CEM")
 
     with (
         CaptureQueriesContext(connection) as sin_altas,
-        libro.unidad_de_trabajo([cemento], obras=[alameda]) as trabajo,
+        libro.unidad_de_trabajo([cemento, de_alameda]) as trabajo,
         pytest.raises(RuntimeError, match="dar de alta un insumo"),
     ):
         trabajo.exigir([cemento], altas_en=[alameda])
@@ -103,6 +104,20 @@ def test_la_unidad_comparte_la_liga_de_cada_obra_y_el_almacen_solo_si_da_de_alta
     # Después de las ligas y antes de las existencias (ADR 0010).
     assert con_su_almacen.index("FOR SHARE") < compartidos.start()
     assert compartidos.end() < con_su_almacen.index("FOR NO KEY UPDATE")
+
+
+@pytest.mark.django_db
+def test_para_dar_de_alta_un_insumo_la_unidad_se_abre_con_uno():
+    """Sin ninguno no compartiría el almacén, y nadie lo notaría hasta que entrara otra obra."""
+    alameda = crear_obra("Alameda")
+
+    with (
+        pytest.raises(RuntimeError, match="con el que se copia"),
+        libro.unidad_de_trabajo([], altas_en=[alameda]),
+    ):
+        pass
+    with libro.unidad_de_trabajo([]) as trabajo:  # control: recibir un traspaso del que nada llegó
+        trabajo.exigir([])
 
 
 @pytest.mark.django_db

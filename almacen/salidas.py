@@ -174,13 +174,13 @@ def registrar(
     lanza `doble_envio.YaSeEnvio` sin registrar nada, y si lo apartó otro, `doble_envio.Caduco`.
     Anota la salida, a la que lleva el segundo envío. Un rechazo deshace lo apartado. Sin token no
     aparta nada."""
-    obra_pk = insumo.obra_id if obra is None else obra.pk
-    doble_envio.apartar(token, formulario_de_la_salida_a_una_partida(obra_pk), quien)
+    obra = insumo.obra if obra is None else obra
+    doble_envio.apartar(token, formulario_de_la_salida_a_una_partida(obra.pk), quien)
     fichas = _hasta_el_tope(fotos)
-    _validar_partidas(obra_pk, [partida])
+    _validar_partidas(obra.pk, [partida])
     _validar_unidad(insumo, unidad)
     _validar_cantidad(cantidad)
-    de_las_fotos = _confirmar(obra_pk, fichas)
+    de_las_fotos = _confirmar(obra.pk, fichas)
     with _unidad_de_trabajo(insumo, obra) as trabajo:
         insumo = _el_de_la_obra(insumo, obra)
         salida = _sacar(
@@ -218,8 +218,8 @@ def registrar_envio(
     ({partida: cantidad}, en `unidad`), como las de `registrar` (también `obra`) y en ese orden,
     todas con el mismo `recibe`, la misma `nota` y las mismas `fotos`. Todo o nada: si una se
     rechaza, no queda ninguna (ni sus fotos). Entre todas no rebasan la existencia, según el libro
-    (`trabajo.en_fila`, con el insumo ya bloqueado, así que nadie la cambia mientras tanto): si
-    la cubren salvo el residuo de convertir, la última se lleva lo que queda.
+    (`trabajo.en_fila`, ya bloqueada, así que nadie la cambia mientras tanto): si la cubren salvo el
+    residuo de convertir, la última se lleva lo que queda.
 
     Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
     saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida y
@@ -228,21 +228,21 @@ def registrar_envio(
 
     `token`: el de su formulario (`formulario_de_la_salida_a_varios_conceptos`), que se aparta
     como en `registrar`. No anota nada: el segundo envío lleva a la lista de salidas de la obra."""
-    obra_pk = insumo.obra_id if obra is None else obra.pk
-    doble_envio.apartar(token, formulario_de_la_salida_a_varios_conceptos(obra_pk), quien)
+    obra = insumo.obra if obra is None else obra
+    doble_envio.apartar(token, formulario_de_la_salida_a_varios_conceptos(obra.pk), quien)
     fichas = _hasta_el_tope(fotos)
     if not cantidades:
         raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
     for cantidad in cantidades.values():
         _validar_cantidad(cantidad)
     _validar_unidad(insumo, unidad)
-    de_las_fotos = _confirmar(obra_pk, fichas)
+    de_las_fotos = _confirmar(obra.pk, fichas)
     with _unidad_de_trabajo(insumo, obra) as trabajo:
         insumo = _el_de_la_obra(insumo, obra)
         fila = trabajo.en_fila(insumo)
         _exigir_que_alcance(fila, insumo, cantidades.values(), unidad)
         partidas = list(cantidades)
-        _validar_partidas(obra_pk, partidas)
+        _validar_partidas(obra.pk, partidas)
         explosion = vigente.explosion_por_partida(partidas)
         cargado = trabajo.cargado_a(partidas, insumo)
         quien_recibe = _quien_recibe(recibe)
@@ -269,7 +269,7 @@ def registrar_envio(
 def _unidad_de_trabajo(insumo, obra):
     """La del insumo; si es de otra obra que la de la salida, abierta además para dar de alta la
     clave en `obra`."""
-    if obra is None or obra.pk == insumo.obra_id:
+    if obra.pk == insumo.obra_id:
         return libro.unidad_de_trabajo([insumo])
     return libro.unidad_de_trabajo([insumo], altas_en=[obra])
 
@@ -279,9 +279,9 @@ def _el_de_la_obra(insumo, obra) -> Insumo:
     liga de las dos obras y su almacén ya tomados: el suyo, que se da de alta si no lo tiene. El de
     la otra se relee para copiarlo: una publicación pudo cambiarlo mientras se esperaba. La unidad
     se compara con la que vio quien capturó: en ella escribió la cantidad."""
-    if obra is None or obra.pk == insumo.obra_id:
-        if almacenes.comun(insumo.obra_id):
-            _exigir_misma_unidad(insumo.obra_id, insumo)
+    if obra.pk == insumo.obra_id:
+        if almacenes.comun(obra):
+            _exigir_misma_unidad(obra, insumo)
         return insumo
     if len(set(almacenes.ligas([obra.pk, insumo.obra_id]).values())) != 1:
         raise SalidaRechazada(f"{insumo.descripcion} no es del almacén de {obra}.")
@@ -293,11 +293,8 @@ def _el_de_la_obra(insumo, obra) -> Insumo:
 def _exigir_misma_unidad(obra, insumo) -> None:
     """Que todas las obras del almacén de `obra` tengan la clave en la unidad de Opus de `insumo`:
     la existencia es una sola, y no hay cómo convertir lo que sale."""
-    if otro := claves.en_otra_unidad(obra, insumo):
-        raise SalidaRechazada(
-            f"{insumo.descripcion}: la clave {insumo.clave} está en {otro.unidad} en {otro.obra} y "
-            f"en {insumo.unidad} en {insumo.obra}; no se puede sacar."
-        )
+    if motivo := claves.por_la_otra_unidad(obra, insumo, "sacar"):
+        raise SalidaRechazada(motivo)
 
 
 def _exigir_que_alcance(fila: libro.SalidasEnFila, insumo, cantidades, unidad) -> None:

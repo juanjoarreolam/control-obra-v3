@@ -99,9 +99,10 @@ def ajustes_de_la_obra(request, obra_pk):
         .select_related("enviado_por")
     )
     importes = ajustes.importes(pendientes + resueltos) if ve_costos else {}
+    comun = almacenes.comun(obra)
     contexto = {
         "obra": obra,
-        "almacen": almacenes.como_se_llama(obra) if almacenes.comun(obra) else "",
+        "almacen": almacenes.como_se_llama(obra, comun) if comun else "",
         "solicita": solicita,
         "abierto": conteos.abierto(obra),
         "pendientes": _filas(request.user, pendientes, importes),
@@ -365,9 +366,10 @@ def _pantalla(
     enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
     ve_costos = acceso.en_su_almacen(acceso.VEN_COSTOS, request.user, conteo.obra)
     hechos = {a.insumo_id: a for a in conteo.ajustes.select_related("insumo")}
-    comun = conteo.inicial and almacenes.comun(obra) is not None
-    entran = conteos.entrantes(conteo) if comun else []
-    reparto = conteos.reparto(conteo) if comun and hechos else {}
+    comun = almacenes.comun(obra)
+    se_reparte = conteo.inicial and comun is not None
+    entran = conteos.entrantes(conteo) if se_reparte else []
+    reparto = conteos.reparto(conteo) if se_reparte and hechos else {}
     importes = conteos.importes(conteo) if ve_costos and hechos else None
     filas = []
     for r in renglones:
@@ -384,7 +386,7 @@ def _pantalla(
         )
         if fila.ajuste and importes is not None:
             fila.importe = importes.por_ajuste[fila.ajuste.pk]
-        if fila.ajuste and comun:
+        if fila.ajuste and se_reparte:
             suyas = reparto[fila.ajuste.pk]
             fila.partes = [_Parte(o, suyas[o.pk]) for o in entran if o.pk in suyas]
         filas.append(fila)
@@ -393,12 +395,12 @@ def _pantalla(
     volver, volver_a = _volver(conteo, request.user, obra)
     contexto = {
         "obra": obra,
-        "almacen": almacenes.como_se_llama(obra),
+        "almacen": almacenes.como_se_llama(obra, comun),
         "desde": acceso.desde(conteo.obra_id, obra),
         "conteo": conteo,
         # Solo si el almacén es común: para qué obras es, y si ya se había hecho otro.
         "entran": en_lista([o.nombre for o in entran]),
-        "es_otro": comun and not conteos.es_el_primero(conteo),
+        "es_otro": se_reparte and not conteos.es_el_primero(conteo),
         "volver": volver,
         "volver_a": volver_a,
         "captura": captura,

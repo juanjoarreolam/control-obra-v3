@@ -351,8 +351,10 @@ def test_quien_da_de_alta_con_altas_en_espera_a_publicar_y_ve_la_clave(
     """Lo que hacen la salida y el traspaso de una clave que la obra no tiene: abren la unidad con
     `altas_en` y ya dentro comparan contra todas las obras del almacén."""
 
+    varilla = _insumo(etapa_2, clave="MAT-VAR", unidad="TON")
+
     def da_de_alta():
-        with libro.unidad_de_trabajo([], altas_en=[etapa_1]):
+        with libro.unidad_de_trabajo([varilla], altas_en=[etapa_1]):
             return _unidades_del_cemento()
 
     publicacion, alta = hilos.la_segunda_espera(

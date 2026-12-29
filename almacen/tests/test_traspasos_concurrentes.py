@@ -1,6 +1,6 @@
 """Traspasos a la vez que otros movimientos de los mismos insumos, con el arnés de hilos: la
-operación se detiene al entrar a la unidad de trabajo del almacén, con sus insumos ya
-bloqueados."""
+operación se detiene al entrar a la unidad de trabajo del almacén, con sus existencias ya
+bloqueadas."""
 
 from decimal import Decimal as D
 from types import SimpleNamespace
@@ -15,6 +15,7 @@ from presupuesto import lotificacion, publicacion
 from presupuesto.models import Insumo
 from presupuesto.tests.utiles import (
     administrador_que_publica,
+    con_tabique_en_la_explosion,
     con_unidades_de_opus,
     publicar_sintetico,
 )
@@ -40,8 +41,9 @@ def _con_existencia(insumo, quien, cantidad="10"):
     return insumo
 
 
-def test_el_envio_bloquea_de_entrada_el_insumo_que_ya_existe_en_el_destino(almacenista, detenida):
-    """Así compara su unidad de Opus contra una fila que nadie cambia mientras tanto."""
+def test_el_envio_bloquea_de_entrada_la_existencia_de_la_clave_en_el_destino(almacenista, detenida):
+    """Así comparte también su insumo: compara la unidad de Opus contra una fila que nadie cambia
+    mientras tanto."""
     arboleda, alameda = crear_obra(), crear_obra("Alameda")
     cemento = _con_existencia(_insumo(arboleda), almacenista)
     cemento_de_alameda = _con_existencia(_insumo(alameda), almacenista)
@@ -142,3 +144,43 @@ def test_la_publicacion_que_cambia_la_unidad_en_el_destino_espera_al_envio_y_pre
     c.en_alameda.refresh_from_db()
     assert c.en_alameda.unidad == "bulto"
     assert libro.existencia(c.cemento) == D("9")
+
+
+# ───── Contra publicar en el origen ─────
+
+
+def test_el_envio_que_espera_a_la_publicacion_del_origen_da_de_alta_el_insumo_ya_cambiado(
+    almacenista, monkeypatch
+):
+    """Alameda no conoce el tabique: lo da de alta como quedó en Arboleda, y no como lo leyó la
+    pantalla."""
+    arboleda, alameda = crear_obra("Arboleda"), crear_obra("Alameda")
+    publicar_sintetico(arboleda, con_tabique_en_la_explosion())
+    presupuesto = arboleda.presupuestos.get()
+    tabique = Insumo.objects.get(obra=arboleda, clave="MAT-TAB")
+    _con_existencia(tabique, almacenista)
+    archivo = publicacion.subir(
+        administrador_que_publica(),
+        arboleda,
+        "arboleda.presupuesto.json.gz",
+        con_tabique_en_la_explosion(descripcion="Tabique nuevo", costo="9"),
+    )
+    ya_escribio = hilos.detener(monkeypatch, lotificacion, "que_vuelven")
+
+    publica, envia = hilos.la_segunda_espera(
+        ya_escribio,
+        lambda: publicacion.publicar(
+            archivo.subido_por,
+            archivo,
+            presupuesto=presupuesto,
+            resoluciones={"MAT-TAB": publicacion.TOMAR_LA_DEL_ARCHIVO},
+        ),
+        lambda: traspasos.enviar(
+            almacenista, arboleda, alameda, [traspasos.PorEnviar(tabique, D("1"))]
+        ),
+    )
+
+    publica.resultado()
+    suyo = envia.resultado().renglones.get().insumo_destino
+    assert (suyo.obra, suyo.clave) == (alameda, "MAT-TAB")
+    assert (suyo.descripcion, suyo.costo) == ("Tabique nuevo", D("9"))
