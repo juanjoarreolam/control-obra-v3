@@ -3,6 +3,7 @@ from django.urls import path
 from almacen import (
     views,
     views_ajustes,
+    views_almacenes,
     views_catalogo,
     views_salidas,
     views_traspasos,
@@ -13,6 +14,11 @@ app_name = "almacen"
 
 urlpatterns = [
     path("obra/<int:obra_pk>/existencias/", views.existencias, name="existencias"),
+    # El catálogo de almacenes (Administración).
+    path("almacenes/", views_almacenes.lista, name="almacenes"),
+    path("almacenes/<int:pk>/", views_almacenes.almacen, name="almacen"),
+    path("almacenes/<int:pk>/conectar/", views_almacenes.conectar, name="conectar_obra"),
+    path("almacenes/<int:pk>/separar/", views_almacenes.separar, name="separar_obra"),
     # El catálogo de unidades (General).
     path("catalogo-de-unidades/", views_catalogo.catalogo, name="catalogo"),
     path(
@@ -75,7 +81,7 @@ urlpatterns = [
     path("conteos/<int:pk>/descartar/", views_ajustes.descartar_conteo, name="descartar_conteo"),
     path("conteos/<int:pk>/autorizar/", views_ajustes.autorizar_conteo, name="autorizar_conteo"),
     path("conteos/<int:pk>/rechazar/", views_ajustes.rechazar_conteo, name="rechazar_conteo"),
-    # Inventario inicial (un conteo físico que fija las existencias de la obra al autorizarse).
+    # Inventario inicial (el conteo con que las obras en curso de un almacén fijan sus existencias).
     path(
         "obra/<int:obra_pk>/inventario-inicial/",
         views_ajustes.inventario_inicial,

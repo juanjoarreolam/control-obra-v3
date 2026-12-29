@@ -197,7 +197,9 @@ class Version(models.Model):
         default=dict,
         blank=True,
         help_text="Insumos con la misma clave y distinta unidad o descripción en otro "
-        "presupuesto de la obra: clave → «obra» (se conservó) o «archivo» (se tomó la nueva).",
+        "presupuesto de la obra: clave → «obra» (se conservó) o «archivo» (se tomó la nueva). En "
+        "otra unidad que en el almacén que comparte con otras obras: clave → «almacen:bulto» (se "
+        "conservó la del almacén, y en qué unidad quedó).",
     )
     publicada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"

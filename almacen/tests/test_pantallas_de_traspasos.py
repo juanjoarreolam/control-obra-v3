@@ -11,7 +11,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from almacen import libro, traspasos, unidades
+from almacen import almacenes, libro, traspasos, unidades
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from cuentas.tests.montos import muestra_monto
@@ -122,7 +122,7 @@ def test_el_almacenista_de_origen_envia_a_una_obra_en_la_que_no_tiene_rol(
         url,
         {
             **envio_al_abrir(client, url),
-            "destino": alameda.pk,
+            "destino": almacenes.de(alameda).pk,
             f"cantidad-{cemento.pk}": "20",
             f"unidad-{cemento.pk}": saco.pk,
             "nota": "Para la losa",
@@ -133,7 +133,7 @@ def test_el_almacenista_de_origen_envia_a_una_obra_en_la_que_no_tiene_rol(
     assert respuesta.status_code == 200
     assert libro.existencia(cemento) == D("2")
     (traspaso,) = traspasos.en_transito(arboleda)
-    assert traspaso.destino == alameda
+    assert traspaso.destino == almacenes.de(alameda)
     assert "En tránsito" in _texto(respuesta)
     assert "20 saco" in _texto(respuesta)
 
@@ -181,7 +181,7 @@ def test_el_envio_avisa_contra_lo_que_acepta_el_almacen_y_60_piezas_se_envian(
         url,
         {
             **envio_al_abrir(client, url),
-            "destino": alameda.pk,
+            "destino": almacenes.de(alameda).pk,
             f"cantidad-{piso.pk}": "60",
             f"unidad-{piso.pk}": pza.pk,
         },
@@ -233,7 +233,7 @@ def test_el_campo_de_un_insumo_que_no_es_un_pk_se_ignora_al_enviar(
     url = reverse("almacen:enviar_traspaso", args=[arboleda.pk])
     datos = {
         **envio_al_abrir(client, url),
-        "destino": alameda.pk,
+        "destino": almacenes.de(alameda).pk,
         f"cantidad-{cemento.pk}": "2",
         f"cantidad-{malo}": "5",
     }
@@ -262,7 +262,7 @@ def test_enviar_el_maximo_no_se_rechaza(client, obras, de_arboleda):
         url,
         {
             **envio_al_abrir(client, url),
-            "destino": alameda.pk,
+            "destino": almacenes.de(alameda).pk,
             f"cantidad-{cemento.pk}": maximos[str(bulto.pk)],
             f"unidad-{cemento.pk}": bulto.pk,
         },
@@ -279,7 +279,12 @@ def test_enviar_mas_de_la_existencia_se_rechaza_en_la_pantalla(client, obras, de
     url = reverse("almacen:enviar_traspaso", args=[arboleda.pk])
 
     respuesta = client.post(
-        url, {**envio_al_abrir(client, url), "destino": alameda.pk, f"cantidad-{cemento.pk}": "5"}
+        url,
+        {
+            **envio_al_abrir(client, url),
+            "destino": almacenes.de(alameda).pk,
+            f"cantidad-{cemento.pk}": "5",
+        },
     )
 
     assert respuesta.status_code == 200
@@ -307,7 +312,7 @@ def test_un_insumo_capturado_que_se_quedo_sin_existencia_rechaza_todo_el_envio(
         url,
         {
             **formulario,
-            "destino": alameda.pk,
+            "destino": almacenes.de(alameda).pk,
             f"cantidad-{cemento.pk}": "1",
             f"unidad-{cemento.pk}": "",
             f"cantidad-{varilla.pk}": "4",
@@ -338,7 +343,7 @@ def test_sin_cambios_de_existencia_se_envian_todos_los_insumos_capturados(
         url,
         {
             **envio_al_abrir(client, url),
-            "destino": alameda.pk,
+            "destino": almacenes.de(alameda).pk,
             f"cantidad-{cemento.pk}": "1",
             f"unidad-{cemento.pk}": "",
             f"cantidad-{varilla.pk}": "4",
@@ -368,7 +373,12 @@ def test_quien_no_edita_el_almacen_de_origen_no_envia(client, obras, de_arboleda
     lista = client.get(reverse("almacen:traspasos", args=[arboleda.pk]))
     formulario = client.get(url)
     envio = client.post(
-        url, {"destino": alameda.pk, f"cantidad-{cemento.pk}": "1", f"unidad-{cemento.pk}": ""}
+        url,
+        {
+            "destino": almacenes.de(alameda).pk,
+            f"cantidad-{cemento.pk}": "1",
+            f"unidad-{cemento.pk}": "",
+        },
     )
 
     assert lista.status_code == 200

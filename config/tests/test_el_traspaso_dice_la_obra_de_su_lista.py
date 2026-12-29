@@ -18,7 +18,7 @@ from html import unescape
 import pytest
 from django.urls import reverse
 
-from almacen import libro, traspasos
+from almacen import almacenes, libro, traspasos
 from almacen.unidades import Cantidad
 from compras.tests.utiles import arboleda
 from config.tests.menu import abierto, destinos_marcados, obra_de_la_barra, obra_del_menu
@@ -179,7 +179,7 @@ def test_tras_enviar_el_menu_sigue_en_el_origen(client, caso):
         url,
         {
             **envio,
-            "destino": caso.real_de_minas.pk,
+            "destino": almacenes.de(caso.real_de_minas).pk,
             f"cantidad-{arena.pk}": "0.5",
             f"unidad-{arena.pk}": "",
         },

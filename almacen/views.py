@@ -2,7 +2,9 @@
 con `VER_COSTOS`. «Otra unidad…» para dar de alta una unidad de compra desde aquí: la regla
 única (`almacen.acceso.da_de_alta_unidades`, en `almacen.otra_unidad.enlaces`). Abrir el
 inventario inicial: quien edita su familia (`almacen.acceso.INVENTARIO_INICIAL`). Existencias dice
-en qué va el de la obra: sin hacer, en captura, esperando autorización o hecho, con su fecha.
+en qué va el del almacén: sin hacer, en captura, esperando autorización o hecho, con su fecha.
+En un almacén que surte a varias obras, Existencias es la misma desde cualquiera de ellas y dice a
+cuáles surte; el permiso, el de ver los costos y el de editar son los de la obra de la dirección.
 «Buscar» (`q=`) es la de toda captura (`presupuesto.buscar_insumos`)."""
 
 from dataclasses import dataclass
@@ -11,13 +13,14 @@ from decimal import Decimal
 from django.forms import BoundField
 from django.shortcuts import get_object_or_404, render
 
-from almacen import conteos, libro, otra_unidad, unidades
+from almacen import almacenes, conteos, libro, otra_unidad, unidades
 from almacen.acceso import INVENTARIO_INICIAL, exigir_ver_almacen
 from almacen.cifras import cifra
 from almacen.forms import VER_EN, FormularioDeVerEn
 from almacen.models import INVENTARIO_INICIAL_HECHO, UnidadDeCompra
 from cuentas import enviados
 from cuentas.acciones import Accion
+from cuentas.listas import en_lista
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
@@ -41,7 +44,11 @@ def existencias(request, obra_pk):
     """Cada insumo con existencia, en unidad de Opus y en la unidad que se eligió en «Ver en»
     (`?u-<pk>=`, una por insumo; vacía, solo en la de Opus) o, sin elegir, en la última con que
     se movió en el almacén (`unidades.por_omision_del_almacen`). Con `?q=`, solo los que casan;
-    buscar no olvida las unidades elegidas, ni elegir una, lo buscado."""
+    buscar no olvida las unidades elegidas, ni elegir una, lo buscado.
+
+    Es un renglón por clave de todo el almacén, con el insumo que la representa ante la obra
+    (`almacenes.representante`): el de otra, si ella no tiene la clave. En qué unidad arranca es de
+    cada obra: la de una clave que no tiene, en la de Opus, aunque la otra la mueva en otra."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     exigir_ver_almacen(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
@@ -54,7 +61,7 @@ def existencias(request, obra_pk):
         request.GET,
         insumos=insumos,
         unidades=de_compra,
-        por_omision=unidades.por_omision_del_almacen(insumos),
+        por_omision=unidades.por_omision_del_almacen([i for i in insumos if i.obra_id == obra.pk]),
     )
     enlaces = otra_unidad.enlaces(request, insumos)
     costos = libro.costos_promedio(obra) if ve_costos else {}
@@ -79,8 +86,15 @@ def existencias(request, obra_pk):
             fila.costo_en_unidad = en_ella.costo_desde_opus(costos[insumo.pk]) if unidad else None
             fila.importe = cantidad * costos[insumo.pk]
         filas.append(fila)
+    comun = almacenes.comun(obra)
+    inicial_hecho = inicial is not None and inicial.estado in INVENTARIO_INICIAL_HECHO
+    abre_inventario = INVENTARIO_INICIAL.edita(request.user, obra)
+    # Solo a un almacén común le puede llegar otra obra en curso después de hacer el suyo.
+    ofrece_otro = comun and inicial_hecho and abre_inventario
     contexto = {
         "obra": obra,
+        "almacen_comun": comun,
+        "almacen": almacenes.como_se_llama(obra, comun),
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,
@@ -89,7 +103,10 @@ def existencias(request, obra_pk):
         "da_de_alta": any(enlaces.values()),
         "ve_costos": ve_costos,
         "inicial": inicial,
-        "inicial_hecho": inicial is not None and inicial.estado in INVENTARIO_INICIAL_HECHO,
-        "abre_inventario": INVENTARIO_INICIAL.edita(request.user, obra),
+        "inicial_hecho": inicial_hecho,
+        "abre_inventario": abre_inventario,
+        "otro_inventario_para": en_lista(
+            [o.nombre for o in conteos.por_las_que_se_hace_otro(obra)] if ofrece_otro else []
+        ),
     }
     return render(request, "almacen/existencias.html", contexto)

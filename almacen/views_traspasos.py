@@ -1,51 +1,76 @@
-"""Pantallas de traspasos. Ver: `VER_ALMACEN` o `EDITAR_ALMACEN` en el origen o en el destino.
-Enviar: `EDITAR_ALMACEN` en el origen (el destino es cualquier otra obra, aunque no se tenga rol
-en ella). Recibir: `EDITAR_ALMACEN` en el destino. Los costos, con `VER_COSTOS` en cualquiera de
-las dos."""
+"""Pantallas de traspasos. Lista y envío: con `VER_ALMACEN` o `EDITAR_ALMACEN` (el envío, con
+`EDITAR_ALMACEN`) en la obra desde la que se entra; el destino es cualquier otro almacén, aunque no
+se tenga rol en ninguna de sus obras. Por traspaso, basta el permiso en alguna de las obras que
+surte el almacén (`acceso.desde_cual`): verlo, `VER_ALMACEN` o `EDITAR_ALMACEN` en una de cualquiera
+de los dos; recibirlo, `EDITAR_ALMACEN` en una del destino; los costos, `VER_COSTOS` en una de
+cualquiera de los dos."""
 
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.forms import BoundField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
-from almacen import libro, otra_unidad, topes, traspasos, unidades
-from almacen.acceso import ALMACEN, ve_almacen
+from almacen import acceso, almacenes, libro, otra_unidad, topes, traspasos, unidades
+from almacen.acceso import ALMACEN, VEN_COSTOS
+from almacen.almacenes import Surtido
 from almacen.cifras import cifra
 from almacen.forms import FormularioDeEnvio, FormularioDeRecepcionDeTraspaso
-from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso
+from almacen.models import Almacen, RenglonDeTraspaso, TipoDeDocumento, Traspaso
 from cuentas import doble_envio, enviados
-from cuentas.acciones import Accion
-from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto.models import Insumo
 
 
+@dataclass
+class _EnLista:
+    """Un traspaso en la lista de una obra: `sale`, si lo envió su almacén."""
+
+    traspaso: Traspaso
+    origen: Surtido
+    destino: Surtido
+    sale: bool
+
+
 def lista(request, obra_pk):
-    """Los traspasos que la obra envió o le enviaron: primero los que están en tránsito."""
+    """Los traspasos que envió o recibe el almacén de la obra: primero los que están en tránsito."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = ALMACEN.exigir(request.user, obra)
     todos = list(traspasos.de_la_obra(obra))
+    lados = almacenes.surtidos({pk for t in todos for pk in (t.origen_id, t.destino_id)})
+    filas = [
+        _EnLista(
+            t,
+            lados[t.origen_id],
+            lados[t.destino_id],
+            sale=obra in lados[t.origen_id].obras,
+        )
+        for t in todos
+    ]
+    comun = almacenes.comun(obra)
     contexto = {
         "obra": obra,
-        "en_transito": [t for t in todos if t.en_transito],
-        "recibidos": [t for t in todos if not t.en_transito],
+        "almacen_comun": comun,
+        "a_otro": _a_otro(comun),
+        "en_transito": [f for f in filas if f.traspaso.en_transito],
+        "recibidos": [f for f in filas if not f.traspaso.en_transito],
         "envia": edita,
+        # Quien no comparte ni trata con quien comparte no nota que hay almacenes.
+        "entre_almacenes": any(lado.comun for lado in lados.values()),
     }
     return render(request, "almacen/traspasos.html", contexto)
 
 
 def enviar(request, obra_pk):
-    """Envía un traspaso desde `origen`. Su formulario lleva el token del registro común (ADR
-    0032): después del permiso, la pantalla pregunta por él antes que por la existencia y por los
-    insumos que el formulario mostró; si ya se envió, lleva al traspaso del primer envío con el
-    mensaje, sin validar nada más. Sin token, con uno ilegible o con el de otro formulario, se
-    vuelve a pintar con «caducó» entre los errores. Un rechazo se vuelve a pintar con el mismo
-    token y lo capturado, salvo que para entonces el formulario ya se haya enviado: un rechazo
-    nunca le gana al mensaje."""
+    """Envía un traspaso del almacén de `origen`, de todo lo que hay en él, a otro. Su formulario
+    lleva el token del registro común (ADR 0032): después del permiso, la pantalla pregunta por
+    él antes que por la existencia y por los insumos que el formulario mostró; si ya se envió,
+    lleva al traspaso del primer envío con el mensaje, sin validar nada más. Sin token, con uno
+    ilegible o con el de otro formulario, se vuelve a pintar con «caducó» entre los errores. Un
+    rechazo se vuelve a pintar con el mismo token y lo capturado, salvo que para entonces el
+    formulario ya se haya enviado: un rechazo nunca le gana al mensaje."""
     origen = get_object_or_404(Obra, pk=obra_pk)
     ALMACEN.exigir(request.user, origen, envia=True)
     token = request.POST.get("token")
@@ -59,12 +84,14 @@ def enviar(request, obra_pk):
     # («sale más de la existencia») en vez de perderse en silencio.
     mostrados = _mostrados(request.POST) if request.method == "POST" else cantidades
     insumos = list(
-        Insumo.objects.filter(pk__in=mostrados, obra=origen).order_by("descripcion", "clave")
+        Insumo.objects.filter(pk__in=mostrados, obra__in=almacenes.obras_del_de(origen))
+        .select_related("obra")
+        .order_by("descripcion", "clave")
     )
     unidades_por_insumo = unidades.por_insumo(insumos)
     form = FormularioDeEnvio(
         request.POST or None,
-        destinos=Obra.objects.exclude(pk=origen.pk),
+        destinos=almacenes.otros(origen),
         insumos=insumos,
         unidades=unidades_por_insumo,
         por_omision=unidades.por_omision(insumos, TipoDeDocumento.ENVIO_DE_TRASPASO),
@@ -81,6 +108,7 @@ def enviar(request, obra_pk):
                     form.cleaned_data["destino"],
                     form.por_enviar(),
                     nota=form.cleaned_data["nota"],
+                    surtia=form.surtia,
                     token=form.cleaned_data["token"],
                 )
             except doble_envio.YaSeEnvio as ya:
@@ -89,14 +117,18 @@ def enviar(request, obra_pk):
                 form.add_error(None, str(caduco))
             except (traspasos.TraspasoRechazado, libro.MovimientoRechazado) as error:
                 form.add_error(None, str(error))
+                # El destino pudo cambiar después de leer el formulario.
+                form.ofrecer(almacenes.otros(origen))
             else:
-                messages.success(request, f"{traspaso} enviado a {traspaso.destino}.")
-                return redirect(_liga_desde(traspaso.pk, traspaso.origen))
+                _, destino = _lados(traspaso)
+                messages.success(request, f"{traspaso} enviado a {destino}.")
+                return redirect(_liga_desde(traspaso.pk, origen))
         # Antes de volver a pintar el rechazo: si otro envío del mismo formulario terminó mientras
         # tanto, el mensaje le gana.
         ya = doble_envio.preguntar(token, formulario)
         if isinstance(ya, doble_envio.YaSeEnvio):
             return _al_traspaso_ya_enviado(request, ya, origen)
+    cantidades = _por_insumo(cantidades, insumos)
     enlaces = otra_unidad.enlaces(request, insumos)
     filas = [
         _fila(
@@ -109,13 +141,33 @@ def enviar(request, obra_pk):
         )
         for insumo, cantidad, unidad in form.filas()
     ]
+    comun = almacenes.comun(origen)
     contexto = {
         "obra": origen,
+        "almacen_comun": comun,
+        "a_otro": _a_otro(comun),
+        "las_que_surte": almacenes.las_que_surte(comun) if comun else "",
         "form": form,
         "filas": filas,
         "da_de_alta_unidades": any(enlaces.values()),
     }
     return render(request, "almacen/enviar_traspaso.html", contexto)
+
+
+def _a_otro(comun: Almacen | None) -> str:
+    """A dónde se dice que envía una obra, según `almacenes.comun`: quien no comparte almacén no
+    nota que hay almacenes."""
+    return "otro almacén" if comun else "otra obra"
+
+
+def _por_insumo(existencias: dict[int, Decimal], insumos: list[Insumo]) -> dict[int, Decimal]:
+    """`existencias` (`libro.existencias`) con las llaves de `insumos`: en un almacén común, el que
+    representa a una clave pudo cambiar desde que se abrió la pantalla."""
+    if all(insumo.pk in existencias for insumo in insumos):
+        return existencias
+    claves = Insumo.objects.filter(pk__in=existencias).values_list("clave", "pk")
+    hay = {clave: existencias[pk] for clave, pk in claves}
+    return {insumo.pk: hay.get(insumo.clave, Decimal(0)) for insumo in insumos}
 
 
 def _al_traspaso_ya_enviado(request, ya: doble_envio.YaSeEnvio, origen: Obra):
@@ -169,30 +221,44 @@ class _Renglon:
 
 def traspaso(request, pk):
     elegido = _traspaso(pk)
-    if not (ve_almacen(request.user, elegido.origen) or ve_almacen(request.user, elegido.destino)):
-        raise PermissionDenied
+    lados = [elegido.destino, elegido.origen]
+    pedida = request.GET.get("obra")
+    obra = acceso.exigir_desde_cual(ALMACEN.quien_abre, request.user, lados, pedida)
+    origen, destino = _lados(elegido)
     renglones = _renglones(request.user, elegido)
+    recibe = None
+    if elegido.en_transito:
+        recibe = acceso.desde_cual(ALMACEN.quien_edita, request.user, lados[:1], pedida)
     contexto = {
-        "obra": _obra_de_la_liga(request, elegido),
+        "obra": obra,
         "traspaso": elegido,
+        "origen": origen,
+        "destino": destino,
+        "lista_del_origen": _su_lista(request.user, origen, obra),
+        "lista_del_destino": _su_lista(request.user, destino, obra),
         "renglones": renglones,
         # Con faltante, la nota de recepción es el motivo (`traspasos.recibir`).
         "con_faltante": any(r.renglon.faltante for r in renglones),
-        "recibe": elegido.en_transito
-        and puede(request.user, Accion.EDITAR_ALMACEN, elegido.destino),
+        "recibir": recibe and traspasos.enlace_para_recibir(elegido.pk, destino, recibe),
     }
     return render(request, "almacen/traspaso.html", contexto)
 
 
 def recibir(request, pk):
     elegido = _traspaso(pk)
-    exigir(request.user, Accion.EDITAR_ALMACEN, elegido.destino)
+    obra = acceso.exigir_desde_cual(
+        ALMACEN.quien_edita, request.user, [elegido.destino], request.GET.get("obra")
+    )
     if not elegido.en_transito:
         messages.info(request, f"El {elegido} ya se recibió.")
-        return redirect(_liga_desde(elegido.pk, elegido.destino))
+        return redirect(_liga_desde(elegido.pk, obra))
+    origen, destino = _lados(elegido)
+    entre_almacenes = origen.comun or destino.comun
     renglones = _renglones(request.user, elegido)
     form = FormularioDeRecepcionDeTraspaso(
-        request.POST or None, renglones=[r.renglon for r in renglones]
+        request.POST or None,
+        renglones=[r.renglon for r in renglones],
+        entre_almacenes=entre_almacenes,
     )
     if request.method == "POST" and form.is_valid():
         try:
@@ -202,25 +268,39 @@ def recibir(request, pk):
         except (traspasos.TraspasoRechazado, libro.MovimientoRechazado) as error:
             form.add_error(None, str(error))
         else:
-            messages.success(request, f"{elegido} recibido en {elegido.destino}.")
-            return redirect(_liga_desde(elegido.pk, elegido.destino))
-    filas = [(r, form.campo(r.renglon)) for r in renglones]
-    contexto = {"traspaso": elegido, "form": form, "filas": filas}
+            messages.success(request, f"{elegido} recibido en {destino}.")
+            return redirect(_liga_desde(elegido.pk, obra))
+    contexto = {
+        "obra": obra,
+        "traspaso": elegido,
+        "origen": origen,
+        "destino": destino,
+        "entre_almacenes": entre_almacenes,
+        "form": form,
+        "filas": [(r, form.campo(r.renglon)) for r in renglones],
+    }
     return render(request, "almacen/recibir_traspaso.html", contexto)
 
 
-def _obra_de_la_liga(request, elegido: Traspaso) -> Obra | None:
-    """La obra que la liga trae en `?obra=`, si es el origen o el destino del traspaso: la de la
-    lista de donde se viene, que el menú pinta si el usuario la ve. Sin ella, ninguna, y el menú
-    toma su respaldo (`config.navegacion`). La ponen `_liga_desde`, la liga de cada traspaso en
-    `_traspaso_en_lista.html` y la miga de `recibir_traspaso.html`."""
-    pk = request.GET.get("obra")
-    return next((o for o in (elegido.origen, elegido.destino) if str(o.pk) == pk), None)
+def _lados(elegido: Traspaso) -> tuple[Surtido, Surtido]:
+    """Su origen y su destino, cada uno con las obras que surte."""
+    lados = almacenes.surtidos([elegido.origen_id, elegido.destino_id])
+    return lados[elegido.origen_id], lados[elegido.destino_id]
+
+
+def _su_lista(usuario, lado: Surtido, mira: Obra) -> Obra:
+    """La obra de `lado` cuya lista de traspasos se liga: desde la que se mira, si es de ese lado;
+    si no, la primera donde la abre."""
+    if mira in lado.obras:
+        return mira
+    if not lado.comun:
+        return lado.obras[0]
+    return acceso.desde_cual(ALMACEN.quien_abre, usuario, [lado.almacen]) or lado.obras[0]
 
 
 def _liga_desde(traspaso_pk: int, obra: Obra) -> str:
-    """La liga al traspaso desde `obra`, una de sus dos: la lleva en `?obra=`, que lee
-    `_obra_de_la_liga`."""
+    """La liga al traspaso vista desde `obra`, una de las de sus dos almacenes: la lleva en
+    `?obra=`, la de la lista de donde se viene, que es la que pinta el menú."""
     return f"{reverse('almacen:traspaso', args=[traspaso_pk])}?obra={obra.pk}"
 
 
@@ -231,8 +311,9 @@ def _traspaso(pk) -> Traspaso:
 
 
 def _renglones(usuario, elegido: Traspaso) -> list[_Renglon]:
-    ve_costos = puede(usuario, Accion.VER_COSTOS, elegido.origen) or puede(
-        usuario, Accion.VER_COSTOS, elegido.destino
+    ve_costos = any(
+        acceso.en_el_almacen(VEN_COSTOS, usuario, lado)
+        for lado in (elegido.origen, elegido.destino)
     )
     fuera = traspasos.fuera_de_presupuestos(elegido)
     filas = []

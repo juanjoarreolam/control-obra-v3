@@ -7,7 +7,7 @@ Gestión interna de las obras de la constructora: lo que ocurre después de pres
 ### Obra y presupuesto
 
 **Obra**:
-Un desarrollo físico contratado, con un único almacén en sitio, que agrupa uno o varios presupuestos; todo lo demás cuelga de una obra.
+Un desarrollo físico contratado, surtido por un único almacén en sitio, que agrupa uno o varios presupuestos. Cada obra nace con su almacén; ese almacén puede surtir también a otras obras. Todo lo demás cuelga de una obra, salvo lo que es del almacén: sus existencias, sus traspasos, sus ajustes y sus conteos.
 _Avoid_: Proyecto, contrato (una obra puede tener varios **contratos**)
 
 **Ficha de la obra**:
@@ -217,7 +217,7 @@ Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar,
 _Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
 
 **Administrador**:
-Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app, y es el único que cambia o quita el RFC de un proveedor validado. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos. En «Pedidos por facturar» ve el proveedor, las cantidades y las facturas con sus importes, no los precios del pedido. Puede darse a sí mismo el rol Dirección: no se impide, pero quienes ya la tienen reciben un aviso. Quitarle permisos a un rol que tiene un superusuario o un usuario staff solo lo hace un superusuario; agregárselos o cambiarle el nombre, cualquier administrador.
+Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app, y es el único que cambia o quita el RFC de un proveedor validado. Al publicar ve los costos de los conflictos de clave (también los de otra obra del mismo almacén), y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos. En «Pedidos por facturar» ve el proveedor, las cantidades y las facturas con sus importes, no los precios del pedido. Puede darse a sí mismo el rol Dirección: no se impide, pero quienes ya la tienen reciben un aviso. Quitarle permisos a un rol que tiene un superusuario o un usuario staff solo lo hace un superusuario; agregárselos o cambiarle el nombre, cualquier administrador.
 
 **Dirección**:
 Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto. Recibe un aviso, sin montos, cuando alguien recibe Dirección u otro rol que autoriza algo donde ya la tiene, cuando a un rol asignado en sus obras se le agrega una autorización, cuando a alguien le quitan Dirección o lo dan de baja teniéndola en sus obras, cuando reactivan a quien conserva en sus obras Dirección u otro rol que autoriza algo, cuando se restablece la contraseña de alguien con rol en sus obras y cuando cambia el umbral de una de sus obras; nunca del que hizo él mismo. Un rol que solo ve costos no avisa.
@@ -279,7 +279,7 @@ Solicitud de insumos que un residente envía a compras para una obra. Cada rengl
 _Avoid_: Solicitud, pedido (así le dicen en obra; en la app el pedido es el de compras al proveedor)
 
 **Requisición propuesta**:
-Requisición que la app arma desde el programa de suministros de una semana, a lo más una por obra y semana y sin dueño, con cada insumo cargado a las partidas de control y lotes de las actividades que lo piden y con cantidad = necesidad de la semana − existencia − pedido sin recibir. Se edita como un borrador, salvo los cargos de lo propuesto, mostrando junto a cada renglón lo que el programa propuso; si el programa cambia, se regenera descartando las ediciones. Enviada, es una requisición como cualquier otra con origen «programa».
+Requisición que la app arma desde el programa de suministros de una semana, a lo más una por obra y semana y sin dueño, con cada insumo cargado a las partidas de control y lotes de las actividades que lo piden y con cantidad = necesidad de la semana − existencia − pedido sin recibir. En una obra que comparte almacén la existencia no se resta (las obras contarían con el mismo material): cada insumo enseña cuánto hay en el almacén común y el residente decide. Se edita como un borrador, salvo los cargos de lo propuesto, mostrando junto a cada renglón lo que el programa propuso; si el programa cambia, se regenera descartando las ediciones. Enviada, es una requisición como cualquier otra con origen «programa».
 _Avoid_: Requisición automática, borrador del programa
 
 **Bolsa de la obra**:
@@ -470,18 +470,18 @@ _Avoid_: Aviso, alerta, discrepancia
 ### Almacén
 
 **Almacén**:
-El inventario físico de una obra; los pedidos se entregan directo en él y abastece a todos los presupuestos de la obra.
-_Avoid_: Almacén central (no existe)
+La bodega en sitio, con su nombre, que surte a una obra o a varias; los pedidos se entregan directo en ella y abastece a todos los presupuestos de sus obras. Nace con su obra y con su nombre. Las obras que surte un mismo almacén comparten sus existencias y su costo promedio, y cada una conserva sus recepciones, sus salidas y su consumo. En un almacén cada clave se lleva en una sola unidad de Opus: ni conectar una obra ni publicar un presupuesto meten otra. Quien administra obras **conecta** una obra al almacén de otra, o la **separa** y le vuelve a tocar el suyo, solo mientras la obra no tenga historia en su almacén; el almacén que se queda sin obras desaparece.
+_Avoid_: Almacén central (el almacén está en sitio: uno común es el de las obras que comparten la bodega)
 
 **Existencia**:
-Cantidad de un insumo en el almacén de una obra, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que se movió en el almacén). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
+Cantidad de una clave de insumo en un almacén, una sola aunque surta a varias obras que tengan esa clave, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que la movió la obra desde la que se mira; si no la ha movido en ninguna, solo en la de Opus). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
 _Avoid_: Stock, inventario (a secas)
 
 **Costo promedio**:
-Costo ponderado de un insumo en el almacén de una obra, con el que se valúan sus existencias, salidas, traspasos y ajustes.
+Costo ponderado de una clave de insumo en un almacén, el mismo para todas las obras que surte, con el que se valúan sus existencias, salidas, traspasos y ajustes.
 
 **Imputación**:
-La partida de control y el lote a los que se carga un movimiento del almacén, fijados el día que se registra: no cambian si una versión mueve la partida a otro lote. Vacía, el movimiento es de la obra.
+La partida de control y el lote a los que se carga un movimiento del almacén, fijados el día que se registra: no cambian si una versión mueve la partida a otro lote. Vacía, el movimiento no se carga a ninguna partida: es de la obra (una recepción, una devolución a proveedor) o del almacén (un traspaso, un ajuste, un conteo).
 _Avoid_: cargo (es si una partida admite cargos)
 
 **Salida**:
@@ -495,21 +495,21 @@ Regreso del material sobrante del frente al almacén; resta de la partida de con
 Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a quedar por pedir salvo lo que consume el excedente del pedido. Lo devuelto de un insumo del pedido se descuenta de sus renglones en el orden inverso al de la recepción.
 
 **Traspaso**:
-Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización. Si de algún renglón llega menos de lo enviado, quien recibe escribe por qué (es obligatorio) y se avisa a quienes autorizan ajustes en la obra que lo envió; el faltante no se vuelve ajuste.
+Envío de material de un almacén a otro, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización. Entre dos obras que surte el mismo almacén no hay traspaso: el material ya es de las dos. Lo recibido entra a la existencia común del destino y no es consumo de ninguna obra. Si de algún renglón llega menos de lo enviado, quien recibe escribe por qué (es obligatorio) y se avisa a quienes autorizan ajustes en alguna obra del almacén que lo envió; el faltante no se vuelve ajuste.
 
 **Ajuste de inventario**:
-Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse.
+Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse. Es del almacén, no de una obra: si surte a varias, se ve desde todas, lo autoriza quien puede en cualquiera de ellas y no es costo de ninguna. Un insumo no tiene dos por autorizar a la vez en el mismo almacén. Lo que nunca ha entrado entra al costo de Opus de la obra desde la que se pidió.
 _Avoid_: Ajuste (a secas)
 
 **Compras previas**:
-Lo que se compró para una obra en curso antes de su fecha de corte, capturado como saldo inicial sin pedidos ni pagos; descuenta del saldo por requisitar y cuenta en el consumo de antes de la app, en su partida de control y lote cuando los lleva y, si no, sin partida de control. Lo que de ellas seguía en el almacén al cerrar el inventario inicial (el sobrante) no cuenta en ese consumo: cuenta cuando sale.
+Lo que se compró para una obra en curso antes de su fecha de corte, capturado como saldo inicial sin pedidos ni pagos; descuenta del saldo por requisitar y cuenta en el consumo de antes de la app, en su partida de control y lote cuando los lleva y, si no, sin partida de control. Lo que de ellas seguía en el almacén al cerrar el inventario inicial (el sobrante, o la parte que tocó a la obra si el almacén surte a varias) no cuenta en ese consumo: cuenta cuando sale.
 _Avoid_: Pedidos históricos
 
 **Conteo físico**:
-Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia que se alcanza a ver en pantalla se vuelve un ajuste de inventario y el conteo se autoriza completo. Sin diferencias se cierra solo. El inventario inicial se captura y se autoriza igual.
+Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia que se alcanza a ver en pantalla se vuelve un ajuste de inventario y el conteo se autoriza completo. Sin diferencias se cierra solo. Es del almacén: hay uno abierto a la vez, el mismo desde todas las obras que surte, y basta el permiso en una para capturarlo o autorizarlo, pero quien lo abrió, lo contó o lo envió no lo autoriza con el permiso de otra (Dirección en alguna, sí). El inventario inicial se captura y se autoriza igual.
 
 **Inventario inicial**:
-Captura de lo que de verdad hay en el almacén con la que una obra en curso fija sus existencias en una fecha, una sola vez. Se captura y se envía como un conteo físico y, como él, se autoriza una sola vez: cambia las existencias y los costos de toda la obra, así que lleva segunda firma. Sin diferencias se cierra solo. Al autorizarse, el faltante contra lo registrado se toma como consumo previo, cargado a la obra sin partida, y el sobrante entra al precio de las compras previas (o al costo de Opus si no las hay), el mismo con que lo ve quien lo autoriza. En un insumo con compras previas el sobrante es material de ellas: el reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado. Su fecha es la de la autorización (o la del cierre, sin diferencias); desde entonces toda salida se registra. Uno rechazado no cuenta como el de la obra: se puede hacer otro.
+Captura de lo que de verdad hay en el almacén con la que las obras en curso que surte fijan sus existencias en una fecha, una sola vez. Se captura y se envía como un conteo físico y, como él, se autoriza una sola vez: cambia las existencias y los costos de todas ellas, así que lleva segunda firma. Sin diferencias se cierra solo. Al autorizarse, el faltante contra lo registrado se toma como consumo previo, sin partida, y el sobrante entra al precio de las compras previas (o al costo de Opus si no las hay), el mismo con que lo ve quien lo autoriza. En un insumo con compras previas el sobrante es material de ellas: el reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado. Si entran varias obras, cada diferencia se reparte entre ellas y sus partes quedan fijas al autorizarlo: el sobrante, según la cantidad que cada una compró antes (el de lo que ninguna compró no se descuenta a nadie), y el faltante, según lo que cada una había recibido en el almacén hasta que se contó (si ninguna recibió, en partes iguales). A ninguna se le descuenta más de lo que compró: lo que rebasa se descuenta a las demás. Si después se conecta al almacén una obra con compras previas, se hace otro para ella: solo se reparte el sobrante de lo que ella compró, y lo demás es un ajuste del almacén que no es costo de ninguna obra. Su fecha es la de la autorización (o la del cierre, sin diferencias); desde entonces toda salida se registra. Uno rechazado no cuenta: se puede hacer otro.
 
 ### Ejecución y cobro
 
@@ -662,7 +662,7 @@ Los insumos que pide el programa semanal, semana por semana: la explosión de ca
 ### Reportes
 
 **Reporte de costo**:
-Consulta por obra que compara el costo real contra el presupuesto ganado, en tres vistas: la obra (por tipo de insumo, con el cuadre del almacén), cada partida de control (filtrable por lote) y cada semana de la obra (con acumulados y una primera fila con lo de antes de la app). Se calcula al consultar, con la versión vigente, acumulado a una fecha que elige quien consulta; se exporta a Excel. Lo ven dirección, control de obra y contabilidad; exige ver costos, y quien no ve la bolsa lo lee sin ella.
+Consulta por obra que compara el costo real contra el presupuesto ganado, en tres vistas: la obra (por tipo de insumo, con el cuadre del almacén y, si comparte almacén, Material entre obras), cada partida de control (filtrable por lote) y cada semana de la obra (con acumulados y una primera fila con lo de antes de la app). Se calcula al consultar, con la versión vigente, acumulado a una fecha que elige quien consulta; se exporta a Excel. Lo ven dirección, control de obra y contabilidad; exige ver costos, y quien no ve la bolsa lo lee sin ella. El cuadre de un almacén que surte a varias obras es de todas ellas, y solo lo lee quien ve costos en todas; los demás leen aparte lo pagado de los pedidos de la obra.
 _Avoid_: Reporte físico-financiero (sin cobro al cliente son las mismas dos curvas), costos (a secas)
 
 **Bolsa de indirectos**:
@@ -697,8 +697,12 @@ Los tres renglones en que el reporte de costo junta los tipos de recurso de Opus
 _Avoid_: Tipo de recurso (es el de Opus, con el que se filtra la explosión de insumos)
 
 **Consumo**:
-El material que salió del almacén a una partida de control en un lote, valuado a costo promedio, menos lo que volvió por devolución al almacén; más las compras previas, en su partida de control y lote cuando los llevan, y, sin partida de control, el faltante del inventario inicial y las compras previas que no la llevan. De las compras previas, con partida o sin ella, se descuenta lo que seguía en el almacén al cerrar el inventario inicial, que cuenta cuando sale. Cuadra con lo comprado: comprado más compras previas, traspasos y ajustes, menos lo que queda en almacén, es lo consumido; ni el faltante del inventario inicial ni el sobrante que se descuenta de las compras previas son ajustes.
+El material que salió del almacén a una partida de control en un lote, valuado a costo promedio, menos lo que volvió por devolución al almacén; más las compras previas, en su partida de control y lote cuando los llevan, y, sin partida de control, el faltante del inventario inicial (la parte de la obra, si se repartió) y las compras previas que no la llevan. De las compras previas, con partida o sin ella, se descuenta lo que seguía en el almacén al cerrar el inventario inicial, que cuenta cuando sale. Cuadra con lo comprado: comprado más compras previas, traspasos y ajustes, menos lo que queda en almacén, es lo consumido (en un almacén que surte a varias obras, por todas ellas juntas); ni el faltante del inventario inicial que es consumo de una obra ni el sobrante que se descuenta de las compras previas son ajustes.
 _Avoid_: Salidas (es el registro), gasto de material
+
+**Material entre obras**:
+En una obra que comparte almacén, la parte del reporte de costo que dice por insumo y obra, en cantidad y en importe, cuánto **entró** por ella (lo recibido de sus pedidos en el almacén menos lo devuelto a proveedor, al precio medio de lo que ella recibió, más su parte del sobrante del inventario inicial), cuánto **usó** (sus salidas menos sus devoluciones al almacén, más su parte del faltante) y cuánto **tomó** (lo que usó de más sobre lo que entró por ella, nunca menos de cero, al costo promedio de lo que usó). Lo que le sobra de un insumo no tapa lo que tomó de otro, y no se dice de qué obra lo tomó, porque el material de un almacén común no se distingue. Lo que llegó directo al frente no pasa por el almacén y no cuenta. Es información: no cambia el costo de ninguna obra. Cada quien ve solo los renglones de las obras donde ve costos.
+_Avoid_: Traspaso (es entre almacenes distintos y se registra), préstamo, deuda entre obras
 
 **Devengado de contratista**:
 Lo que un contratista ya ganó por su avance, estimado o no: el precio de cada posición de su alcance por el incremento de su avance desde su avance base, sin IVA; es lo mismo que la app propone en su estimación de subcontrato. Es el costo real de los subcontratos y destajos; lo estimado y lo pagado se muestran a su lado.

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load rotulos %}
+{% load del_almacen %}
 
 {% block titulo %}Ajustes de inventario · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -22,6 +23,7 @@
   <div class="titulo">
     <h1>Ajustes de inventario</h1>
     {% de_toda_la_obra obra %}
+    {% if almacen %}<p class="titulo__meta" data-almacen><span>{{ almacen }}</span></p>{% endif %}
     <p class="tenue">Un ajuste no cambia las existencias hasta que se autoriza. Un conteo físico arma un ajuste por cada diferencia y se autoriza completo.</p>
   </div>
 
@@ -39,8 +41,8 @@
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' abierto.pk %}">{{ abierto|capfirst }}</a></td>
+            <tr data-conteo-abierto>
+              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' abierto.pk %}{{ abierto.obra_id|desde:obra }}">{{ abierto|capfirst }}</a></td>
               <td class="celda--estado"><span class="etiqueta etiqueta--{{ abierto.estado }}">{{ abierto.get_estado_display }}</span></td>
             </tr>
           </tbody>
@@ -130,7 +132,7 @@
           <tbody>
             {% for c in conteos %}
               <tr data-conteo="{{ c.pk }}">
-                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}">{{ c|capfirst }}</a></td>
+                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}{{ c.obra_id|desde:obra }}">{{ c|capfirst }}</a></td>
                 <td class="celda--estado"><span class="etiqueta etiqueta--{{ c.estado }}">{{ c.get_estado_display }}</span></td>
               </tr>
             {% endfor %}

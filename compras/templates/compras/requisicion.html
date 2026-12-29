@@ -116,7 +116,9 @@
                   {% if cancela %}<button type="button" class="boton boton--secundario" popovertarget="cancelar-insumo" data-cancelar-insumo>Cancelar lo por pedir</button>{% endif %}
                 </div>
                 {% endif %}{% endif %}
-              </div>
+              </div>{% if sin_restar %}
+              {% comment %}La propuesta que se generó sin restar la existencia (`propuestas.sin_restar`): cuánto hay hoy.{% endcomment %}
+              <p class="mensaje mensaje--info" data-existencia-sin-restar>{{ sin_restar.nota }}</p>{% endif %}
               {% if edicion %}
                 {% if edicion.non_field_errors %}<p class="mensaje mensaje--error" role="alert" data-error-de-la-edicion>{{ edicion.non_field_errors|join:" " }}</p>{% endif %}
                 <div class="por-insumo__motivo" data-motivo>{{ edicion.motivo.as_field_group }}</div>

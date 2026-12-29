@@ -8,14 +8,15 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import ajustes, conteos, libro, unidades
+from almacen import ajustes, almacenes, conteos, libro, unidades
 from almacen.models import Ajuste, Conteo, EstadoDeAjuste, EstadoDeConteo
+from almacen.tests.almacen_comun import compartir
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, etiqueta, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -97,6 +98,38 @@ def test_se_elige_el_insumo_a_ajustar_entre_las_existencias_o_buscandolo(
     assert reverse("almacen:solicitar_ajuste", args=[cemento.pk]) in sin_buscar
     assert reverse("almacen:solicitar_ajuste", args=[malla.pk]) not in sin_buscar
     assert reverse("almacen:solicitar_ajuste", args=[malla.pk]) in buscando
+
+
+@pytest.mark.parametrize("en_el_conteo", [False, True])
+def test_el_buscador_dice_del_almacen_solo_si_surte_a_varias_obras(
+    client, arboleda, almacenista, en_el_conteo
+):
+    """Al elegir qué se ajusta y al agregar al conteo: busca en todo el almacén, y quien no comparte
+    el suyo lee «de la obra»."""
+    _con_existencia(arboleda, almacenista, "10")
+    client.force_login(almacenista)
+    url = (
+        reverse("almacen:agregar_al_conteo", args=[conteos.crear(almacenista, arboleda).pk])
+        if en_el_conteo
+        else reverse("almacen:nuevo_ajuste", args=[arboleda.pk])
+    )
+
+    def dice() -> tuple[str, str]:
+        pagina = client.get(url, {"q": "cem"}).text
+        buscador = re.search(r'aria-label="([^"]*)"', etiqueta(pagina, "#q"))[1]
+        return texto(elemento(pagina, "[data-que-insumos]")), buscador
+
+    assert dice() == (
+        "Insumos de la obra que coinciden con «cem».",
+        "Buscar en los insumos de la obra",
+    )
+
+    compartir(arboleda, crear_obra("Bosques Arboleda, Segunda Sección"))
+
+    assert dice() == (
+        "Insumos del almacén que coinciden con «cem».",
+        "Buscar en los insumos del almacén",
+    )
 
 
 def test_quien_solo_ve_ajustes_no_los_solicita(client, arboleda, almacenista):
@@ -379,10 +412,15 @@ def test_los_conteos_anteriores_dicen_si_hay_mas_de_30(client, arboleda, almacen
         renglones = elementos(seccion, "[data-conteo]")
         return texto(elemento(seccion, "#conteos-anteriores")), len(renglones)
 
+    almacen = almacenes.de(arboleda)
+
     def cerrar(cuantos):
         for _ in range(cuantos):
             Conteo.objects.create(
-                obra=arboleda, creado_por=almacenista, estado=EstadoDeConteo.CERRADO
+                almacen=almacen,
+                obra=arboleda,
+                creado_por=almacenista,
+                estado=EstadoDeConteo.CERRADO,
             )
 
     client.force_login(almacenista)

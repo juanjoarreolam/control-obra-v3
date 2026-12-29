@@ -16,7 +16,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import libro, salidas, traspasos, unidades
+from almacen import almacenes, libro, salidas, traspasos, unidades
 from almacen.tests.test_salidas import _piso, obra_con_almacen
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -180,7 +180,7 @@ def test_enviar_a_otra_obra_61_piezas_avisan_y_60_se_envian(navegador, g, piso):
     pagina.goto(reverse("almacen:enviar_traspaso", args=[g.obra.pk]))
     selector = pagina.locator(f"[data-selector-de-unidad='{insumo.pk}']")
     renglon = pagina.locator("tr[data-captura]").filter(has=selector)
-    pagina.locator("select[name=destino]").select_option(str(alameda.obra.pk))
+    pagina.locator("select[name=destino]").select_option(str(almacenes.de(alameda.obra).pk))
     renglon.locator("select").select_option(str(pza.pk))
 
     _avisa(renglon, "61", DEL_PISO)

@@ -22,7 +22,11 @@ y corregir escribe sobre la misma compra: ninguna de las dos lleva token.
     de(obra) -> QuerySet[CompraPrevia]
     importes(obra, al) -> Importes                  # sin IVA, con fecha a más tardar `al`, sin
                                                     # el sobrante del inventario inicial
-    precio_por_insumo(obra) -> {pk del insumo: Decimal}   # por unidad de Opus (#44, #49)
+    importes_de(obras, al) -> {obra_pk: Importes}   # los de varias, en las mismas consultas
+    por_obra_y_clave(obras) -> {(obra_pk, clave): ComprasPrevias}   # .cantidad, en unidad de Opus,
+                                                    # e .importe: a su precio promedio entra el
+                                                    # sobrante del inventario inicial, y por su
+                                                    # cantidad se reparte entre las obras
 
 Una fila (del archivo o de la pantalla) es un dict con las llaves de
 `libro_de_previas.COLUMNAS`: clave, cantidad, unidad, factor, precio, fecha, proveedor,
@@ -67,7 +71,7 @@ ya no cambia su fecha de corte.
 
 import datetime
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from functools import cached_property
 from itertools import islice
 
@@ -75,7 +79,7 @@ from django.db import transaction
 from django.db.models import F, QuerySet, Sum
 from django.urls import reverse
 
-from almacen import conteos, unidades
+from almacen import conteos, libro, unidades
 from almacen.cifras import exacta, sin_coma_de_miles
 from almacen.models import TipoDeDocumento, UnidadDeCompra
 from archivos import turno
@@ -558,34 +562,72 @@ class Importes:
 # precisión de su importe (los decimales de la cantidad más los del precio), para que lo que le
 # queda no gane decimales y las partes sumen exacto lo descontado.
 _PRECISION_DEL_IMPORTE = Decimal(1).scaleb(-(DECIMALES_DE_LA_CANTIDAD + DECIMALES_DEL_PRECIO))
+# Con los que cuenta el libro: lo que cada obra descuenta de un sobrante repartido no se redondea.
+_DIGITOS_DEL_IMPORTE = libro.IMPORTE.max_digits
 
 
 def importes(obra, al: datetime.date) -> Importes:
-    """Cantidad × precio de las compras previas de la obra con fecha a más tardar `al`, menos su
-    sobrante del inventario inicial registrado a más tardar `al`
-    (`conteos.sobrante_del_inventario_inicial`): material de ellas que aún no se consumía y que
-    cuenta cuando sale. Por insumo se descuenta el importe con que entró el sobrante, hasta lo
-    comprado del insumo, repartido entre sus compras por su importe (no por su cantidad: las de un
-    insumo pueden ir en unidades distintas). Un insumo sin sobrante (sin inventario inicial, sin
-    diferencia o con faltante) no descuenta nada; si sus compras previas se capturaron después del
-    cierre, se descuenta lo que valió su sobrante, que entró a su costo de Opus. Hasta tres
-    consultas; una sin compras previas."""
-    compras = CompraPrevia.objects.filter(obra=obra, fecha__lte=al).order_by("insumo", "pk")
-    de_cada_insumo: dict[int, list[tuple[tuple[int, int | None] | None, Decimal]]] = {}
-    for insumo, partida, lote, cantidad, precio in compras.values_list(
-        "insumo", "partida", "lote", "cantidad", "precio"
+    """Los de una obra (`importes_de`)."""
+    return importes_de([obra], al)[obra.pk]
+
+
+def importes_de(obras, al: datetime.date) -> dict[int, Importes]:
+    """De cada una de `obras`, por su pk: cantidad × precio de sus compras previas con fecha a más
+    tardar `al`, menos su parte del sobrante del inventario inicial registrado a más tardar `al`
+    (`conteos.sobrantes_del_inventario_inicial`): material de ellas que aún no se consumía y que
+    cuenta cuando sale. Por insumo se descuenta el importe con que entró esa parte, hasta lo
+    comprado del insumo (más lo que rebase en otra obra con la que se repartió, `_descuentos`),
+    repartido entre sus compras por su importe (no por su cantidad: las de un insumo pueden ir en
+    unidades distintas). Un insumo sin sobrante (sin inventario inicial, sin diferencia o con
+    faltante) no descuenta nada. Las capturadas después del cierre descuentan lo que valió el
+    sobrante (que entró al costo de Opus) solo si a la obra le tocó parte de él: la única de su
+    almacén siempre la tiene; en uno común no la tiene quien no había capturado las suyas, y ese
+    material cuenta aquí y otra vez cuando sale. Hasta tres consultas, sean las obras que sean; una
+    sin compras previas."""
+    compras = CompraPrevia.objects.filter(obra__in=obras, fecha__lte=al).order_by("insumo", "pk")
+    por_clave: dict[tuple[int, str], list[tuple[tuple[int, int | None] | None, Decimal]]] = {}
+    for de, clave, partida, lote, cantidad, precio in compras.values_list(
+        "obra", "insumo__clave", "partida", "lote", "cantidad", "precio"
     ):
         imputacion = None if partida is None else (partida, lote)
-        de_cada_insumo.setdefault(insumo, []).append((imputacion, cantidad * precio))
-    sobrantes = conteos.sobrante_del_inventario_inicial(obra) if de_cada_insumo else {}
+        por_clave.setdefault((de, clave), []).append((imputacion, cantidad * precio))
+    compraron = {
+        par: sum((importe for _, importe in suyas), Decimal(0)) for par, suyas in por_clave.items()
+    }
+    sobrantes = {
+        par: sobrante
+        for par, sobrante in (
+            conteos.sobrantes_del_inventario_inicial(obras) if por_clave else {}
+        ).items()
+        if sobrante.registrado <= al
+    }
+    de_todas = _comprado_por_otras(obras, sobrantes, al) | compraron
+    descuentos = {
+        (de, clave): _descuentos(
+            sobrante.partes,
+            {otra: de_todas.get((otra, clave), Decimal(0)) for otra in sobrante.partes},
+        )[de]
+        for (de, clave), sobrante in sobrantes.items()
+        if (de, clave) in por_clave
+    }
+    return {
+        obra.pk: _sin_lo_descontado(
+            [
+                (suyas, compraron[de, clave], descuentos.get((de, clave), Decimal(0)))
+                for (de, clave), suyas in por_clave.items()
+                if de == obra.pk
+            ]
+        )
+        for obra in obras
+    }
+
+
+def _sin_lo_descontado(de_cada_clave) -> Importes:
+    """Los importes de una obra: `de_cada_clave` trae sus compras (su imputación y su importe), lo
+    que suman y lo que se les descuenta."""
     por_partida: dict[tuple[int, int | None], Decimal] = {}
     sin_partida = comprado = descontado = Decimal(0)
-    for insumo, suyas in de_cada_insumo.items():
-        del_insumo = sum((importe for _, importe in suyas), Decimal(0))
-        sobrante = sobrantes.get(insumo)
-        descuento = Decimal(0)
-        if sobrante is not None and sobrante.registrado <= al:
-            descuento = min(sobrante.importe, del_insumo)
+    for suyas, del_insumo, descuento in de_cada_clave:
         comprado += del_insumo
         descontado += descuento
         partes = _repartido(descuento, [importe for _, importe in suyas], del_insumo)
@@ -597,9 +639,49 @@ def importes(obra, al: datetime.date) -> Importes:
     return Importes(por_partida, sin_partida, comprado, descontado)
 
 
+def _comprado_por_otras(
+    obras, sobrantes: dict[tuple[int, str], conteos.Sobrante], al: datetime.date
+) -> dict[tuple[int, str], Decimal]:
+    """El importe de lo que compraron antes, hasta `al`, las obras que no son de `obras` y con las
+    que se repartieron `sobrantes`, por (obra pk, clave). Una consulta; ninguna si no se repartió
+    con otra."""
+    otras = {pk for s in sobrantes.values() for pk in s.partes} - {obra.pk for obra in obras}
+    if not otras:
+        return {}
+    compras = CompraPrevia.objects.filter(
+        obra__in=otras, insumo__clave__in={clave for _, clave in sobrantes}, fecha__lte=al
+    )
+    sumas = compras.values("obra", "insumo__clave").annotate(
+        importe=Sum(F("cantidad") * F("precio"))
+    )
+    return {(s["obra"], s["insumo__clave"]): s["importe"] for s in sumas}
+
+
+def _descuentos(
+    partes: dict[int, conteos.Parte], compraron: dict[int, Decimal]
+) -> dict[int, Decimal]:
+    """Cuánto de un sobrante se descuenta a las compras previas de cada obra: el importe de su
+    parte, hasta lo que compró. Lo que rebasa en unas se descuenta a las que aún no llegan a lo
+    suyo, en proporción a la cantidad de su parte, y se repite hasta agotarlo o hasta que ninguna dé
+    más. Cada obra lo calcula al leer lo suyo y a todas les sale lo mismo: así cierra el cuadre."""
+    # La de mayor parte al final: es la que se lleva lo que falta por redondear.
+    en_orden = sorted(partes, key=lambda obra: (partes[obra].cantidad, obra))
+    with localcontext(prec=_DIGITOS_DEL_IMPORTE):  # sin redondear: que las de todas sumen exacto
+        descuentos = {obra: min(partes[obra].importe, compraron[obra]) for obra in en_orden}
+        rebasa = sum(partes[obra].importe - descuentos[obra] for obra in en_orden)
+        while rebasa and (con_lugar := [o for o in en_orden if descuentos[o] < compraron[o]]):
+            cantidades = [partes[obra].cantidad for obra in con_lugar]
+            tocan = _repartido(rebasa, cantidades, sum(cantidades))
+            for obra, toca in zip(con_lugar, tocan, strict=True):
+                mas = max(min(toca, compraron[obra] - descuentos[obra], rebasa), Decimal(0))
+                descuentos[obra] += mas
+                rebasa -= mas
+    return descuentos
+
+
 def _repartido(monto: Decimal, importes: list[Decimal], total: Decimal) -> list[Decimal]:
-    """`monto` repartido en proporción a `importes` (que suman `total`): sus partes suman
-    `monto` exacto, porque la última se lleva lo que falta."""
+    """`monto` repartido en proporción a `importes` (o a unas cantidades), que suman `total`: sus
+    partes suman `monto` exacto, porque la última se lleva lo que falta."""
     if not monto:
         return [Decimal(0)] * len(importes)
     partes = [
@@ -609,15 +691,18 @@ def _repartido(monto: Decimal, importes: list[Decimal], total: Decimal) -> list[
     return [*partes, monto - sum(partes, Decimal(0))]
 
 
-def precio_por_insumo(obra) -> dict[int, Decimal]:
-    """El precio de las compras previas de cada insumo de la obra, por unidad de Opus y sin IVA:
-    promedio ponderado (importe entre cantidad en unidad de Opus). Solo los que tienen."""
+def por_obra_y_clave(obras) -> dict[tuple[int, str], conteos.ComprasPrevias]:
+    """Lo que cada una de `obras` compró de cada clave antes de la app: cuánto, en unidad de Opus, y
+    su importe sin IVA. Solo los pares con compras previas. Una consulta."""
     sumas = (
-        CompraPrevia.objects.filter(obra=obra)
-        .values("insumo")
-        .annotate(importe=Sum(F("cantidad") * F("precio")), cantidad=Sum("cantidad_en_opus"))
+        CompraPrevia.objects.filter(obra__in=obras)
+        .values("obra", "insumo__clave")
+        .annotate(importe=Sum(F("cantidad") * F("precio")), en_opus=Sum("cantidad_en_opus"))
     )
-    return {s["insumo"]: s["importe"] / s["cantidad"] for s in sumas}
+    return {
+        (s["obra"], s["insumo__clave"]): conteos.ComprasPrevias(s["en_opus"], s["importe"])
+        for s in sumas
+    }
 
 
 class _Alta:

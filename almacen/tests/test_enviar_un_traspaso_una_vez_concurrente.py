@@ -9,7 +9,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import libro
+from almacen import almacenes, libro
 from almacen.models import Traspaso
 from almacen.tests.test_salidas import obra_con_almacen
 from cuentas import doble_envio
@@ -54,7 +54,11 @@ def _url(g) -> str:
 
 def _abierto(cliente, g, cemento, cumbres, cantidad: str) -> dict:
     envio = envio_al_abrir(cliente, _url(g))
-    return {**envio, "destino": str(cumbres.obra.pk), f"cantidad-{cemento.pk}": cantidad}
+    return {
+        **envio,
+        "destino": str(almacenes.de(cumbres.obra).pk),
+        f"cantidad-{cemento.pk}": cantidad,
+    }
 
 
 def _liga(traspaso, g) -> str:
@@ -80,7 +84,7 @@ def test_el_mismo_formulario_a_la_vez_envia_un_solo_traspaso(
     )
 
     respuestas = [primera.resultado(), segunda.resultado()]
-    (traspaso,) = Traspaso.objects.filter(origen=g.obra)
+    (traspaso,) = Traspaso.objects.filter(origen=almacenes.de(g.obra))
     assert [r["Location"] for r in respuestas] == [_liga(traspaso, g)] * 2
     assert libro.existencia(cemento) == 0
     assert _mensajes_al_volver(clientes[0], traspaso, g) == [
@@ -107,7 +111,7 @@ def test_dos_formularios_distintos_a_la_vez_se_juzgan_como_hoy(
     assert texto(elemento(rechazo.content.decode(), "[data-errores-del-envio]")) == (
         "Cemento gris: Sale más de la existencia: hay 1 bulto."
     )
-    assert Traspaso.objects.filter(origen=g.obra).count() == 1
+    assert Traspaso.objects.filter(origen=almacenes.de(g.obra)).count() == 1
     assert libro.existencia(cemento) == D("1")
 
 
@@ -128,7 +132,7 @@ def test_un_formulario_invalido_no_le_gana_al_mensaje(monkeypatch, clientes, g, 
 
     respuesta = borrada.resultado()
 
-    (traspaso,) = Traspaso.objects.filter(origen=g.obra)
+    (traspaso,) = Traspaso.objects.filter(origen=almacenes.de(g.obra))
     assert respuesta.status_code == 302 and respuesta["Location"] == _liga(traspaso, g)
     assert _mensajes_al_volver(clientes[1], traspaso, g) == [YA_ENVIADO]
     assert libro.existencia(cemento) == D("2")

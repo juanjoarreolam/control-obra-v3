@@ -1,13 +1,16 @@
 from decimal import Decimal
 
 from django import forms
+from django.utils.html import format_html, format_html_join
 
 from almacen import unidades
-from almacen.models import UnidadDeCompra
+from almacen.almacenes import Surtido
+from almacen.models import Almacen, UnidadDeCompra
 from almacen.salidas import QUIEN_RECIBE
-from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, llego_menos
+from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, cambio_el_destino, llego_menos
 from almacen.unidades import arranca_en
-from cuentas import doble_envio
+from cuentas import doble_envio, enviados
+from cuentas.lo_mostrado import ConLoMostrado
 
 
 def opcion_de_opus(insumo) -> tuple[str, str]:
@@ -140,14 +143,68 @@ class FormularioDeNombre(forms.Form):
     nombre = forms.CharField(max_length=40, label="Nombre", help_text="Por ejemplo, saco.")
 
 
+class _CampoDeAlmacen(forms.ModelChoiceField):
+    """Uno de `surtidos` ({almacen_pk: Surtido}), con las obras que surte si son varias. Las de los
+    comunes van también junto al selector, que ya elegido corta lo que no cabe en su renglón."""
+
+    surtidos: dict[int, Surtido] = {}
+
+    def ofrecer(self, surtidos: list[Surtido]) -> None:
+        self.surtidos = {surtido.almacen.pk: surtido for surtido in surtidos}
+        self.queryset = Almacen.objects.filter(pk__in=self.surtidos)
+        comunes = [(surtido.con_sus_obras,) for surtido in surtidos if surtido.comun]
+        self.help_text = comunes and format_html(
+            "<ul>{}</ul>", format_html_join("", "<li data-surte>{}</li>", comunes)
+        )
+
+    def label_from_instance(self, almacen) -> str:
+        return self.surtidos[almacen.pk].con_sus_obras
+
+
+class _CampoDeLoQueSurten(forms.Field):
+    """Campo oculto: las obras que surtía cada almacén que ofreció la página, «12:3-4 15:7» (pks).
+    Se lee como {almacen_pk: obras}, sin lo que no se entienda. La página manda siempre las de su
+    `initial`, también al volver a pintarse: las de hoy, no las que llegaron."""
+
+    widget = forms.HiddenInput
+
+    def prepare_value(self, value: dict[int, frozenset[int]]) -> str:
+        return " ".join(f"{pk}:{'-'.join(map(str, sorted(obras)))}" for pk, obras in value.items())
+
+    def bound_data(self, data, initial):
+        return initial
+
+    def to_python(self, value: str | None) -> dict[int, frozenset[int]]:
+        surtian = {}
+        for almacen, _, obras in (parte.partition(":") for parte in (value or "").split()):
+            pk, pks = enviados.entero(almacen), [enviados.entero(obra) for obra in obras.split("-")]
+            if pk is not None and None not in pks:
+                surtian[pk] = frozenset(pks)
+        return surtian
+
+
 class FormularioDeEnvio(doble_envio.ConToken):
-    """Traspaso a otra obra: el destino, cuánto se envía de cada insumo mostrado
+    """Traspaso a otro almacén: el destino, cuánto se envía de cada insumo mostrado
     (`cantidad-<pk>`, vacío = nada) en qué unidad (`unidad-<pk>`, vacía = de Opus; arranca en la
     de `por_omision`) y una nota. Lleva el token del registro común
     (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
-    envía otro traspaso (`traspasos.enviar`)."""
+    envía otro traspaso (`traspasos.enviar`).
 
-    destino = forms.ModelChoiceField(queryset=None, label="Almacén de destino")
+    La página manda también, en `destinos`, a qué obras surtía cada almacén que ofreció. Si el
+    elegido ya no surte a las mismas se rechaza, y vuelve a pintarse con las de hoy. Uno que no
+    viene ahí no se eligió en esta pantalla y se borra: una página abierta antes de que el destino
+    fuera un almacén manda el número de una obra, que podría ser el de otro almacén."""
+
+    destinos = _CampoDeLoQueSurten(required=False)  # antes que `destino`, que se lee con él
+    destino = _CampoDeAlmacen(
+        queryset=None,
+        label="Almacén de destino",
+        error_messages={
+            "required": "Elige el almacén de destino.",
+            "invalid_choice": "Ese almacén ya no puede ser el destino: es el que surte a esta obra "
+            "o se quedó sin obras. Elige otro.",
+        },
+    )
     nota = forms.CharField(
         required=False,
         label="Nota (opcional)",
@@ -156,10 +213,11 @@ class FormularioDeEnvio(doble_envio.ConToken):
     )
 
     def __init__(self, *args, destinos, insumos, unidades, por_omision=None, **kwargs):
-        """`insumos`: los que el formulario muestra; `unidades`: {insumo_pk: [UnidadDeCompra]};
-        `por_omision`: {insumo_pk: la unidad con que arranca} (sin él, en la de Opus)."""
+        """`destinos`: los `almacenes.Surtido` que se ofrecen; `insumos`: los que el
+        formulario muestra; `unidades`: {insumo_pk: [UnidadDeCompra]}; `por_omision`:
+        {insumo_pk: la unidad con que arranca} (sin él, en la de Opus)."""
         super().__init__(*args, **kwargs)
-        self.fields["destino"].queryset = destinos
+        self.ofrecer(destinos)
         self._insumos = insumos
         self._unidades = {
             insumo.pk: {str(u.pk): u for u in unidades.get(insumo.pk, [])} for insumo in insumos
@@ -187,6 +245,34 @@ class FormularioDeEnvio(doble_envio.ConToken):
                 initial=str(arranca.pk) if arranca else "",
                 widget=forms.Select(attrs={"aria-label": f"Unidad: {insumo.descripcion}"}),
             )
+
+    def ofrecer(self, destinos: list[Surtido]) -> None:
+        """Los destinos de ahora: al abrir la pantalla y al volver a pintarse tras un rechazo."""
+        self.fields["destino"].ofrecer(destinos)
+        self["destino"].help_text = self.fields["destino"].help_text  # ya se había leído
+        self.fields["destinos"].initial = {
+            surtido.almacen.pk: frozenset(obra.pk for obra in surtido.obras) for surtido in destinos
+        }
+
+    @property
+    def surtia(self) -> frozenset[int]:
+        """Las obras (pk) que surtía el destino elegido cuando se abrió la pantalla."""
+        return self.cleaned_data["destinos"][self.cleaned_data["destino"].pk]
+
+    def clean_destinos(self):
+        """Sin el destino que no viene aquí: no se eligió en esta pantalla."""
+        surtian = self.cleaned_data["destinos"]
+        if enviados.entero(self.data.get("destino")) not in surtian:
+            self.data = self.data.copy()
+            self.data["destino"] = ""
+        return surtian
+
+    def clean_destino(self):
+        destino = self.cleaned_data["destino"]
+        ahora = self.fields["destino"].surtidos[destino.pk]
+        if cambio := cambio_el_destino(ahora, self.cleaned_data["destinos"][destino.pk]):
+            raise forms.ValidationError(cambio)
+        return destino
 
     def filas(self):
         """Para la plantilla: [(insumo, campo de cantidad, campo de unidad)]."""
@@ -230,8 +316,15 @@ class FormularioDeRecepcionDeTraspaso(forms.Form):
         widget=forms.Textarea(attrs={"rows": 2}),
     )
 
-    def __init__(self, *args, renglones, **kwargs):
+    def __init__(self, *args, renglones, entre_almacenes=False, **kwargs):
+        """`entre_almacenes`: alguno de los dos surte a varias obras, y la ayuda de la nota habla de
+        almacenes y no de obras."""
         super().__init__(*args, **kwargs)
+        if entre_almacenes:
+            self.fields["nota"].help_text = (
+                "Obligatorio si algo llegó incompleto; lo verán los dos almacenes y quien autoriza "
+                "ajustes en el que envió."
+            )
         self._renglones = renglones
         for renglon in renglones:
             llego = f"Llegó ({renglon.nombre_de_unidad})"
@@ -427,3 +520,13 @@ class FormularioDeDevolucion(doble_envio.ConToken):
 
 def _nombre(usuario) -> str:
     return usuario.get_full_name() or usuario.get_username()
+
+
+class FormularioDeAlmacen(ConLoMostrado, forms.Form):
+    """El nombre de un almacén; manda el que mostraba (`cuentas.lo_mostrado`)."""
+
+    nombre = forms.CharField(
+        max_length=Almacen._meta.get_field("nombre").max_length,
+        label="Nombre",
+        help_text="Con el que lo reconocen en obra. No se repite.",
+    )

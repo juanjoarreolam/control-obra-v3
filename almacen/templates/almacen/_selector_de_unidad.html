@@ -1,4 +1,4 @@
-{% comment %}El selector de unidad de un insumo en una captura: la de Opus, las unidades de compra que le aplican (las opciones las arma el formulario) y, para quien da de alta unidades en la obra del insumo, «Otra unidad…».
+{% comment %}El selector de unidad de un insumo en una captura: la de Opus, las unidades de compra que le aplican (las opciones las arma el formulario) y, para quien da de alta unidades en alguna obra del almacén de la del insumo, «Otra unidad…».
 
 Recibe `campo` (el selector), `insumo`, `otra_unidad`: la página de unidades del insumo con `?siguiente=` de vuelta a la captura, o vacío para quien no da de alta unidades (entonces no se muestra), y lo que se convierte al cambiar de unidad: `decimales`, los de la cantidad (los de su campo; en las compras previas, los de su regla), y `decimales_del_precio`, los del precio (la cotización, las compras previas). El conteo da además `renglon_del_conteo`, el pk de su renglón: va en la dirección (?renglon=), y el almacén convierte con el factor con que se contó, aunque se haya corregido después. La página la pone la vista: el almacén no nombra las rutas de compras.
 

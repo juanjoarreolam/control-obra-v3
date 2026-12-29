@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load del_almacen %}
 
 {% block titulo %}{% if conteo %}Agregar al conteo{% else %}Ajuste de inventario{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -15,10 +16,11 @@
 
   <div class="titulo">
     <h1>{% if conteo %}Agregar al conteo{% else %}¿Qué insumo se ajusta?{% endif %}</h1>
-    <p class="tenue">{% if buscado %}Insumos de la obra que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
+    <p class="tenue" data-que-insumos>{% if buscado %}Insumos {% if es_comun %}del almacén{% else %}de la obra{% endif %} que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
   </div>
   <form method="get" class="buscador">
-    <input type="search" name="q" id="q" value="{{ buscado }}" placeholder="Descripción o clave" aria-label="Buscar en los insumos de la obra">
+    {% if desde %}<input type="hidden" name="obra" value="{{ obra.pk }}">{% endif %}
+    <input type="search" name="q" id="q" value="{{ buscado }}" placeholder="Descripción o clave" aria-label="Buscar en los insumos {% if es_comun %}del almacén{% else %}de la obra{% endif %}">
     <button type="submit" class="boton boton--secundario">Buscar</button>
   </form>
 
@@ -63,7 +65,7 @@
           <tbody>
             {% for insumo in insumos %}
               <tr data-insumo="{{ insumo.pk }}">
-                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:solicitar_ajuste' insumo.pk %}">{{ insumo.descripcion }}</a></td>
+                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:solicitar_ajuste' insumo.pk %}{{ insumo.obra_id|desde:obra }}">{{ insumo.descripcion }}</a></td>
                 <td class="celda--folio"><span class="tenue">{{ insumo.clave }} · {{ insumo.unidad }}</span></td>
               </tr>
             {% endfor %}

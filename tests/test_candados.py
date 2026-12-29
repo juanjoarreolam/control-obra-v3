@@ -1,7 +1,13 @@
-"""Los insumos del libro los bloquea solo la unidad de trabajo del almacén
-(`almacen.libro.unidad_de_trabajo`, ADR 0010): de entrada, todos y por pk. Un `select_for_update`
-de insumos en otro lado, o un movimiento con el atajo de un insumo (que abre su propia unidad si
-no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien llama.
+"""Las existencias del almacén y sus insumos los bloquea solo la unidad de trabajo del almacén
+(`almacen.libro.unidad_de_trabajo`, ADR 0010): de entrada, todas y por pk. Un `select_for_update`
+de existencias o de insumos en otro lado, o un movimiento con el atajo de un insumo (que abre su
+propia unidad si no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien
+llama. Al almacén y a la liga de cada obra con el suyo los bloquea solo `almacen.almacenes`
+(enmiendas del 2026-12-28 al ADR 0010); la unidad de trabajo los comparte dentro de su consulta.
+
+Los insumos, las ligas y los almacenes que se comparten van `FOR SHARE`, que Django no trae: en SQL
+directo, que las guardas de `select_for_update` no ven. Por eso solo el libro y `almacen.almacenes`
+escriben un candado en SQL (`EN_SQL`).
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
@@ -24,29 +30,48 @@ pone roja su guarda, en todo el código del repo.
 A la compra previa la bloquea solo `compras.previas` y a la cotización solo `compras.cotizaciones`
 (enmienda del 2026-12-18 al ADR 0010), para corregirlas y quitarlas con lo que de verdad decían; al
 maistro, solo `obras.maistros` (enmienda del 2026-12-21), para comparar sus datos y sus obras ya
-tomados: su guarda es la misma (`SU_MODULE`), en todo el código del repo.
+tomados. Su guarda es la misma (`SU_MODULE`), en todo el código del repo, que la de la existencia
+y la del almacén.
 
 El rechazo del almacén (`libro.MovimientoRechazado`) es uno solo y nadie lo traduce: lo atrapan
 las vistas. Y las pruebas concurrentes del almacén y de compras usan el arnés de hilos
 (`tests.hilos`), no hilos propios."""
 
 import ast
+import re
 from pathlib import Path
+from typing import NamedTuple
 
 from tests.arquitectura import CAPAS
 
 RAIZ = Path(__file__).resolve().parent.parent
 APPS = CAPAS
 EL_LIBRO = "almacen/libro.py"
+LOS_ALMACENES = "almacen/almacenes.py"
 EL_CONTRATO = "cobro/contratos.py"
 EL_PROVEEDOR = "compras/proveedores.py"
-# Lo que se corrige con su candado para que el historial diga lo que de verdad había: {modelo: (su
-# module, cómo lo nombra el hallazgo)}.
+
+
+class SuModule(NamedTuple):
+    archivo: str
+    cual: str  # cómo lo nombra el hallazgo
+    candados: int = 1  # cuántos `select_for_update` tiene ahí
+
+
+# Lo que bloquea solo su module. La compra previa, la cotización y el maistro, para que el historial
+# diga lo que de verdad había.
 SU_MODULE = {
-    "CompraPrevia": ("compras/previas.py", "la compra previa"),
-    "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
-    "Maistro": ("obras/maistros.py", "el maistro"),
+    # En SQL directo (`EN_SQL`), que se vigila aparte.
+    "Existencia": SuModule(EL_LIBRO, "la existencia", candados=0),
+    "Almacen": SuModule(LOS_ALMACENES, "el almacén"),
+    "ObraDelAlmacen": SuModule(LOS_ALMACENES, "la liga de la obra con su almacén"),
+    "CompraPrevia": SuModule("compras/previas.py", "la compra previa"),
+    "Cotizacion": SuModule("compras/cotizaciones.py", "la cotización"),
+    "Maistro": SuModule("obras/maistros.py", "el maistro"),
 }
+# Los únicos que escriben un candado en SQL directo.
+EN_SQL = {EL_LIBRO, LOS_ALMACENES}
+_CANDADO_EN_SQL = re.compile(r"\bFOR\s+(NO\s+KEY\s+|KEY\s+)?(UPDATE|SHARE)\b", re.IGNORECASE)
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
 DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
 LA_OBRA = [
@@ -179,19 +204,37 @@ def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
     ]
 
 
-def candados_de_lo_que_se_corrige(relativo: str, codigo: str) -> list[str]:
-    """Los `select_for_update` de `CompraPrevia`, de `Cotizacion` y de `Maistro` (`_candados_de`)
-    fuera de su module (`SU_MODULE`, enmiendas del 2026-12-18 y del 2026-12-21 al ADR 0010), en
-    código que no es de pruebas."""
+def candados_en_sql(relativo: str, codigo: str) -> list[str]:
+    """El SQL directo que bloquea filas (`FOR UPDATE`, `FOR SHARE`…) fuera de `EN_SQL`, en código
+    que no es de pruebas: toda cadena que lo diga, también la que se guarda en una constante y se
+    ejecuta después, salvo los docstrings (las cadenas sueltas)."""
+    if relativo in EN_SQL or _de_pruebas(relativo):
+        return []
+    arbol = ast.parse(codigo)
+    sueltas = {id(nodo.value) for nodo in ast.walk(arbol) if isinstance(nodo, ast.Expr)}
+    return [
+        f"{relativo}:{nodo.lineno}: candado en SQL directo"
+        for nodo in ast.walk(arbol)
+        if isinstance(nodo, ast.Constant)
+        and isinstance(nodo.value, str)
+        and id(nodo) not in sueltas
+        and _CANDADO_EN_SQL.search(nodo.value)
+    ]
+
+
+def candados_fuera_de_su_module(relativo: str, codigo: str) -> list[str]:
+    """Los `select_for_update` de los modelos de `SU_MODULE` (`_candados_de`) fuera de su module
+    (enmiendas del 2026-12-18, del 2026-12-21 y del 2026-12-28 al ADR 0010), en código que no es de
+    pruebas."""
     if _de_pruebas(relativo):
         return []
     encontrados = []
-    for modelo, (suyo, cual) in SU_MODULE.items():
-        if relativo == suyo:
+    for modelo, suyo in SU_MODULE.items():
+        if relativo == suyo.archivo:
             continue
-        module = suyo.removesuffix(".py").replace("/", ".")
+        module = suyo.archivo.removesuffix(".py").replace("/", ".")
         encontrados += [
-            f"{relativo}:{nodo.lineno}: bloquea {cual} (usa {module})"
+            f"{relativo}:{nodo.lineno}: bloquea {suyo.cual} (usa {module})"
             for nodo in _candados_de(modelo, codigo)
         ]
     return encontrados
@@ -313,13 +356,23 @@ def test_solo_compras_proveedores_bloquea_al_proveedor():
     assert encontrados == []
 
 
-def test_solo_su_module_bloquea_la_compra_previa_la_cotizacion_y_el_maistro():
-    encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_lo_que_se_corrige(r, c)]
+def test_solo_su_module_bloquea_la_existencia_el_almacen_y_lo_que_se_corrige():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_fuera_de_su_module(r, c)]
 
     assert encontrados == []
     # Control: su module sí las bloquea, para leer ya tomado lo que se corrige.
-    for modelo, (suyo, _) in SU_MODULE.items():
-        assert len(_candados_de(modelo, (RAIZ / suyo).read_text(encoding="utf-8"))) == 1, modelo
+    for modelo, suyo in SU_MODULE.items():
+        candados = _candados_de(modelo, (RAIZ / suyo.archivo).read_text(encoding="utf-8"))
+        assert len(candados) == suyo.candados, modelo
+
+
+def test_solo_el_libro_y_los_almacenes_escriben_un_candado_en_sql():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_en_sql(r, c)]
+
+    assert encontrados == []
+    # Control: los suyos (en constantes) se verían en otro module.
+    for suyo in EN_SQL:
+        assert candados_en_sql("almacen/otro.py", (RAIZ / suyo).read_text(encoding="utf-8")), suyo
 
 
 def test_las_guardas_del_contrato_y_del_proveedor_ven_el_nombre_con_que_se_importa():
@@ -439,18 +492,41 @@ def corregir(compra, cotizacion):
 """
     la_previa = "bloquea la compra previa (usa compras.previas)"
     la_cotizacion = "bloquea la cotización (usa compras.cotizaciones)"
-    assert candados_de_lo_que_se_corrige("compras/saldo.py", de_lo_que_se_corrige) == [
+    assert candados_fuera_de_su_module("compras/saldo.py", de_lo_que_se_corrige) == [
         f"compras/saldo.py:5: {la_previa}",
         f"compras/saldo.py:6: {la_cotizacion}",
     ]
     # Cada una, solo en el suyo.
-    assert candados_de_lo_que_se_corrige("compras/previas.py", de_lo_que_se_corrige) == [
+    assert candados_fuera_de_su_module("compras/previas.py", de_lo_que_se_corrige) == [
         f"compras/previas.py:6: {la_cotizacion}"
     ]
-    assert candados_de_lo_que_se_corrige("compras/cotizaciones.py", de_lo_que_se_corrige) == [
+    assert candados_fuera_de_su_module("compras/cotizaciones.py", de_lo_que_se_corrige) == [
         f"compras/cotizaciones.py:5: {la_previa}"
     ]
-    assert candados_de_lo_que_se_corrige("compras/tests/test_x.py", de_lo_que_se_corrige) == []
+    assert candados_fuera_de_su_module("compras/tests/test_x.py", de_lo_que_se_corrige) == []
+    del_almacen = """
+def mover(pks):
+    Existencia.objects.select_for_update(no_key=True, of=("self",)).filter(pk__in=pks)
+    Almacen.objects.select_for_update(of=("self",)).get(pk=1)
+"""
+    la_existencia = "bloquea la existencia (usa almacen.libro)"
+    el_almacen = "bloquea el almacén (usa almacen.almacenes)"
+    assert candados_fuera_de_su_module("almacen/conteos.py", del_almacen) == [
+        f"almacen/conteos.py:3: {la_existencia}",
+        f"almacen/conteos.py:4: {el_almacen}",
+    ]
+    assert candados_fuera_de_su_module(EL_LIBRO, del_almacen) == [f"{EL_LIBRO}:4: {el_almacen}"]
+    en_sql = 'cursor.execute("SELECT 1 FROM t FOR SHARE")\nT.objects.raw("SELECT 1 for update")\n'
+    assert candados_en_sql("almacen/conteos.py", en_sql) == [
+        "almacen/conteos.py:1: candado en SQL directo",
+        "almacen/conteos.py:2: candado en SQL directo",
+    ]
+    assert candados_en_sql("almacen/tests/test_x.py", en_sql) == []
+    en_constante = '"""Toma FOR SHARE."""\nSQL = "SELECT 1 FROM t FOR SHARE"\ncursor.execute(SQL)\n'
+    assert candados_en_sql("almacen/conteos.py", en_constante) == [
+        "almacen/conteos.py:2: candado en SQL directo"
+    ]
+    assert candados_en_sql("almacen/conteos.py", 'cursor.execute("SELECT 1")\n') == []
     del_subcontrato = "ContratoConContratista.objects.select_for_update().get(pk=1)\n"
     assert candados_sin_of("subcontratos/ejemplo.py", del_subcontrato) == [
         'subcontratos/ejemplo.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'

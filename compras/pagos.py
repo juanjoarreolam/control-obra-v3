@@ -24,6 +24,7 @@
                                          # obra, y las pantallas de pagos los avisan
     pagado(pedido) -> Decimal            # la suma de los de `de`
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
+    pagado_en_las_obras(obras, al) -> Decimal   # el de varias obras, junto
     en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]   # los que cuentan en un
                                          # pedido, con la obra y la empresa de ese pedido
     saldo_por_pagar(pedido) -> Decimal   # su por pagar (`compras.por_pagar`); negativo: a favor
@@ -676,11 +677,16 @@ def en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]:
 
 
 def pagado_en_la_obra(obra, al) -> Decimal:
-    """Lo pagado (con IVA) a los pedidos de la obra, de transferencias con fecha a más tardar
-    `al`: cada renglón en la obra de su pedido (`en_la_obra_de_su_pedido`)."""
+    """`pagado_en_las_obras` de una sola."""
+    return pagado_en_las_obras([obra], al)
+
+
+def pagado_en_las_obras(obras, al) -> Decimal:
+    """Lo pagado (con IVA) a los pedidos de `obras`, todas juntas, de transferencias con fecha a más
+    tardar `al`: cada renglón en la obra de su pedido (`en_la_obra_de_su_pedido`)."""
     return (
         en_la_obra_de_su_pedido()
-        .filter(obra_de_su_pedido=obra.pk, transferencia__fecha__lte=al)
+        .filter(obra_de_su_pedido__in=[obra.pk for obra in obras], transferencia__fecha__lte=al)
         .aggregate(suma=Sum("monto"))["suma"]
         or CERO
     )

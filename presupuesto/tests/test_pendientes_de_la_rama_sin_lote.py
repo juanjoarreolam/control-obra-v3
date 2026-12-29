@@ -323,8 +323,10 @@ def test_el_residente_lee_las_dos_listas_sin_quitar_y_control_de_obra_quita_solo
 # desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú, 44
 # desde la de «Pagos» (#41), otra vez 43 desde que control de obra perdió «Ver pagos» (#46): sin
 # «Ver pagos» ni «Registrar pagos» en ninguna obra, la liga «Pagos» ya no pregunta a la base; y 42
-# desde que la pantalla sin `?lote=` no lo busca (`cuentas.enviados.elegido`, revisión del 9 dic).
-CONSULTAS_ANTES = 42
+# desde que la pantalla sin `?lote=` no lo busca (`cuentas.enviados.elegido`, revisión del 9 dic);
+# y 41 desde que los ajustes y los conteos por autorizar son del almacén (#215): «Pendientes» ya no
+# lee aparte en qué obras puede autorizarlos, lo pregunta en su misma consulta.
+CONSULTAS_ANTES = 41
 
 
 def test_abrir_pendientes_con_la_de_la_rama_fuera_no_lee_mas(client):

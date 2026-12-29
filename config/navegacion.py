@@ -71,9 +71,9 @@ from subcontratos.models import (
 _EN_SESION = "obra_actual"
 
 # Pantallas sin `obra_pk` en la ruta: el registro de su `pk` dice de qué obra son. Un traspaso
-# es de dos obras: su pantalla pone en `obra` la de la lista de donde se viene (`?obra=`), que gana
-# a este respaldo; sin ella, va primero el destino y después el origen, la primera que el usuario
-# puede ver.
+# es de dos almacenes: su pantalla pone en `obra` la de la lista de donde se viene (`?obra=`), que
+# gana a este respaldo; sin ella, va primero el destino y después el origen, la primera obra que el
+# usuario puede ver.
 _REGISTROS = {
     **dict.fromkeys(
         ["compras:requisicion", "compras:agregar", "compras:enviar"], (Requisicion, ["obra"])
@@ -85,9 +85,9 @@ _REGISTROS = {
     ),
     "compras:recepcion": (Recepcion, ["pedido__obra"]),
     "almacen:salida": (Salida, ["insumo__obra"]),
-    "almacen:traspaso": (Traspaso, ["destino", "origen"]),
-    "almacen:recibir_traspaso": (Traspaso, ["destino"]),
-    "almacen:conteo": (Conteo, ["obra"]),
+    "almacen:traspaso": (Traspaso, ["destino__ligas__obra", "origen__ligas__obra"]),
+    "almacen:recibir_traspaso": (Traspaso, ["destino__ligas__obra"]),
+    "almacen:conteo": (Conteo, ["obra", "almacen__ligas__obra"]),
     **dict.fromkeys(
         [
             "presupuesto:presupuesto",
@@ -694,7 +694,10 @@ def contexto(request, obra_de_la_vista=None) -> dict:
 
     administracion = Grupo("Administración", icono="ajuste")
     if puede(usuario, Accion.ADMINISTRAR_OBRAS):
-        administracion.ligas.append(Ir("Obras", reverse("obras:lista"), exacta=True))
+        administracion.ligas += [
+            Ir("Obras", reverse("obras:lista"), exacta=True),
+            Ir("Almacenes", reverse("almacen:almacenes")),
+        ]
     if puede(usuario, Accion.ADMINISTRAR_EMPRESAS):
         administracion.ligas.append(Ir("Empresas", reverse("compras:empresas")))
     if puede(usuario, Accion.ADMINISTRAR_OBRAS):
@@ -852,7 +855,8 @@ def _obra_de_la_ruta(request, visibles) -> Obra | None:
         return None
     modelo, rutas = registro
     for ruta in rutas:
-        obra_pk = modelo.objects.filter(pk=pk).values_list(ruta, flat=True).first()
-        if obra_pk and (obra := visibles.filter(pk=obra_pk).first()):
+        # Una ruta puede dar varias obras (las del almacén): la primera que ve.
+        suyas = modelo.objects.filter(pk=pk).order_by().values(ruta)
+        if obra := visibles.filter(pk__in=suyas).first():
             return obra
     return None

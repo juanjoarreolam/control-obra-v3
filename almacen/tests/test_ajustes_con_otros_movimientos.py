@@ -11,7 +11,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from almacen import ajustes, conteos, libro, salidas, traspasos
+from almacen import ajustes, almacenes, conteos, libro, salidas, traspasos
 from almacen.models import EstadoDeAjuste, EstadoDeConteo, MotivoDeAjuste
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -99,7 +99,7 @@ def test_un_conteo_que_ya_no_alcanza_por_salidas_y_traspasos_se_rechaza_completo
 def test_lo_que_esta_en_transito_no_cuenta_en_ninguna_de_las_dos_obras(g, direccion):
     cemento = g.entra("MAT-CEM", "10")
     traspaso = _enviar_a_alameda(g, cemento, "4")
-    alameda = traspaso.destino
+    (alameda,) = almacenes.obras(traspaso.destino)
     (renglon_de_traspaso,) = traspasos.renglones(traspaso)
     en_alameda = renglon_de_traspaso.insumo_destino
 

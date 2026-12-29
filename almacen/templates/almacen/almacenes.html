@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block titulo %}Almacenes · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Almacenes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Almacenes</h1>
+    <p class="tenue">Cada obra nace con su almacén. Si varias usan la misma bodega, conéctalas al mismo: comparten las existencias y el costo promedio, y cada una conserva sus recepciones, sus salidas y su consumo.</p>
+  </div>
+
+  {% if catalogo %}
+    <div class="tabla tabla--ligada tabla--apilada" data-almacenes>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Almacén</th>
+            <th scope="col">Obras que surte</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for almacen, obras in catalogo %}
+            <tr data-almacen="{{ almacen.nombre }}">
+              <td><a href="{% url 'almacen:almacen' almacen.pk %}">{{ almacen.nombre }}</a></td>
+              <td data-etiqueta="Obras que surte">
+                {% for surtida in obras %}<span data-surte>{{ surtida.nombre }}</span>{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="tenue">Ninguna</span>{% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">Aún no hay almacenes: el primero nace con la primera obra.</p>
+  {% endif %}
+{% endblock %}

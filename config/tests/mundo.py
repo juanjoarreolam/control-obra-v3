@@ -16,7 +16,7 @@ from django.db import transaction
 from django.test import override_settings
 
 import archivos
-from almacen import conteos, salidas, traspasos
+from almacen import almacenes, conteos, salidas, traspasos
 from almacen.models import Traspaso
 from archivos.memoria import EnMemoria
 from avance import saldo_inicial
@@ -154,7 +154,7 @@ def _compras_y_almacen(g, con_todo, almacenista, alameda, memoria):
     conteos.terminar(almacenista, conteo)
 
     # El traspaso de `de_todo` llega a Alameda y Alameda le regresa a Arboleda una parte.
-    ida = Traspaso.objects.get(origen=g.obra, destino=alameda)
+    ida = Traspaso.objects.get(origen=almacenes.de(g.obra), destino=almacenes.de(alameda))
     traspasos.recibir(almacenista, ida, {r: r.enviada for r in ida.renglones.all()})
     arena = Insumo.objects.get(obra=alameda, clave="MAT-ARE")
     traspasos.enviar(almacenista, alameda, g.obra, [traspasos.PorEnviar(arena, D("0.5"))])

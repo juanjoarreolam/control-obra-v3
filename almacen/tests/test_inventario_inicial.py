@@ -4,8 +4,7 @@ sobrante entra al precio de las compras previas o, si no las hay, al costo de Op
 como el conteo físico (`hacer_inventario_inicial` lo termina y lo autoriza Dirección). Desde
 entonces toda salida se registra: un faltante ya pide un ajuste autorizado.
 
-El precio de las compras previas lo da `compras` (arriba): aquí se sustituye con
-`precios_previos`.
+Las compras previas las da `compras` (arriba): aquí se sustituyen con `precios_previos`.
 """
 
 from datetime import UTC, datetime
@@ -15,7 +14,11 @@ import pytest
 
 from almacen import conteos, libro
 from almacen.models import EstadoDeAjuste, EstadoDeConteo
-from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
+from almacen.tests.inventario_inicial import (
+    con_precios_previos,
+    direccion_de,
+    hacer_inventario_inicial,
+)
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -37,11 +40,9 @@ def almacenista(arboleda):
 
 @pytest.fixture
 def precios_previos():
-    """Doble del precio de las compras previas por insumo ({pk del insumo: precio})."""
-    precios = {}
-    anterior = conteos.registrar_precios_previos(lambda obra: precios)
-    yield precios
-    conteos.registrar_precios_previos(anterior)
+    """El precio de las compras previas de cada insumo ({Insumo: precio})."""
+    with con_precios_previos() as precios:
+        yield precios
 
 
 def _contar(conteo, cantidades: dict):
@@ -80,7 +81,7 @@ def test_al_autorizarse_fija_la_fecha_del_conteo(arboleda, almacenista):
 
 def test_el_sobrante_entra_al_precio_de_las_compras_previas(arboleda, almacenista, precios_previos):
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
-    precios_previos[arena.pk] = D("350.123456789012")
+    precios_previos[arena] = D("350.123456789012")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     conteos.agregar(conteo.creado_por, conteo, arena)
     _contar(conteo, {arena: "8"})
@@ -100,7 +101,7 @@ def test_un_insumo_contado_sin_compras_previas_entra_al_costo_de_opus(
 ):
     # Ni lo recibido (otro costo promedio) ni las compras previas de otro insumo cuentan.
     cemento = _con_existencia(arboleda, almacenista, "10", "5000")
-    precios_previos[_insumo(arboleda, "MAT-ARE").pk] = D("350")
+    precios_previos[_insumo(arboleda, "MAT-ARE")] = D("350")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "12"})
 
@@ -194,7 +195,7 @@ def test_queda_en_el_historial_con_su_importe_neto(arboleda, almacenista, precio
 
     cemento = _con_existencia(arboleda, almacenista, "50", "100")
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
-    precios_previos[arena.pk] = D("300")
+    precios_previos[arena] = D("300")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     conteos.agregar(conteo.creado_por, conteo, arena)
     _contar(conteo, {cemento: "30", arena: "4"})

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load rotulos %}
+{% load del_almacen %}
 
 {% block titulo %}Existencias · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -21,16 +22,16 @@
   <div class="titulo">
     <h1>Existencias</h1>
     {% de_toda_la_obra obra %}
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    <p class="titulo__meta" data-almacen><span>{{ almacen }}</span></p>
     {% if inicial_hecho %}
-      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
+      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
       <p class="tenue">En unidad de Opus y en una unidad de compra. Solo cuenta lo recibido desde la fecha de corte.</p>
     {% endif %}
   </div>
 
   {% if inicial.estado == "por_autorizar" %}
-    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial espera autorización.</a></p>
+    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">El inventario inicial espera autorización.</a></p>
   {% elif not inicial_hecho %}
     {% if abre_inventario %}
       <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
@@ -38,13 +39,19 @@
         {% if inicial %}
           <button type="submit" class="boton boton--secundario">Seguir el inventario inicial</button>
         {% else %}
-          <span>¿La obra ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
+          <span>{% if almacen_comun %}¿Alguna de las obras que surte ya estaba en curso en su fecha de corte?{% else %}¿La obra ya estaba en curso en su fecha de corte?{% endif %} Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
           <button type="submit" class="boton boton--secundario">Hacer el inventario inicial</button>
         {% endif %}
       </form>
     {% elif inicial %}
-      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial se está capturando.</a></p>
+      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">El inventario inicial se está capturando.</a></p>
     {% endif %}
+  {% elif otro_inventario_para %}
+    <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
+      {% csrf_token %}
+      <span>Sin inventario inicial: {{ otro_inventario_para }}. Cuenta otra vez lo que hay en el almacén, para saber qué era de sus compras previas.</span>
+      <button type="submit" class="boton boton--secundario">Hacer otro inventario inicial</button>
+    </form>
   {% endif %}
 
   <section class="seccion" aria-label="Existencias">
@@ -79,7 +86,7 @@
                   <strong>{{ e.insumo.descripcion }}</strong>
                   <span class="insumo__resumen" aria-hidden="true">{{ e.insumo.clave }}{% if e.unidad %} · {{ e.unidad }}{% endif %}</span>
                 </td>
-                <td class="celda--oculta"><span class="folio">{{ e.insumo.clave }}</span></td>
+                <td class="celda--oculta"><span class="folio" data-clave>{{ e.insumo.clave }}</span></td>
                 <td class="numero celda--cifra" data-cantidades>{{ e.cantidad }} {{ e.insumo.unidad }}{% if e.unidad %} · {{ e.en_unidad }} {{ e.unidad.nombre }}{% endif %}</td>
                 {% if ve_costos %}
                   <td class="numero" data-etiqueta="Costo promedio">{% if e.costo_promedio is not None %}${{ e.costo_promedio|floatformat:"2g" }} / {{ e.insumo.unidad }}{% if e.costo_en_unidad is not None %}<br><span class="tenue">${{ e.costo_en_unidad|floatformat:"2g" }} / {{ e.unidad.nombre }}</span>{% endif %}{% endif %}</td>

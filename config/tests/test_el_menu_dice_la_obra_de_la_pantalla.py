@@ -7,11 +7,14 @@ import pytest
 from django.test import RequestFactory
 from django.urls import resolve, reverse
 
+from almacen import conteos, traspasos
+from almacen.tests.almacen_comun import cumbres
 from compras import bolsa
 from compras.tests.utiles import arboleda
 from config import navegacion
 from config.tests.utiles import requisitar
-from obras.tests.utiles import asignar, crear_administrador, crear_obra
+from cuentas.acciones import Accion
+from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra
 from presupuesto import vigente
 from tests.elementos import elemento, etiqueta
 
@@ -130,6 +133,14 @@ def test_la_obra_de_la_vista_que_el_usuario_no_ve_no_sale_en_el_menu():
     assert nav["nav_obra"] == g.obra
 
 
+def _sin_la_obra_de_la_vista(quien, url, sesion_en):
+    """La obra del menú si la vista no puso la suya: la del respaldo de `config.navegacion`."""
+    request = RequestFactory().get(url)
+    request.user, request.resolver_match = quien, resolve(url)
+    request.session = {"obra_actual": sesion_en.pk}
+    return navegacion.contexto(request)["nav_obra"]
+
+
 @pytest.mark.parametrize("pantalla", ["avance:partida", "avance:posicion"])
 def test_sin_la_obra_de_la_vista_el_avance_de_una_partida_dice_la_obra_de_la_partida(pantalla):
     """El respaldo de `config.navegacion` para las pantallas de avance de una partida: la obra
@@ -140,10 +151,7 @@ def test_sin_la_obra_de_la_vista_el_avance_de_una_partida_dice_la_obra_de_la_par
 
     def obra_del_menu(de, sesion_en):
         url = reverse(pantalla, args=[vigente.partidas(de.presupuesto)[0].pk])
-        request = RequestFactory().get(url)
-        request.user, request.resolver_match = g.residente, resolve(url)
-        request.session = {"obra_actual": sesion_en.obra.pk}
-        return navegacion.contexto(request)["nav_obra"]
+        return _sin_la_obra_de_la_vista(g.residente, url, sesion_en=sesion_en.obra)
 
     assert obra_del_menu(g, sesion_en=real_de_minas) == g.obra
     # Control: la partida de la otra obra dice la suya.
@@ -184,3 +192,52 @@ def test_el_menu_no_cuesta_mas_consultas_si_la_sesion_esta_en_otra_obra(client, 
     en_la_suya = con_la_sesion_en(g.obra)
     assert con_la_sesion_en(real_de_minas) == en_la_suya
     assert con_la_sesion_en(None) == en_la_suya
+
+
+def test_sin_la_obra_de_la_vista_un_conteo_dice_en_la_que_se_abrio_o_una_que_se_ve():
+    """El respaldo de un conteo que se abrió en Cumbres Etapa 2: esa, aunque Etapa 1 vaya antes por
+    nombre; para quien no la ve, otra de las que surte su almacén. Nunca la de la sesión, que quedó
+    en una de otro almacén."""
+    c = cumbres()
+    for quien in (c.ana, c.raul):
+        con_rol(c.admin, quien, c.fresnos.obra, Accion.VER_AJUSTES)
+    url = reverse("almacen:conteo", args=[conteos.crear(c.rosa, c.etapa_2.obra).pk])
+
+    def obra_del_menu(quien):
+        return _sin_la_obra_de_la_vista(quien, url, sesion_en=c.fresnos.obra)
+
+    assert obra_del_menu(c.raul) == c.etapa_2.obra  # ve las dos: en la que se abrió
+    assert obra_del_menu(c.ana) == c.etapa_1.obra  # no ve la 2
+
+
+def test_sin_la_obra_de_la_vista_un_traspaso_dice_una_de_su_destino_o_de_su_origen():
+    """El respaldo de un traspaso: la primera obra que se ve de las del almacén a donde va y, si no
+    se ve ninguna, de las del almacén de donde salió. Recibirlo es solo del destino. La sesión quedó
+    en una obra de un tercer almacén."""
+    c = cumbres()
+    torre = crear_obra("Torre Arce")
+    for quien in (c.raul, c.rosa):
+        con_rol(c.admin, quien, torre, Accion.VER_AJUSTES)
+    en_las_tres = c.raul
+    con_rol(c.admin, en_las_tres, c.fresnos.obra, Accion.VER_AJUSTES)
+    c.fresnos.entra("MAT-CEM", "15", costo="190")
+
+    def envia(de, a):
+        renglon = traspasos.PorEnviar(de.insumo("MAT-CEM"), D("5"))
+        return traspasos.enviar(de.almacenista, de.obra, a.obra, [renglon])
+
+    def obra_del_menu(quien, pantalla, traspaso):
+        url = reverse(pantalla, args=[traspaso.pk])
+        return _sin_la_obra_de_la_vista(quien, url, sesion_en=torre)
+
+    a_fresnos, a_cumbres = envia(c.etapa_1, c.fresnos), envia(c.fresnos, c.etapa_1)
+    ver, recibir = "almacen:traspaso", "almacen:recibir_traspaso"
+
+    # «Los Fresnos» va después de «Cumbres …» por nombre: gana por ser el destino.
+    assert obra_del_menu(en_las_tres, ver, a_fresnos) == c.fresnos.obra
+    assert obra_del_menu(en_las_tres, recibir, a_fresnos) == c.fresnos.obra
+    assert obra_del_menu(en_las_tres, ver, a_cumbres) == c.etapa_1.obra
+    # Rosa solo ve Etapa 2: la otra obra del destino, o la otra del origen.
+    assert obra_del_menu(c.rosa, ver, a_cumbres) == c.etapa_2.obra
+    assert obra_del_menu(c.rosa, recibir, a_cumbres) == c.etapa_2.obra
+    assert obra_del_menu(c.rosa, ver, a_fresnos) == c.etapa_2.obra
