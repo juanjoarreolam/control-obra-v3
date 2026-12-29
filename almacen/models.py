@@ -647,13 +647,20 @@ class DevolucionAlAlmacen(models.Model):
 
 
 class Conteo(models.Model):
-    """Conteo físico del almacén de una obra, de algunos o de todos los insumos. Al enviarlo,
-    cada diferencia contra la existencia que se alcanza a ver en pantalla se vuelve un ajuste de
-    inventario (`ajustes`) y el conteo se autoriza completo; sin diferencias, se cierra solo. Hay a
-    lo más uno abierto por obra. Se maneja con `almacen.conteos`. El `inicial` (inventario inicial)
-    se envía y se autoriza igual; hay uno por obra, sin contar los rechazados."""
+    """Conteo físico de un almacén, de algunos o de todos los insumos. Al enviarlo, cada diferencia
+    contra la existencia que se alcanza a ver en pantalla se vuelve un ajuste de inventario
+    (`ajustes`) y el conteo se autoriza completo; sin diferencias, se cierra solo. Es del `almacen`,
+    el mismo desde cualquiera de las obras que surte: hay a lo más uno abierto. Se maneja con
+    `almacen.conteos`. El `inicial` (inventario inicial) se envía y se autoriza igual; hay uno por
+    obra, sin contar los rechazados."""
 
-    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    almacen = models.ForeignKey(Almacen, on_delete=models.PROTECT, related_name="+")
+    obra = models.ForeignKey(
+        Obra,
+        on_delete=models.PROTECT,
+        related_name="+",
+        help_text="Desde la que se abrió: una de las que surte el almacén.",
+    )
     inicial = models.BooleanField(
         default=False,
         help_text="Inventario inicial: fija las existencias de la obra al autorizarse, una vez.",
@@ -696,9 +703,9 @@ class Conteo(models.Model):
         verbose_name_plural = "conteos físicos"
         constraints = [
             models.UniqueConstraint(
-                fields=["obra"],
+                fields=["almacen"],
                 condition=models.Q(estado__in=CONTEOS_ABIERTOS),
-                name="un_conteo_abierto_por_obra",
+                name="un_conteo_abierto_por_almacen",
             ),
             models.UniqueConstraint(
                 fields=["obra"],
@@ -713,9 +720,11 @@ class Conteo(models.Model):
 
 
 class RenglonDeConteo(models.Model):
-    """Lo contado de un insumo. `registrado` es la existencia (unidad de Opus) en el momento de
-    capturar lo contado: la diferencia es contra ella, así que lo que se mueva después (una
-    salida mientras se autoriza) no se pierde. Cambiar solo la unidad conserva `registrado` y
+    """Lo contado de un insumo: el que representa a su clave ante la obra desde la que se abrió el
+    conteo o se agregó. Ninguna clave va dos veces, aunque sea de varias obras (lo cuida
+    `conteos.agregar`). `registrado` es la existencia (unidad de Opus) en el momento de capturar lo
+    contado: la diferencia es contra ella, así que lo que se mueva después (una salida mientras se
+    autoriza) no se pierde. Cambiar solo la unidad conserva `registrado` y
     `contado_en_opus`, que entonces puede diferir de `contado` × `factor` en el redondeo."""
 
     conteo = models.ForeignKey(Conteo, on_delete=models.CASCADE, related_name="renglones")
@@ -758,8 +767,9 @@ class RenglonDeConteo(models.Model):
 
 class Ajuste(models.Model):
     """Ajuste de inventario: corrige la existencia de un insumo en más o en menos, con motivo.
-    Surte efecto (un movimiento del libro con el ajuste como origen) al autorizarse. Se solicita
-    y resuelve con `almacen.ajustes`."""
+    Es del almacén que surte a la obra de su `insumo`, y se ve desde todas las que surte. Surte
+    efecto (un movimiento del libro con el ajuste como origen) al autorizarse. Se solicita y
+    resuelve con `almacen.ajustes`."""
 
     insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
     en_mas = models.BooleanField(help_text="En más (sobra) o en menos (falta).")

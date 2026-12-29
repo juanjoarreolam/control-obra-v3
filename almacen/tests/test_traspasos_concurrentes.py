@@ -127,16 +127,18 @@ def test_el_envio_espera_a_la_publicacion_que_cambia_la_unidad_en_el_destino_y_s
     assert libro.existencia(c.cemento) == D("10")
 
 
-def test_la_publicacion_que_cambia_la_unidad_en_el_destino_espera_al_envio(
+def test_la_publicacion_que_cambia_la_unidad_en_el_destino_espera_al_envio_y_pregunta(
     cambio_de_unidad, detenida
 ):
+    """Lo que ya va en camino es historia del cemento de Alameda: cambiarle la unidad se decide."""
     c = cambio_de_unidad
 
     envia, publica = hilos.la_segunda_espera(detenida, c.enviar, c.publicar)
 
     (renglon,) = envia.resultado().renglones.all()
     assert renglon.insumo_destino == c.en_alameda
-    publica.resultado()
+    with pytest.raises(publicacion.PublicacionRechazada, match="MAT-CEM"):
+        publica.resultado()
     c.en_alameda.refresh_from_db()
-    assert c.en_alameda.unidad == "TON"
+    assert c.en_alameda.unidad == "bulto"
     assert libro.existencia(c.cemento) == D("9")

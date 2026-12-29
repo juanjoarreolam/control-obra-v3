@@ -1011,8 +1011,9 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   solo a ella (`almacen.almacenes`, avisado por la señal del alta y por `obras.parametros.renombrada`:
   `obras` no conoce el almacén). En **Administración › Almacenes**, quien administra obras le cambia
   el nombre, conecta una obra al almacén de otra o la separa: solo la que no tiene historia en su
-  almacén (`almacenes.con_historia`), sin un conteo abierto en los que participan y con cada clave
-  en la misma unidad de Opus. Todo se revisa con la liga de la obra y los almacenes tomados
+  almacén (`almacenes.con_historia`), sin un conteo abierto en los que participan, sin un ajuste por
+  autorizar en el que deja, de alguien que solo tiene rol en ella, y con cada clave en la misma
+  unidad de Opus. Todo se revisa con la liga de la obra y los almacenes tomados
   (ADR 0010). El almacén que se queda sin obras se borra. Una obra creada con `bulk_create`, que no
   manda señales, pide el suyo con `almacenes.nace_con`; la que se quede sin él lo recibe al mover
   material por primera vez.
@@ -1157,6 +1158,14 @@ registra.
 
 ### Ajustes de inventario y conteo físico
 
+Los dos son del almacén, no de una obra. Si surte a varias, la bandeja y el conteo abierto son los
+mismos desde todas; basta el permiso en alguna (`almacen.acceso.en_su_almacen`), pero nadie autoriza
+lo suyo con el permiso de otra, salvo con Dirección en alguna (`acceso.autoriza_en_su_almacen`). La
+pantalla sigue en la obra desde la que se abrió (`?obra=`, `acceso.desde_donde`), y el aviso
+(`almacen.avisos_del_almacen`) y el pendiente le llegan a cada persona una sola vez, en una obra
+donde puede. Una clave no tiene dos ajustes por autorizar, ni va dos veces en el conteo, aunque se
+pidan o se agreguen desde obras distintas.
+
 En **Inicio → Ajustes** de la obra (`almacen:ajustes`), el almacenista (`SOLICITAR_AJUSTES`)
 solicita desde el celular un **ajuste de inventario** en más o en menos de un insumo, en cualquier
 unidad, con motivo (merma, robo, error de captura) y detalle. **No mueve existencias** hasta que
@@ -1170,7 +1179,8 @@ dirección (`almacen.ajustes`).
   y las operaciones lo exigen: solicitar un ajuste y agregar al conteo rechazan lo demás, y
   la URL tecleada con otro insumo responde 404.
 - Al autorizarse, el ajuste en menos sale al costo promedio y el ajuste en más entra al costo
-  promedio (o al costo de Opus si el insumo nunca ha entrado); ambos van a la obra, sin partida.
+  promedio (o, si el insumo nunca ha entrado al almacén, al costo de Opus de la obra desde la que
+  se pidió); ninguno es costo de una partida ni de una obra.
   Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
   existencia, y un insumo no tiene dos ajustes por autorizar a la vez.
 - **Conteo físico** (`almacen.conteos`): de todo el almacén o de algunos insumos (se agregan
@@ -1179,7 +1189,7 @@ dirección (`almacen.ajustes`).
   se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en pantalla se
   lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza **completo**: si
   un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se
-  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta
+  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por almacén. No se cuenta
   un insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
   conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó o
   vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no lo
