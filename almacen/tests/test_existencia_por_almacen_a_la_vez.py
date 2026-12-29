@@ -5,10 +5,10 @@ obras y con la clave que aún no tiene existencia (spec #210, ticket #211; ADR 0
 from decimal import Decimal as D
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
 
 from almacen import almacenes, libro, salidas, traspasos
-from almacen.models import Existencia, ObraDelAlmacen
+from almacen.models import Almacen, Existencia, ObraDelAlmacen
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
@@ -195,6 +195,34 @@ def test_quien_espera_a_que_su_obra_cambie_de_almacen_mueve_el_nuevo():
     assert libro.existencias(los_fresnos.obra) == {los_fresnos.insumo("MAT-CEM").pk: 20}
 
 
+def test_renombrar_un_almacen_no_espera_a_quien_da_de_alta_algo_con_llave_a_el():
+    """Por eso su nombre es único con un índice parcial: con `unique=True`, el UPDATE tomaría la
+    fila con `FOR UPDATE` y esperaría a la llave (`almacen.models.Almacen`)."""
+    cumbres = almacenes.de(crear_obra("Cumbres"))
+
+    def renombra():
+        Almacen.objects.filter(pk=cumbres.pk).update(nombre="Bodega Cumbres")
+
+    def lo_toma_en_exclusiva():
+        with transaction.atomic():
+            Almacen.objects.select_for_update(of=("self",)).get(pk=cumbres.pk)
+
+    with transaction.atomic():
+        Existencia.objects.create(almacen=cumbres, clave="MAT-CEM")
+        with connection.cursor() as cursor:  # la llave se revisa ya, y no al confirmar
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        renombrado = hilos.en_otro_hilo(renombra)
+        assert renombrado.termina_en(5)
+        renombrado.resultado()
+        # Control: la llave sí tiene tomada la fila.
+        exclusiva = hilos.en_otro_hilo(lo_toma_en_exclusiva)
+        hilos.esperan_un_candado(1)
+
+    exclusiva.resultado()
+    cumbres.refresh_from_db()
+    assert cumbres.nombre == "Bodega Cumbres"
+
+
 def test_dos_que_le_dan_su_almacen_a_la_misma_obra_le_dan_uno():
     (torre_arce,) = Obra.objects.bulk_create(  # sin la señal
         [Obra(nombre="Torre Arce", fecha_de_corte="2026-10-01", umbral_de_autorizacion=D("1"))]
@@ -207,4 +235,4 @@ def test_dos_que_le_dan_su_almacen_a_la_misma_obra_le_dan_uno():
 
     assert libro.existencia(cemento) == 8
     assert almacenes.obras(almacenes.de(torre_arce)) == [torre_arce]
-    assert type(almacenes.de(torre_arce)).objects.count() == 1
+    assert Almacen.objects.count() == 1
