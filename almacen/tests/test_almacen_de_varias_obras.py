@@ -9,12 +9,13 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from almacen import ajustes, conteos, libro, salidas, traspasos
+from almacen import ajustes, almacenes, conteos, libro, salidas, traspasos
 from almacen.models import Existencia, MotivoDeAjuste
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
 from almacen.tests.test_libro import _insumo
-from almacen.tests.test_salidas import Almacen, obra_con_almacen
+from almacen.tests.test_salidas import Almacen as ObraConAlmacen
+from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
 from obras.tests.utiles import crear_obra, crear_usuario
 
@@ -34,7 +35,7 @@ def almacenista():
 
 
 @pytest.fixture
-def etapas() -> tuple[Almacen, Almacen]:
+def etapas() -> tuple[ObraConAlmacen, ObraConAlmacen]:
     """Etapa 1 y Etapa 2, cada una con su presupuesto, surtidas por el mismo almacén."""
     una, otra = obra_con_almacen("Etapa 1"), obra_con_almacen("Etapa 2")
     compartir(una.obra, otra.obra)
@@ -120,6 +121,20 @@ def test_la_clave_que_la_obra_no_tiene_la_representa_el_insumo_del_ultimo_movimi
     _entra(tabique_1, almacenista, "1", "5")
     assert libro.existencias(etapa_3) == {tabique_1.pk: D("8")}
     assert libro.costos_promedio(etapa_3) == {tabique_1.pk: D("5")}
+
+
+def test_la_clave_que_nadie_ha_movido_la_representa_el_insumo_mas_viejo(almacenista):
+    """De las dos que tienen el tabique, la que lo tuvo primero no es la primera obra."""
+    etapa_1, etapa_2, etapa_3 = (crear_obra(f"Etapa {n}") for n in (1, 2, 3))
+    cumbres = compartir(etapa_1, etapa_2, etapa_3)
+    tabique_2, tabique_1 = _insumo(etapa_2, "MAT-TAB"), _insumo(etapa_1, "MAT-TAB")
+
+    assert list(almacenes.insumos(etapa_3)) == [tabique_2]
+    assert almacenes.representantes(cumbres, ["MAT-TAB"]) == {"MAT-TAB": tabique_2}
+    assert list(almacenes.insumos(etapa_1)) == [tabique_1]  # quien lo tiene ve el suyo
+    _entra(tabique_1, almacenista, "1", "5")
+    assert list(almacenes.insumos(etapa_3)) == [tabique_1]
+    assert almacenes.representantes(cumbres, ["MAT-TAB"]) == {"MAT-TAB": tabique_1}
 
 
 def test_una_obra_saca_lo_que_recibio_la_otra_y_nunca_mas_de_lo_que_hay(etapas, cabo):
@@ -244,18 +259,18 @@ def test_la_unidad_cubre_el_insumo_de_la_otra_obra_solo_si_entro_con_ella(etapas
     una.entra(CEMENTO, "10")
     cemento_1, cemento_2 = una.insumo(CEMENTO), otra.insumo(CEMENTO)
 
-    with libro.unidad_de_trabajo([cemento_1], obras=[otra.obra]) as trabajo:
+    with libro.unidad_de_trabajo([cemento_1], altas_en=[otra.obra]) as trabajo:
         assert trabajo.existencia(cemento_2) == D("10")
         with pytest.raises(RuntimeError, match="MAT-ARE"):
             trabajo.existencia(otra.insumo(ARENA))
-        with libro.unidad_de_trabajo([cemento_2], obras=[una.obra]):  # ya las cubre
+        with libro.unidad_de_trabajo([cemento_2], altas_en=[otra.obra]):  # ya las cubre
             pass
     with libro.unidad_de_trabajo([cemento_1]) as trabajo:
         with pytest.raises(RuntimeError, match="MAT-CEM"):
             trabajo.existencia(cemento_2)
         with (
             pytest.raises(RuntimeError, match="Etapa 2"),
-            libro.unidad_de_trabajo([cemento_1], obras=[otra.obra]),
+            libro.unidad_de_trabajo([cemento_1], altas_en=[otra.obra]),
         ):
             pass
 

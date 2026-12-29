@@ -109,14 +109,14 @@ def test_las_primeras_entradas_de_las_mismas_claves_a_la_vez_dejan_una_sola_exis
 
 
 def test_mover_el_insumo_de_la_otra_obra_que_entro_espera_a_quien_le_cambia_la_unidad(etapas):
-    """La unidad se abrió con el cemento de Etapa 1 y la obra Etapa 2: cubre también el de esta, así
-    que espera a la publicación que se lo está cambiando a TON."""
+    """La unidad se abrió con el cemento de Etapa 1 para darlo de alta en Etapa 2: cubre también el
+    de esta, así que espera a la publicación que se lo está cambiando a TON."""
     una, otra = etapas
     una.entra(CEMENTO, "10")
     cemento_1, cemento_2 = una.insumo(CEMENTO), otra.insumo(CEMENTO)
 
     def saca():
-        with libro.unidad_de_trabajo([cemento_1], obras=[otra.obra]) as trabajo:
+        with libro.unidad_de_trabajo([cemento_1], altas_en=[otra.obra]) as trabajo:
             trabajo.salida(cemento_2, Cantidad(D("1")), origen=otra.obra, quien=otra.almacenista)
             return Insumo.objects.get(pk=cemento_2.pk).unidad
 

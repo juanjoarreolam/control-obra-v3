@@ -173,9 +173,10 @@ def test_conectar_espera_a_quien_da_de_alta_un_insumo_en_el_almacen(
     """Quien abrió la unidad con `altas_en` compara la unidad de la clave nueva con la de todas las
     obras del almacén: ninguna entra hasta que termine."""
     _insumo(etapa_2, clave="MAT-VAR", unidad="KG")
+    varilla = _insumo(crear_obra("Los Fresnos"), clave="MAT-VAR", unidad="TON")
 
     def da_de_alta():
-        with libro.unidad_de_trabajo([], altas_en=[etapa_1]):
+        with libro.unidad_de_trabajo([varilla], altas_en=[etapa_1]):
             _insumo(etapa_1, clave="MAT-VAR", unidad="TON")
 
     alta, conecta = hilos.la_segunda_espera(al_mover, da_de_alta, _conecta(ines, etapa_2, etapa_1))
