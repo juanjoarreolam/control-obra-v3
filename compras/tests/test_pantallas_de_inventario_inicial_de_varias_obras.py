@@ -21,7 +21,7 @@ from compras.tests.cumbres import (
     etapa,
     hacer,
 )
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -171,10 +171,23 @@ def test_a_quien_solo_consulta_el_almacen_no_se_le_ofrece_hacer_otro(client, con
 def test_existencias_no_ofrece_otro_por_una_obra_sin_compras_previas(client, con_el_primero):
     una, otra = con_el_primero
     conectar(una, otra)
+    abrir = reverse("almacen:inventario_inicial", args=[otra.obra.pk])
 
     assert _ofrece(client, una) == _ofrece(client, otra) == ""
-    client.post(reverse("almacen:inventario_inicial", args=[otra.obra.pk]))
+    respuesta = client.post(abrir)
+    existencias = reverse("almacen:existencias", args=[otra.obra.pk])
+    assert (respuesta.status_code, respuesta.url) == (302, existencias)
+    (rechazo,) = mensajes(client.get(existencias).text)
+    assert rechazo.startswith("El almacén ya tiene su inventario inicial")
     assert Conteo.objects.filter(inicial=True).count() == 1
+
+    # Control: con sus compras previas, la misma persona sí lo abre.
+    otra.compro(50, 210)
+    assert "Sin inventario inicial: Cumbres Etapa 2." in _ofrece(client, otra)
+    respuesta = client.post(abrir)
+    segundo = conteos.inventario_inicial(otra.obra)
+    assert (respuesta.status_code, respuesta.url) == (302, conteos.enlace(segundo, otra.obra))
+    assert Conteo.objects.filter(inicial=True).count() == 2
 
 
 def test_en_un_almacen_de_una_sola_obra_no_se_habla_de_reparto(client):
