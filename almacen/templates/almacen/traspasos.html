@@ -21,7 +21,7 @@
   <div class="titulo">
     <h1>Traspasos</h1>
     {% de_toda_la_obra obra %}
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    <p class="titulo__meta" data-almacen><span>{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span></p>
   </div>
 
   <section class="seccion" aria-labelledby="en-transito">
@@ -34,14 +34,14 @@
           <thead>
             <tr>
               <th scope="col">Folio</th>
-              <th scope="col">Obra</th>
+              <th scope="col">Almacén</th>
               <th scope="col">Estado</th>
               <th scope="col">Seguimiento</th>
               <th scope="col">Enviado</th>
             </tr>
           </thead>
           <tbody>
-            {% for t in en_transito %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}
+            {% for fila in en_transito %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}
           </tbody>
         </table>
       </div>
@@ -60,14 +60,14 @@
           <thead>
             <tr>
               <th scope="col">Folio</th>
-              <th scope="col">Obra</th>
+              <th scope="col">Almacén</th>
               <th scope="col">Estado</th>
               <th scope="col">Seguimiento</th>
               <th scope="col">Enviado</th>
             </tr>
           </thead>
           <tbody>
-            {% for t in recibidos %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}
+            {% for fila in recibidos %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}
           </tbody>
         </table>
       </div>

@@ -16,16 +16,17 @@
 
   <div class="titulo">
     <h1>Enviar a otra obra</h1>
-    <p class="tenue">Sale del almacén de {{ obra.nombre }} al enviarlo y entra al de destino cuando allá lo reciban.</p>
+    <p class="tenue" data-almacen>Sale del almacén {% if almacen_comun %}{{ almacen_comun.nombre }}{% else %}de {{ obra.nombre }}{% endif %} al enviarlo y entra al de destino cuando allá lo reciban.</p>
   </div>
 
   {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura): con JavaScript, la existencia y el máx siguen a la unidad elegida y lo escrito se convierte al cambiarla, sin pasar de la existencia. Cada renglón lleva el selector aunque el insumo aún no tenga unidades de compra, con «Otra unidad…»: da de alta una en la ventana sin perder el destino, las cantidades ni la nota (static/js/otra-unidad.js, con el molde de la existencia en ella); sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
   <form method="post" class="formulario" data-enviar-una-vez>
     {% csrf_token %}
     {{ form.token }}
+    <input type="hidden" name="destinos" value="{{ form.lo_que_surten }}">
     {% if form.non_field_errors %}<div data-errores-del-envio>{{ form.non_field_errors }}</div>{% endif %}
     <div class="campos">
-      <div>{{ form.destino.as_field_group }}</div>
+      <div data-destino>{{ form.destino.as_field_group }}</div>
     </div>
     {% if filas %}
       <div class="tabla tabla--insumos tabla--captura">

@@ -15,7 +15,8 @@ que no es de ninguna obra lo dice):
   salvo el pedido que creó o al que ligó cualquiera de sus facturas ligadas, cuente o no
   (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
-- Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
+- Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en alguna de las obras que surte el almacén
+  de destino, y el pendiente es uno solo (abajo).
 - Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo el
   ajuste que solicitó o el conteo que abrió, contó o envió (dirección sí). Los ajustes de un
   conteo se autorizan con él: no van sueltos. Son del almacén: basta el permiso en alguna de las
@@ -55,8 +56,9 @@ que no es de ninguna obra lo dice):
 Cada pendiente liga a una pantalla que su destinatario abre (lo vigila la prueba genérica,
 `config/tests/test_la_navegacion_ofrece_lo_que_abre.py`).
 
-Lo que es del almacén (ajustes y conteos) sale una vez en la bandeja, en la obra en que se abrió o,
-si ahí el usuario no puede, en la primera donde sí; y en la casa de cada obra del almacén donde
+Lo que es del almacén (ajustes, conteos y traspasos) sale una vez en la bandeja, en la obra en que
+se abrió o, si ahí el usuario no puede (o si es un traspaso, que no se abrió en ninguna de las del
+destino), en la primera donde sí; y en la casa de cada obra del almacén donde
 puede (`_Quien.sale_en`, `Pendiente.casas`). Su liga lleva a esa obra. Por eso la cuenta por obra
 del inicio (`por_obra`) puede sumar más que la lista: cada obra dice lo mismo que su casa.
 
@@ -89,8 +91,13 @@ from django.db.models import (
 from django.urls import reverse
 
 from almacen import acceso as de_almacen
-from almacen import ajustes, almacenes, conteos, unidades
-from almacen.acceso import ADMINISTRAN_UNIDADES, AUTORIZAN_AJUSTES, conteos_que_captura
+from almacen import ajustes, almacenes, conteos, traspasos, unidades
+from almacen.acceso import (
+    ADMINISTRAN_UNIDADES,
+    ALMACEN,
+    AUTORIZAN_AJUSTES,
+    conteos_que_captura,
+)
 from almacen.cifras import cifra, exacta
 from almacen.models import (
     Ajuste,
@@ -245,12 +252,12 @@ class _Quien:
         una subconsulta y no repite filas."""
         return _en(self._donde(regla), self._casa, "pk")
 
-    def sale_en(self, regla: Regla, obra: Obra, almacen: int) -> Obra:
-        """La obra en que sale un pendiente de `almacen` (pk) que se abrió en `obra`: la de la casa;
-        si no, `obra`, si ahí vale `regla`; si no, la primera del almacén, por nombre, donde
-        vale."""
+    def sale_en(self, regla: Regla, obra: Obra | None, almacen: int) -> Obra:
+        """La obra en que sale un pendiente de `almacen` (pk) que se abrió en `obra` (None: en
+        ninguna): la de la casa; si no, `obra`, si ahí vale `regla`; si no, la primera del almacén,
+        por nombre, donde vale."""
         por_pk, por_almacen = self._las_del_almacen(regla)
-        if obra.pk in por_pk:
+        if obra is not None and obra.pk in por_pk:
             return por_pk[obra.pk]
         return por_almacen[almacen][0]
 
@@ -492,16 +499,24 @@ def _medidor(insumos, falta):
 
 
 def _traspasos_por_recibir(quien: _Quien, obra) -> QuerySet[Traspaso]:
-    en_transito = Traspaso.objects.filter(recibido_en__isnull=True)
-    consulta = quien.donde_puede(Accion.EDITAR_ALMACEN, en_transito, "destino")
-    return _en(consulta, obra, "destino")
+    desde = quien.obras_que_llegan_al_almacen(ALMACEN.quien_edita)
+    return Traspaso.objects.filter(
+        recibido_en__isnull=True, destino__in=almacenes.los_que_surten(desde)
+    )
 
 
 def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
+    lista = list(
+        consulta.select_related("enviado_por").prefetch_related(
+            Prefetch("renglones", queryset=RenglonDeTraspaso.objects.select_related("insumo"))
+        )
+    )
+    lados = {pk for t in lista for pk in (t.origen_id, t.destino_id)}
+    surtidos = almacenes.surtidos(lados) if lista else {}
     pendientes = []
-    for traspaso in consulta.select_related("origen", "destino", "enviado_por").prefetch_related(
-        Prefetch("renglones", queryset=RenglonDeTraspaso.objects.select_related("insumo"))
-    ):
+    for traspaso in lista:
+        destino = surtidos[traspaso.destino_id]
+        obra = quien.sale_en(ALMACEN.quien_edita, None, traspaso.destino_id)
         renglones = list(traspaso.renglones.all())
         if len(renglones) == 1:
             cuanto, unidad = cifra(renglones[0].enviada), renglones[0].nombre_de_unidad
@@ -509,14 +524,14 @@ def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
             cuanto, unidad = str(len(renglones)), _de(len(renglones), "insumo", "insumos")
         pendientes.append(
             Pendiente(
-                obra=traspaso.destino,
+                obra=obra,
                 folio="",
                 que="Traspaso por recibir",
-                titulo=f"De {traspaso.origen}",
+                titulo=f"De {surtidos[traspaso.origen_id]}",
                 detalle=_resumen(r.insumo.descripcion for r in renglones),
                 cifra=cuanto,
                 unidad=unidad,
-                url=reverse("almacen:recibir_traspaso", args=[traspaso.pk]),
+                url=traspasos.enlace_para_recibir(traspaso.pk, destino, obra),
                 accion="Recibir traspaso",
                 firmas=(
                     Firma("Envió", _nombre(traspaso.enviado_por), traspaso.enviado_en, False),
@@ -525,6 +540,7 @@ def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
                 hecho=None,
                 total=None,
                 desde=traspaso.enviado_en,
+                casas=quien.casas(ALMACEN.quien_edita, traspaso.destino_id),
             )
         )
     return pendientes

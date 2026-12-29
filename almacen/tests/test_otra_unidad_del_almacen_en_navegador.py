@@ -14,7 +14,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import libro, salidas, traspasos, unidades
+from almacen import almacenes, libro, salidas, traspasos, unidades
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
 
@@ -86,7 +86,7 @@ def test_el_envio_da_de_alta_pza_en_un_renglon_sin_unidades_y_deja_lo_demas(nave
         return pagina.locator("tr[data-captura]").filter(has=selector)
 
     del_cemento, de_la_arena = renglon(cemento), renglon(arena)
-    pagina.locator("select[name=destino]").select_option(str(alameda.obra.pk))
+    pagina.locator("select[name=destino]").select_option(str(almacenes.de(alameda.obra).pk))
     del_cemento.locator("select").select_option(str(kilo.pk))
     del_cemento.locator("input[name^=cantidad]").fill("150")
     de_la_arena.locator("input[name^=cantidad]").fill("1.5")
@@ -103,7 +103,7 @@ def test_el_envio_da_de_alta_pza_en_un_renglon_sin_unidades_y_deja_lo_demas(nave
     expect(del_cemento.locator("select")).to_have_value(str(kilo.pk))
     expect(del_cemento.locator(f"option[value='{pza.pk}']")).to_have_count(0)
     expect(del_cemento.locator("input[name^=cantidad]")).to_have_value("150")
-    expect(pagina.locator("select[name=destino]")).to_have_value(str(alameda.obra.pk))
+    expect(pagina.locator("select[name=destino]")).to_have_value(str(almacenes.de(alameda.obra).pk))
     expect(pagina.locator("textarea[name=nota]")).to_have_value("Para la losa")
     # Cambiar de unidad también convierte: 150 kilo son 3 bulto.
     del_cemento.locator("select").select_option("")
@@ -114,5 +114,5 @@ def test_el_envio_da_de_alta_pza_en_un_renglon_sin_unidades_y_deja_lo_demas(nave
     (traspaso,) = traspasos.en_transito(g.obra)
     enviados = {r.insumo: (r.enviada, r.nombre_de_unidad) for r in traspaso.renglones.all()}
     assert enviados == {cemento: (D("3"), "bulto"), arena: (D(TODA_EN_PZA), "PZA")}
-    assert (traspaso.destino, traspaso.nota) == (alameda.obra, "Para la losa")
+    assert (traspaso.destino, traspaso.nota) == (almacenes.de(alameda.obra), "Para la losa")
     assert (libro.existencia(cemento), libro.existencia(arena)) == (D("7"), 0)

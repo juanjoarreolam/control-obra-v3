@@ -42,6 +42,7 @@ from django.test import Client
 from django.test.utils import ContextList
 from django.urls import Resolver404, URLResolver, get_resolver, resolve, reverse
 
+from almacen import almacenes
 from almacen.models import Salida, Traspaso
 from compras.models import EstadoDePedido, Pedido
 from config import navegacion
@@ -278,7 +279,7 @@ def test_cada_pantalla_cuyas_migas_ligan_al_menu_marca_su_liga(recorrido):
     # Control: se revisaron las pantallas de los registros, y no la casa ni Pendientes, cuyas
     # migas no ligan a ninguna liga del menú.
     assert len(revisadas) > 20
-    a_alameda = Traspaso.objects.get(origen=recorrido.b, destino__nombre="Alameda")
+    a_alameda = Traspaso.objects.get(origen=almacenes.de(recorrido.b), destino__nombre="Alameda")
     pedido = Pedido.objects.filter(obra=recorrido.b, estado=EstadoDePedido.EMITIDO).first()
     # Y las ligas cuyas migas nombran otra: marcan la suya.
     for registro in (

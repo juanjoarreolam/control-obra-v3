@@ -14,6 +14,7 @@
         fila.existencia / fila.lo_que_sale(cantidad) / fila.salida(cantidad, *, origen, …)
         trabajo.exigir(insumos)                    # para una regla que necesita la fila
     preparar_existencias(insumos)                  # antes de abrir una unidad por insumo
+    apartar_claves(almacen, claves)                # antes de dar de alta en él las que no tiene
     registrar_entrada / registrar_salida / registrar_entrega_directa(insumo, …)
                                                    # atajos de un insumo, en su unidad (pruebas)
     MovimientoRechazado(insumo, causa)             # el único rechazo: `.insumo`, `.causa`
@@ -818,6 +819,17 @@ def preparar_existencias(insumos) -> None:
     if insumos:
         with transaction.atomic():
             _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
+
+
+def apartar_claves(almacen: Almacen, claves) -> None:
+    """Crea en `almacen` las existencias que falten de `claves`, sin moverlas ni bloquearlas: quien
+    aparta a la vez la misma clave espera, por clave, a que el primero confirme. Lo pide quien va a
+    dar de alta un insumo que ninguna obra del almacén tiene: sin esto, dos que eligen obras
+    distintas la darían de alta en las dos sin verse, quizá en otra unidad."""
+    Existencia.objects.bulk_create(
+        [Existencia(almacen=almacen, clave=clave) for clave in sorted(claves)],
+        ignore_conflicts=True,
+    )
 
 
 def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:

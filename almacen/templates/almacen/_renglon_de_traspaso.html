@@ -1,8 +1,8 @@
-{% comment %}Las celdas de un renglón del traspaso, dentro de su <tr> (en traspaso.html y recibir_traspaso.html): {% include "almacen/_renglon_de_traspaso.html" %}. La recepción, solo si el traspaso ya se recibió; costo e importe, solo a quien ve costos.{% endcomment %}
+{% comment %}Las celdas de un renglón del traspaso, dentro de su <tr> (en traspaso.html y recibir_traspaso.html): {% include "almacen/_renglon_de_traspaso.html" %}. La recepción, solo si el traspaso ya se recibió; costo e importe, solo a quien ve costos. `origen` y `destino`, los `almacenes.Surtido` del traspaso.{% endcomment %}
 <td class="celda--insumo">
   <strong>{{ r.renglon.insumo.descripcion }}</strong>
   <span class="tenue">{{ r.renglon.insumo.clave }}{% if r.en_opus %} · {{ r.en_opus }} {{ r.renglon.insumo.unidad }}{% endif %}</span>
-  {% if r.fuera_de_presupuestos %}<span class="traspaso__fuera"><strong>No está en los presupuestos de {{ traspaso.destino }}</strong>: se recibe igual, como insumo de la obra fuera de presupuesto.</span>{% endif %}
+  {% if r.fuera_de_presupuestos %}<span class="traspaso__fuera" data-fuera-de-presupuestos><strong>No está en los presupuestos de {% if destino.comun %}ninguna obra de {% endif %}{{ destino }}</strong>: se recibe igual, como insumo {% if not destino.comun %}de la obra {% endif %}fuera de presupuesto.</span>{% endif %}
 </td>
 <td class="numero celda--cifra">{{ r.enviada }} {{ r.renglon.nombre_de_unidad }}</td>
 {% if not traspaso.en_transito %}
@@ -13,6 +13,6 @@
   </td>
 {% endif %}
 {% if r.costo_unitario is not None %}
-  <td class="numero" data-etiqueta="Costo promedio" data-costo-promedio>${{ r.costo_unitario|floatformat:"2g" }} / {{ r.renglon.insumo.unidad }} <span class="tenue">en {{ traspaso.origen }}</span></td>
+  <td class="numero" data-etiqueta="Costo promedio" data-costo-promedio>${{ r.costo_unitario|floatformat:"2g" }} / {{ r.renglon.insumo.unidad }} <span class="tenue">en {{ origen }}</span></td>
   <td class="numero" data-etiqueta="Importe" data-importe>${{ r.importe|floatformat:"2g" }}</td>
 {% endif %}

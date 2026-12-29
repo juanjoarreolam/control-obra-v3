@@ -12,7 +12,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from almacen import ajustes, conteos, libro, salidas, traspasos
+from almacen import ajustes, almacenes, conteos, libro, salidas, traspasos
 from almacen.models import EstadoDeAjuste, EstadoDeConteo, MotivoDeAjuste
 from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
 from almacen.tests.test_salidas import obra_con_almacen
@@ -87,7 +87,7 @@ def test_si_el_consumo_previo_ya_no_alcanza_no_se_autoriza_y_no_aplica_nada(g, c
 def test_lo_que_esta_en_transito_no_cuenta_en_el_inventario_inicial_de_ninguna_obra(g):
     cemento = g.entra("MAT-CEM", "10")
     traspaso = _enviar_a_alameda(g, cemento, "4")
-    alameda = traspaso.destino
+    (alameda,) = almacenes.obras(traspaso.destino)
     (renglon_de_traspaso,) = traspasos.renglones(traspaso)
     en_alameda = renglon_de_traspaso.insumo_destino
 
