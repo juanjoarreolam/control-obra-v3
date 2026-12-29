@@ -26,7 +26,13 @@ from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
 from cuentas.acciones import Accion
 from obras.models import Aviso
-from obras.tests.utiles import avisos_de, con_rol, crear_administrador, crear_obra
+from obras.tests.utiles import (
+    avisos_de,
+    con_rol,
+    crear_administrador,
+    crear_obra,
+    crear_usuario,
+)
 from presupuesto.models import Insumo
 from presupuesto.tests.utiles import con_tabique_en_la_explosion
 from tests.elementos import columnas, elemento, elementos, mensajes, opciones, texto
@@ -346,6 +352,89 @@ def test_desde_etapa_2_se_envia_en_la_unidad_de_compra_del_insumo_de_etapa_1(cli
     assert Insumo.objects.filter(obra=c.etapa_2.obra, clave="MAT-CAL").count() == 0
 
 
+def test_bajo_el_destino_se_leen_las_obras_que_surte_cada_almacen_comun(client, c):
+    c.almacen.nombre = "Cumbres <b>1</b>"
+    c.almacen.save()
+    crear_obra("Alameda")
+    client.force_login(c.fresnos.almacenista)
+
+    def bajo_el_destino(pagina) -> list[str]:
+        destino = elemento(pagina, "[data-destino]")
+        assert 'aria-describedby="id_destino_helptext"' in destino
+        return [texto(uno) for uno in elementos(destino, "[data-surte]")]
+
+    pagina = client.get(_enviar_url(c.fresnos)).text
+    con_sus_obras = "Cumbres <b>1</b>: surte a Cumbres Etapa 1 y Cumbres Etapa 2"
+    assert "&lt;b&gt;1" in elemento(pagina, "[data-destino]")
+    assert [html.unescape(uno) for uno in bajo_el_destino(pagina)] == [con_sus_obras]
+    assert _destinos(client, c.fresnos)[0] == "Alameda"
+    # Desde Cumbres ningún otro surte a varias: la pantalla es la de siempre.
+    client.force_login(c.etapa_1.almacenista)
+    assert "helptext" not in elemento(client.get(_enviar_url(c.etapa_1)).text, "[data-destino]")
+
+
+def test_desde_un_almacen_comun_se_envia_a_otro_almacen_y_se_dice_por_que_falta_la_otra_etapa(
+    client, c
+):
+    def rotulos(de):
+        client.force_login(de.almacenista)
+        lista = client.get(reverse("almacen:traspasos", args=[de.obra.pk])).text
+        pagina = client.get(_enviar_url(de)).text
+        return (
+            texto(elemento(lista, "[data-enviar-un-traspaso]")),
+            re.search(r"<title>\s*(.*?) · ", pagina)[1],
+            re.search(r'aria-current="page">(.*?)<', elemento(pagina, "[data-migas]"))[1],
+            re.search(r"<h1>(.*?)</h1>", elemento(pagina, "#contenido"))[1],
+            [texto(uno) for uno in elementos(pagina, "[data-sin-traspaso]")],
+        )
+
+    assert rotulos(c.etapa_1) == (
+        *["Enviar a otro almacén"] * 4,
+        ["Cumbres surte a Cumbres Etapa 1 y Cumbres Etapa 2: entre ellas no hace falta traspaso."],
+    )
+    assert rotulos(c.fresnos) == (*["Enviar a otra obra"] * 4, [])
+
+
+@pytest.mark.parametrize("comun", ["el_destino", "el_origen", "ninguno"])
+def test_al_recibir_se_dice_quien_lo_vera_por_almacen_si_alguno_es_comun(client, c, comun):
+    norte = obra_con_almacen("Torre Norte")
+    de, a = {
+        "el_destino": (c.fresnos, c.etapa_1),
+        "el_origen": (c.etapa_1, c.fresnos),
+        "ninguno": (c.fresnos, norte),
+    }[comun]
+    traspaso = _envia(de, a, CEMENTO, "8")
+    client.force_login(a.almacenista)
+
+    pagina = client.get(_recibir_url(traspaso)).text
+
+    explica = texto(elemento(pagina, "[data-lo-que-falte]"))
+    ayuda = texto(elemento(pagina, "#id_nota_helptext"))
+    if comun == "ninguno":
+        assert "a la vista de las dos obras" in explica and "en la obra que lo envió" in explica
+        assert "las dos obras y quien autoriza ajustes en la que envió" in ayuda
+    else:
+        assert "a la vista de los dos almacenes" in explica
+        assert "en el almacén que lo envió" in explica
+        assert "los dos almacenes y quien autoriza ajustes en el que envió" in ayuda
+        assert "obra" not in explica + ayuda
+
+
+def test_la_lista_de_quien_no_comparte_dice_obra_y_almacen_si_alguno_es_comun(client, c):
+    norte = obra_con_almacen("Torre Norte")
+    _envia(c.fresnos, norte, CEMENTO, "2")
+
+    def encabezados(de):
+        client.force_login(de.almacenista)
+        pagina = client.get(reverse("almacen:traspasos", args=[de.obra.pk])).text
+        return columnas(elemento(pagina, "#contenido"))[1]
+
+    assert encabezados(c.fresnos) == encabezados(norte) == "Obra"
+    _envia(c.fresnos, c.etapa_1, CEMENTO, "2")
+    assert encabezados(c.fresnos) == encabezados(c.etapa_1) == "Almacén"
+    assert encabezados(norte) == "Obra"
+
+
 def test_la_lista_y_el_envio_se_rotulan_con_el_almacen_comun(client, c):
     _envia(c.fresnos, c.etapa_1, CEMENTO, "8")
     client.force_login(c.etapa_2.almacenista)
@@ -498,7 +587,6 @@ def test_el_tabique_solo_del_presupuesto_de_etapa_1_no_se_senala_y_la_teja_si(cl
     etapa_1 = obra_con_almacen("Cumbres Etapa 1", con_tabique_en_la_explosion())
     etapa_2 = obra_con_almacen("Cumbres Etapa 2")
     fresnos = obra_con_almacen("Los Fresnos")
-    # Se nombra desde Etapa 2: que la clave sea de Etapa 1 no depende de cuál se mire primero.
     compartir(etapa_2.obra, etapa_1.obra)
     tabique = _insumo(fresnos.obra, TABIQUE, "pza")
     teja = _insumo(fresnos.obra, TEJA, "pza")
@@ -523,6 +611,43 @@ def test_el_tabique_solo_del_presupuesto_de_etapa_1_no_se_senala_y_la_teja_si(cl
         "No está en los presupuestos de ninguna obra de Cumbres Etapa"
     )
     assert de_la_teja.insumo_destino.clave == TEJA
+
+
+def test_el_tabique_que_presupuesta_etapa_2_no_se_senala_aunque_lo_haya_movido_etapa_1():
+    """Ni la primera de las obras del destino ni la del insumo del renglón lo presupuestan."""
+    etapa_1 = obra_con_almacen("Cumbres Etapa 1")
+    etapa_2 = obra_con_almacen("Cumbres Etapa 2", con_tabique_en_la_explosion())
+    fresnos = obra_con_almacen("Los Fresnos")
+    compartir(etapa_1.obra, etapa_2.obra)
+    tabique, teja = (_insumo(fresnos.obra, clave, "pza") for clave in (TABIQUE, TEJA))
+    for insumo in (tabique, teja):
+        _entra(insumo, "100", "6", fresnos.almacenista)
+    _entra(_insumo(etapa_1.obra, TABIQUE, "pza"), "5", "6", etapa_1.almacenista)
+
+    traspaso = traspasos.enviar(
+        fresnos.almacenista,
+        fresnos.obra,
+        etapa_1.obra,
+        [traspasos.PorEnviar(tabique, D("40")), traspasos.PorEnviar(teja, D("30"))],
+    )
+
+    del_tabique, de_la_teja = (traspaso.renglones.get(insumo=i) for i in (tabique, teja))
+    assert del_tabique.insumo_destino.obra == etapa_1.obra
+    assert traspasos.fuera_de_presupuestos(traspaso) == {de_la_teja.pk}
+
+
+def test_el_renglon_apunta_al_insumo_de_la_obra_que_movio_la_clave(c):
+    """Las dos lo tienen y solo la segunda lo recibió: la primera no queda amarrada."""
+    norte, sur = obra_con_almacen("Torre Norte"), obra_con_almacen("Torre Sur")
+    compartir(norte.obra, sur.obra)
+    sur.entra(CEMENTO, "3")
+    assert norte.insumo(CEMENTO).pk < sur.insumo(CEMENTO).pk
+
+    traspaso = _envia(c.fresnos, norte, CEMENTO, "8")
+
+    (renglon,) = traspasos.renglones(traspaso)
+    assert renglon.insumo_destino.obra == sur.obra
+    assert almacenes.con_historia([norte.obra.pk, sur.obra.pk]) == {sur.obra.pk}
 
 
 def test_la_clave_que_nadie_tiene_se_da_de_alta_en_la_obra_con_historia(c):
@@ -555,7 +680,7 @@ def test_sin_ninguna_con_historia_se_da_de_alta_en_la_primera(c):
     assert almacenes.con_historia([norte.pk, sur.pk]) == {norte.pk}
 
 
-def test_un_traspaso_es_historia_de_la_unica_obra_de_su_almacen(c):
+def test_el_traspaso_que_da_de_alta_la_clave_es_historia_de_la_obra_del_insumo(c):
     norte = crear_obra("Torre Norte")
     assert almacenes.con_historia([norte.pk]) == set()
 
@@ -570,6 +695,43 @@ def _con_teja(c) -> Insumo:
     teja = _insumo(c.fresnos.obra, TEJA, "pza")
     _entra(teja, "100", "6", c.fresnos.almacenista)
     return teja
+
+
+# ───── La obra que lo envió no cambia de almacén mientras va en camino ─────
+
+
+def test_la_obra_que_envio_no_se_separa_hasta_que_se_reciba_y_se_entera_del_faltante(client, c):
+    """Etapa 3 envía el cemento de otra etapa, sin tener la clave: no es historia suya."""
+    etapa_3 = crear_obra("Cumbres Etapa 3")
+    compartir(c.etapa_1.obra, etapa_3)
+    ivan = con_rol(c.admin, crear_usuario("ivan"), etapa_3, Accion.EDITAR_ALMACEN)
+    con_rol(c.admin, ivan, etapa_3, Accion.AUTORIZAR_AJUSTES)
+    renglon = traspasos.PorEnviar(c.etapa_1.insumo(CEMENTO), D("4"))
+    traspaso = traspasos.enviar(ivan, etapa_3, c.fresnos.obra, [renglon])
+    motivo = (
+        f"{etapa_3} envió el {traspaso}, que sigue en tránsito: no cambia de almacén hasta que se "
+        "reciba."
+    )
+
+    def impedimentos():
+        return {m.obra: m.impedimentos for m in almacenes.por_separar(c.almacen)}[etapa_3]
+
+    assert almacenes.con_historia([etapa_3.pk]) == set()
+    assert impedimentos() == [motivo]
+    with pytest.raises(almacenes.AlmacenRechazado, match="sigue en tránsito"):
+        almacenes.separar(c.admin, etapa_3, c.almacen)
+    with pytest.raises(almacenes.AlmacenRechazado, match="sigue en tránsito"):
+        almacenes.conectar(c.admin, etapa_3, almacenes.de(crear_obra("Torre Norte")))
+    client.force_login(ivan)
+    assert client.get(_traspaso_url(traspaso)).status_code == 200
+
+    _recibe(traspaso, c.fresnos.almacenista, "3", nota="Uno roto")
+
+    ((aviso, _),) = avisos_de(ivan)
+    assert aviso.endswith("con faltante en 1 renglón: Uno roto")
+    # Control: ya recibido, sí se separa.
+    assert impedimentos() == []
+    assert almacenes.separar(c.admin, etapa_3, c.almacen) is not None
 
 
 # ───── Los de antes de compartir ─────

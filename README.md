@@ -1076,10 +1076,10 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
 ### Traspasos entre almacenes
 
 **Inicio → Traspasos** (`almacen:traspasos`, `almacen.traspasos`). El almacenista del origen
-(`EDITAR_ALMACEN` ahí) envía a cualquier otra obra, aunque no tenga rol en ella: sale de sus
-existencias al costo promedio y queda **en tránsito**, a la vista de los dos lados. El almacenista
-del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
-a ese mismo costo; el **faltante** queda a la vista de ambos y no vuelve a ningún almacén. Sin
+(`EDITAR_ALMACEN` ahí) envía a cualquier otro almacén, aunque no tenga rol en ninguna de sus obras:
+sale de sus existencias al costo promedio y queda **en tránsito**, a la vista de los dos lados. El
+almacenista del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca
+más), y entra a ese mismo costo; el **faltante** queda a la vista de ambos y no vuelve a ningún almacén. Sin
 autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
 nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
 solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
@@ -1100,6 +1100,9 @@ otra unidad de Opus, el envío se rechaza.
   almacén o, si no hay, en la primera (`almacenes.donde_dar_de_alta`): la que se acaba de conectar
   no queda amarrada por algo que no movió. El renglón se señala solo si ninguna de sus obras
   presupuesta la clave, y el envío se rechaza si alguna la tiene en otra unidad.
+- El traspaso guarda la obra desde la que se envió (`enviado_desde`): mientras va en tránsito, esa
+  obra no se conecta a otro almacén ni se separa del suyo (`almacenes.con_traspaso_en_camino`),
+  aunque haya enviado material de otra. Quien lo envió lo sigue viendo y se entera de lo que falte.
 - El formulario manda también a qué obras surtía cada destino que ofreció. Si el elegido ya no surte
   a las mismas, se quedó sin obras o pasó a ser el que surte al origen, no se envía y se dice por
   qué.

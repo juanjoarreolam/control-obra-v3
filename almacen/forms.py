@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.utils.html import format_html, format_html_join
 
 from almacen import unidades
 from almacen.almacenes import Surtido
@@ -143,13 +144,18 @@ class FormularioDeNombre(forms.Form):
 
 
 class _CampoDeAlmacen(forms.ModelChoiceField):
-    """Uno de `surtidos` ({almacen_pk: Surtido}), con las obras que surte si son varias."""
+    """Uno de `surtidos` ({almacen_pk: Surtido}), con las obras que surte si son varias. Las de los
+    comunes van también bajo el selector, que ya elegido corta lo que no cabe en su renglón."""
 
     surtidos: dict[int, Surtido] = {}
 
     def ofrecer(self, surtidos: list[Surtido]) -> None:
         self.surtidos = {surtido.almacen.pk: surtido for surtido in surtidos}
         self.queryset = Almacen.objects.filter(pk__in=self.surtidos)
+        comunes = [(surtido.con_sus_obras,) for surtido in surtidos if surtido.comun]
+        self.help_text = comunes and format_html(
+            "<ul>{}</ul>", format_html_join("", "<li data-surte>{}</li>", comunes)
+        )
 
     def label_from_instance(self, almacen) -> str:
         return self.surtidos[almacen.pk].con_sus_obras
@@ -225,6 +231,7 @@ class FormularioDeEnvio(doble_envio.ConToken):
     def ofrecer(self, destinos: list[Surtido]) -> None:
         """Los destinos de ahora, para volver a pintarse tras un rechazo."""
         self.fields["destino"].ofrecer(destinos)
+        self["destino"].help_text = self.fields["destino"].help_text  # ya se había leído
 
     @property
     def lo_que_surten(self) -> str:
@@ -301,8 +308,15 @@ class FormularioDeRecepcionDeTraspaso(forms.Form):
         widget=forms.Textarea(attrs={"rows": 2}),
     )
 
-    def __init__(self, *args, renglones, **kwargs):
+    def __init__(self, *args, renglones, entre_almacenes=False, **kwargs):
+        """`entre_almacenes`: alguno de los dos surte a varias obras, y la ayuda de la nota habla de
+        almacenes y no de obras."""
         super().__init__(*args, **kwargs)
+        if entre_almacenes:
+            self.fields["nota"].help_text = (
+                "Obligatorio si algo llegó incompleto; lo verán los dos almacenes y quien autoriza "
+                "ajustes en el que envió."
+            )
         self._renglones = renglones
         for renglon in renglones:
             llego = f"Llegó ({renglon.nombre_de_unidad})"

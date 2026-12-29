@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load del_almacen static %}
 
-{% block titulo %}Enviar a otra obra · {{ obra.nombre }} · Control de Obra{% endblock %}
+{% block titulo %}Enviar a {% if almacen_comun %}otro almacén{% else %}otra obra{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
   <header class="cabecera">
@@ -9,14 +9,15 @@
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
         <li><a href="{% url 'almacen:traspasos' obra.pk %}">Traspasos</a></li>
-        <li><span aria-current="page">Enviar a otra obra</span></li>
+        <li><span aria-current="page">Enviar a {% if almacen_comun %}otro almacén{% else %}otra obra{% endif %}</span></li>
       </ol>
     </nav>
   </header>
 
   <div class="titulo">
-    <h1>Enviar a otra obra</h1>
+    <h1>Enviar a {% if almacen_comun %}otro almacén{% else %}otra obra{% endif %}</h1>
     <p class="tenue" data-almacen>Sale del almacén {% if almacen_comun %}{{ almacen_comun.nombre }}{% else %}de {{ obra.nombre }}{% endif %} al enviarlo y entra al de destino cuando allá lo reciban.</p>
+    {% if almacen_comun %}<p class="tenue" data-sin-traspaso>{{ almacen_comun.nombre }} surte a {{ las_que_surte }}: entre ellas no hace falta traspaso.</p>{% endif %}
   </div>
 
   {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura): con JavaScript, la existencia y el máx siguen a la unidad elegida y lo escrito se convierte al cambiarla, sin pasar de la existencia. Cada renglón lleva el selector aunque el insumo aún no tenga unidades de compra, con «Otra unidad…»: da de alta una en la ventana sin perder el destino, las cantidades ni la nota (static/js/otra-unidad.js, con el molde de la existencia en ella); sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}

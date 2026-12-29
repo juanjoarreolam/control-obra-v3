@@ -20,6 +20,7 @@ from almacen.cifras import cifra
 from almacen.forms import FormularioDeEnvio, FormularioDeRecepcionDeTraspaso
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso
 from cuentas import doble_envio, enviados
+from cuentas.listas import en_lista
 from obras.models import Obra
 from presupuesto.models import Insumo
 
@@ -55,6 +56,8 @@ def lista(request, obra_pk):
         "en_transito": [f for f in filas if f.traspaso.en_transito],
         "recibidos": [f for f in filas if not f.traspaso.en_transito],
         "envia": edita,
+        # Quien no comparte ni trata con quien comparte no nota que hay almacenes.
+        "entre_almacenes": any(lado.comun for lado in lados.values()),
     }
     return render(request, "almacen/traspasos.html", contexto)
 
@@ -137,9 +140,11 @@ def enviar(request, obra_pk):
         )
         for insumo, cantidad, unidad in form.filas()
     ]
+    comun = almacenes.comun(origen)
     contexto = {
         "obra": origen,
-        "almacen_comun": almacenes.comun(origen),
+        "almacen_comun": comun,
+        "las_que_surte": en_lista([o.nombre for o in almacenes.obras(comun)]) if comun else "",
         "form": form,
         "filas": filas,
         "da_de_alta_unidades": any(enlaces.values()),
@@ -240,9 +245,12 @@ def recibir(request, pk):
         messages.info(request, f"El {elegido} ya se recibió.")
         return redirect(_liga_desde(elegido.pk, obra))
     origen, destino = _lados(elegido)
+    entre_almacenes = origen.comun or destino.comun
     renglones = _renglones(request.user, elegido)
     form = FormularioDeRecepcionDeTraspaso(
-        request.POST or None, renglones=[r.renglon for r in renglones]
+        request.POST or None,
+        renglones=[r.renglon for r in renglones],
+        entre_almacenes=entre_almacenes,
     )
     if request.method == "POST" and form.is_valid():
         try:
@@ -259,6 +267,7 @@ def recibir(request, pk):
         "traspaso": elegido,
         "origen": origen,
         "destino": destino,
+        "entre_almacenes": entre_almacenes,
         "form": form,
         "filas": [(r, form.campo(r.renglon)) for r in renglones],
     }
