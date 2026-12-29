@@ -56,16 +56,7 @@ class Almacen:
         return Insumo.objects.get(obra=self.obra, clave=clave)
 
     def entra(self, clave: str, cantidad: str, costo: str = "200") -> Insumo:
-        """Entra `cantidad` (unidad de Opus) del insumo, como si llegara de un pedido."""
-        insumo = self.insumo(clave)
-        libro.registrar_entrada(
-            insumo,
-            Cantidad(D(cantidad)),
-            costo_unitario=D(costo),
-            origen=self.obra,
-            quien=self.almacenista,
-        )
-        return insumo
+        return entra(self.insumo(clave), cantidad, self.almacenista, costo)
 
     def _partida(self, nombre: str, edificio: int) -> PartidaDeControl:
         return next(
@@ -73,6 +64,14 @@ class Almacen:
             for p in vigente.partidas(self.presupuesto)
             if p.renglon.descripcion == nombre and p.lote.nombre == EDIFICIOS[edificio - 1]
         )
+
+
+def entra(insumo: Insumo, cantidad: str, quien, costo: str = "200") -> Insumo:
+    """Entra `cantidad` (unidad de Opus) del insumo, como si llegara de un pedido de su obra."""
+    libro.registrar_entrada(
+        insumo, Cantidad(D(cantidad)), costo_unitario=D(costo), origen=insumo.obra, quien=quien
+    )
+    return insumo
 
 
 def obra_con_almacen(nombre: str = "Bosques Arboleda", contenido: bytes | None = None) -> Almacen:

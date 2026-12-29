@@ -15,7 +15,7 @@ from almacen import almacenes, claves, libro, traspasos
 from almacen.models import Traspaso
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.test_libro import _insumo
-from almacen.unidades import Cantidad
+from almacen.tests.test_salidas import entra
 from cuentas import historial
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from presupuesto.models import Insumo
@@ -66,9 +66,7 @@ def _de(obra, clave) -> Insumo:
 
 
 def _entra(obra, clave, cantidad, quien):
-    libro.registrar_entrada(
-        _de(obra, clave), Cantidad(D(cantidad)), costo_unitario=D("10"), origen=obra, quien=quien
-    )
+    entra(_de(obra, clave), cantidad, quien, costo="10")
 
 
 def _envio(e, de, a, *renglones, insumos_de=None):

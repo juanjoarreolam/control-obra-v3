@@ -1,7 +1,6 @@
 """Cada traspaso que ya existía queda entre los almacenes que surten a sus dos obras, con lo
 enviado, lo recibido y sus fechas como estaban, y la base lo deshace (spec #210)."""
 
-import datetime
 from decimal import Decimal as D
 from types import SimpleNamespace
 
@@ -11,6 +10,7 @@ from django.db import DatabaseError
 from almacen import almacenes, traspasos
 from almacen.models import Almacen, Traspaso
 from almacen.tests.almacen_comun import compartir
+from almacen.tests.obras_sin_almacen import nacen_sin_almacen
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.models import Obra
 from obras.tests.utiles import crear_obra
@@ -112,16 +112,7 @@ def test_el_que_registro_la_version_anterior_durante_el_despliegue_tambien_queda
 
     with como_antes(desde) as entonces:
         Almacen.objects.filter(nombre="Alameda").update(nombre="Torre Norte")
-        # Sin la señal con que hoy nacen con su almacén.
-        Obra.objects.bulk_create(
-            [
-                Obra(
-                    nombre="Torre Norte",
-                    fecha_de_corte=datetime.date(2026, 10, 1),
-                    umbral_de_autorizacion=D("50000"),
-                )
-            ]
-        )
+        nacen_sin_almacen("Torre Norte")
         norte = Obra.objects.get(nombre="Torre Norte")
         viejo = entonces.get_model("almacen", "Traspaso").objects.create(
             origen_id=e.fresnos.obra.pk,

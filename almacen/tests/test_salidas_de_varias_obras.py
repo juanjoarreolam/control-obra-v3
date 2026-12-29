@@ -21,7 +21,7 @@ from django.urls import reverse
 
 from almacen import libro, salidas, traspasos, unidades
 from almacen.models import Salida
-from almacen.tests.almacen_comun import compartir
+from almacen.tests.almacen_comun import compartir, surtir_cumbres
 from almacen.tests.fotos_de_salidas import foto_de_salida
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
@@ -45,11 +45,7 @@ def c():
     """Los datos comunes de los casos, con lo recibido de cemento."""
     una = obra_con_almacen("Cumbres Etapa 1", con_tabique_en_la_explosion())
     otra, fresnos = obra_con_almacen("Cumbres Etapa 2"), obra_con_almacen("Los Fresnos")
-    almacen = compartir(una.obra, otra.obra)
-    almacen.nombre = "Cumbres"
-    almacen.save()
-    una.entra(CEMENTO, "100", costo="200")
-    otra.entra(CEMENTO, "20", costo="230")
+    surtir_cumbres(una, otra)
     fresnos.entra(CEMENTO, "15", costo="190")
     return SimpleNamespace(una=una, otra=otra, fresnos=fresnos)
 
@@ -153,6 +149,19 @@ def test_el_insumo_de_la_otra_obra_se_cambia_por_el_suyo(client, c):
     (salida,) = Salida.objects.all()
     assert salida.insumo == c.otra.insumo(CEMENTO)
     assert (_consumido(c.otra.obra), _consumido(c.una.obra)) == (D("10250"), D("0"))
+
+
+def test_de_una_clave_que_la_obra_no_tiene_sigue_el_insumo_que_la_representa(client, c, tabique):
+    """Con el de una tercera obra, que no lo ha movido, en la dirección: el de Etapa 1, con el que
+    Etapa 2 ve esa existencia."""
+    tercera = crear_obra("Cumbres Etapa 3")
+    compartir(c.una.obra, tercera)
+    de_la_tercera = _insumo(tercera, TABIQUE, unidad="pza")
+    client.force_login(c.otra.almacenista)
+
+    captura = client.get(_a(c.otra, de_la_tercera, c.otra.muros(1)))
+
+    assert captura.context["insumo"] == tabique
 
 
 # ───── Entre todas las obras no se rebasa la existencia ─────
@@ -296,17 +305,21 @@ def test_a_varios_conceptos_tambien_da_de_alta_la_clave(c, tabique):
     assert libro.existencia(tabique) == D("460")
 
 
-def _lo_que_falla(c, archivos_en_memoria, que_falla: str) -> dict:
-    """Lo que cambia en la salida de tabique de Etapa 2 para que se rechace por `que_falla`."""
+def _lo_que_falla(c, archivos_en_memoria, que_falla: str, a_varios: bool) -> dict:
+    """Lo que cambia en la salida de tabique de Etapa 2, a una partida o a varios conceptos, para
+    que se rechace por `que_falla`."""
     if que_falla == "la foto de otra obra":
         return {"fotos": [foto_de_salida(archivos_en_memoria, c.una.obra)]}
     if que_falla == "sin quien recibe":
         return {"recibe": "  "}
-    if que_falla == "caduco":  # el token ya lo apartó el formulario de Etapa 1
-        token = uuid.uuid4()
+    if que_falla == "caduco":  # el token ya lo apartó el mismo formulario, el de Etapa 1
+        datos = {"recibe": "Don Chuy", "token": uuid.uuid4()}
         cemento, muros = c.una.insumo(CEMENTO), c.una.muros(3)
-        salidas.registrar(c.una.almacenista, cemento, muros, D("1"), recibe="Don Chuy", token=token)
-        return {"token": token}
+        if a_varios:
+            salidas.registrar_envio(c.una.almacenista, cemento, {muros: D("1")}, **datos)
+        else:
+            salidas.registrar(c.una.almacenista, cemento, muros, D("1"), **datos)
+        return {"token": datos["token"]}
     return {}
 
 
@@ -324,7 +337,7 @@ def _lo_que_falla(c, archivos_en_memoria, que_falla: str) -> dict:
 def test_si_la_salida_se_rechaza_la_obra_sigue_sin_la_clave(
     c, tabique, archivos_en_memoria, a_varios, que_falla, cantidad, error
 ):
-    malos = _lo_que_falla(c, archivos_en_memoria, que_falla)
+    malos = _lo_que_falla(c, archivos_en_memoria, que_falla, a_varios)
     antes = Salida.objects.count()
 
     def saca(cuanto: str, partida, **cambios):
