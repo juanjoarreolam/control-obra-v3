@@ -2,8 +2,8 @@
 conecta o separa una obra del origen o del destino, y que se reciben dos veces, con el arnés de
 hilos.
 
-El envío se detiene al entrar a la unidad de trabajo: ya tomó las ligas, el almacén del destino y
-sus existencias. Conectar y separar, al dejar su renglón en el historial: ya cambiaron la liga, sin
+El envío se detiene al entrar a la unidad de trabajo: ya tomó las ligas, los dos almacenes y sus
+existencias. Conectar y separar, al dejar su renglón en el historial: ya cambiaron la liga, sin
 confirmar."""
 
 from decimal import Decimal as D
@@ -206,21 +206,41 @@ def test_conectar_una_obra_al_destino_espera_al_envio(e, al_mover):
     assert _existencias(e.norte) == (D("90"), D("50"))
 
 
-def test_conectar_una_obra_al_origen_no_espera_al_envio(e, al_mover):
-    """No le cambia nada: sale del mismo almacén, y ahí no se da de alta ninguna clave."""
+def test_conectar_una_obra_al_origen_espera_al_envio(e, al_mover):
     nueva, almacen = crear_obra("Torre Este"), almacenes.de(e.norte)
 
-    envia = hilos.en_otro_hilo(_envio(e, e.norte, e.etapa_1, ("MAT-CEM", "10")))
-    al_mover.esperar()
-    try:
-        conecta = hilos.en_otro_hilo(lambda: almacenes.conectar(e.ines, nueva, almacen))
-        assert conecta.resultado() is True
-    finally:
-        al_mover.soltar()
+    envia, conecta = hilos.la_segunda_espera(
+        al_mover,
+        _envio(e, e.norte, e.etapa_1, ("MAT-CEM", "10")),
+        lambda: almacenes.conectar(e.ines, nueva, almacen),
+    )
 
     assert envia.resultado().origen == almacen
+    assert conecta.resultado() is True
     assert nueva in almacenes.obras(almacen)
     assert _existencias(e.norte) == (D("90"), D("50"))
+
+
+@pytest.mark.parametrize("ida", [True, False], ids=["origen_primero", "destino_primero"])
+def test_enviar_y_pasar_una_obra_del_origen_al_destino_no_se_traban(e, al_mover, ida):
+    """Conectar toma los dos almacenes por pk: si el envío solo compartiera el del destino, cada
+    uno esperaría al otro cuando el origen es el primero."""
+    de, a = (e.etapa_1, e.norte) if ida else (e.norte, e.etapa_1)
+    origen, destino = almacenes.de(de), almacenes.de(a)
+    assert (origen.pk < destino.pk) is ida
+    nueva = crear_obra("Alameda")
+    compartir(de, nueva)
+
+    envia, conecta = hilos.la_segunda_espera(
+        al_mover,
+        _envio(e, de, a, ("MAT-CEM", "10")),
+        lambda: almacenes.conectar(e.ines, nueva, destino),
+    )
+
+    assert envia.resultado().origen == origen
+    assert conecta.resultado() is True
+    assert almacenes.de(nueva) == destino
+    assert _existencias(de) == (D("90"), D("50"))
 
 
 def test_el_envio_que_espera_a_separar_una_obra_del_destino_se_rechaza(e, al_cambiar_la_liga):

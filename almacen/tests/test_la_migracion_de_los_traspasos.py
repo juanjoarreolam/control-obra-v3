@@ -134,6 +134,32 @@ def test_el_que_registro_la_version_anterior_durante_el_despliegue_tambien_queda
     assert _lados()[viejo.pk] == (almacenes.de(e.fresnos.obra).pk, suyo.pk)
 
 
+def test_la_version_anterior_sigue_leyendo_los_traspasos_despues_de_migrar(e):
+    """El menú de cada una de sus páginas cuenta los que están por recibir en una obra."""
+    with como_antes(ANTES) as entonces:
+        viejo = entonces.get_model("almacen", "Traspaso")
+
+    por_recibir = viejo.objects.filter(destino=e.arce.obra.pk, recibido_en=None)
+    assert [t.pk for t in por_recibir] == [e.en_camino.pk]
+    assert {t.pk: (t.origen_id, t.destino_id) for t in viejo.objects.all()} == {
+        e.en_camino.pk: (e.fresnos.obra.pk, e.arce.obra.pk),
+        e.recibido.pk: (e.arce.obra.pk, e.fresnos.obra.pk),
+    }
+    # Los que manda la nueva no la hacen fallar: les falta la obra de destino.
+    nuevo = _envia(e.fresnos, e.arce, "2")
+    assert viejo.objects.get(pk=nuevo.pk).destino_id is None
+
+
+def test_los_que_ya_habia_dicen_desde_que_obra_se_enviaron(e):
+    with como_antes(ANTES):
+        pass
+
+    assert dict(Traspaso.objects.values_list("pk", "enviado_desde")) == {
+        e.en_camino.pk: e.fresnos.obra.pk,
+        e.recibido.pk: e.arce.obra.pk,
+    }
+
+
 def test_la_version_anterior_no_puede_dejar_una_obra_donde_va_un_almacen(e):
     """La que siguiera corriendo después de la migración falla, y no guarda el traspaso entre dos
     almacenes ajenos."""

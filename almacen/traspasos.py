@@ -22,7 +22,9 @@ que surte; entre dos obras del mismo no hay nada que mover. Envía quien edita e
 desde la que entra, y puede enviar todo lo que hay en él, también lo que compró otra obra; recibe
 quien lo edita en alguna del destino. Lo recibido entra a la existencia común, sin ser de ninguna
 obra. Si entre que se eligió el destino y se envió, el destino cambió de obras, se quedó sin
-ninguna o pasó a ser el que surte al origen, el envío se rechaza: no va a donde no se quiso.
+ninguna o pasó a ser el que surte al origen, el envío se rechaza: no va a donde no se quiso. El
+traspaso guarda la obra desde la que se envió (`enviado_desde`), que no cambia de almacén mientras
+va en tránsito (`almacenes.con_traspaso_en_camino`): los del origen se siguen enterando.
 
 **Enviar** registra una salida del libro por renglón (sin partida y sin obra) y deja el
 traspaso en tránsito; nunca rebasa la existencia (si la cubre salvo el residuo de convertir, se la
@@ -57,12 +59,14 @@ unidad de Opus, el envío se rechaza (`claves.en_otra_unidad`): no hay cómo con
 **Candados** (ADR 0010): enviar aparta su token, que no entra a ese orden, y abre la unidad de
 trabajo del almacén con el origen y todas las obras del destino, los insumos del origen y los que ya
 existen en el destino, todos de entrada (la unidad de Opus del destino se compara con su fila ya
-tomada: publicar no la cambia mientras tanto). Comparte también el almacén del destino (`altas_en`):
-ninguna obra entra ni sale de él hasta el final, y con eso tomado se revisa que siga siendo el que
-se eligió. Las altas en el destino se crean al final, por clave, y su existencia no entra a la
-unidad (nada se mueve ahí hasta recibir), para que dos envíos que dan de alta las mismas claves no
-se esperen uno al otro desde el principio; se aparta en ese momento (`libro.apartar_claves`), para
-que el que llegue después use la del primero.
+tomada: publicar no la cambia mientras tanto). Comparte también los dos almacenes (`altas_en`), por
+pk y a la vez, como los toma quien conecta una obra: el del destino, para que ninguna obra entre ni
+salga de él hasta el final, y con eso tomado se revisa que siga siendo el que se eligió; el del
+origen, porque el traspaso lleva llave a él, que se pide al confirmar: pedirlo hasta entonces se
+traba con quien pasa una obra de un almacén al otro. Las altas en el destino se crean al final, por
+clave, y su existencia no entra a la unidad (nada se mueve ahí hasta recibir), para que dos envíos
+que dan de alta las mismas claves no se esperen uno al otro desde el principio; se aparta en ese
+momento (`libro.apartar_claves`), para que el que llegue después use la del primero.
 Recibir bloquea el traspaso y luego abre la unidad con los insumos del destino que llegaron.
 """
 
@@ -142,7 +146,7 @@ def enviar(
     enviados = [renglon.insumo for renglon in renglones]
     claves_enviadas = {insumo.clave for insumo in enviados}
     ya_estan = list(Insumo.objects.filter(obra__in=suyas, clave__in=claves_enviadas))
-    with libro.unidad_de_trabajo(enviados + ya_estan, obras=[origen], altas_en=suyas) as trabajo:
+    with libro.unidad_de_trabajo(enviados + ya_estan, altas_en=[origen, *suyas]) as trabajo:
         # Con los candados tomados: mientras se esperaba, una obra pudo cambiar de almacén o la
         # publicación de una del destino, cambiar un insumo.
         # Las leídas también cuentan: son las que tomaron el almacén del destino.
@@ -155,6 +159,7 @@ def enviar(
         traspaso = Traspaso.objects.create(
             origen_id=almacenes.ligas([origen.pk])[origen.pk],
             destino=destino,
+            enviado_desde=origen,
             nota=nota,
             enviado_por=quien,
         )

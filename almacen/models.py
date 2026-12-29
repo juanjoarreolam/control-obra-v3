@@ -392,14 +392,23 @@ class Traspaso(models.Model):
     """Envío de material de un almacén (`origen`) a otro (`destino`). Sin `recibido_en` está en
     tránsito: ya salió del origen y aún no entra al destino. Se escribe con `almacen.traspasos`.
 
-    Las columnas no se llaman `origen_id` y `destino_id`, que guardaban la obra: así la versión que
-    las escribía no puede dejar una obra donde va un almacén."""
+    `enviado_desde`: la obra del origen desde la que se envió. Mientras está en tránsito, esa obra
+    no cambia de almacén (`almacenes.con_traspaso_en_camino`): quien lo envió dejaría de verlo y de
+    enterarse del faltante.
+
+    Los almacenes no van en `origen_id` y `destino_id`, que guardaban la obra: así la versión que
+    las escribía no puede dejar una obra donde va un almacén. `origen_id` es hoy la de
+    `enviado_desde`; `destino_id` sigue en la tabla, sin que nadie la escriba, hasta la siguiente
+    versión (migración 0030)."""
 
     origen = models.ForeignKey(
         Almacen, on_delete=models.PROTECT, related_name="+", db_column="almacen_de_origen_id"
     )
     destino = models.ForeignKey(
         Almacen, on_delete=models.PROTECT, related_name="+", db_column="almacen_de_destino_id"
+    )
+    enviado_desde = models.ForeignKey(
+        Obra, on_delete=models.PROTECT, null=True, related_name="+", db_column="origen_id"
     )
     nota = models.TextField(blank=True)
     enviado_por = models.ForeignKey(

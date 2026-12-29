@@ -36,6 +36,7 @@ conecta o les separa una obra, y dice cuál es el de cada una.
     descripciones_distintas(obra, almacen) -> [Diferencia]      # lo que se confirma al conectar
     huella(diferencias) -> str                                  # `confirmado`: las que se vieron
     con_historia(obras) -> {obra_pk}                            # las que ya no cambian de almacén
+    con_traspaso_en_camino(obras) -> {obra_pk: Traspaso}        # ni estas, hasta que se reciba
     AlmacenRechazado(.motivos) / PorConfirmar(.diferencias)
 
     compartir(obras) -> {obra_pk: almacen_pk}  # `ligas`, sin que cambien hasta el fin de la
@@ -71,7 +72,9 @@ vuelve a tocar el suyo. Se mueve solo la obra sin historia (`con_historia`), as�
 movimiento cambia de almacén; el que la recibe sí puede tenerlos. Con un conteo abierto en el que
 deja o en el que la recibe, nadie entra ni sale: contaría unas obras y se autorizaría con otras.
 Tampoco sale la obra de quien pidió un ajuste que sigue por autorizar y solo tiene rol en ella: el
-aviso de cómo se resolvió no tendría dónde llegarle. La misma clave tiene que estar en la misma
+aviso de cómo se resolvió no tendría dónde llegarle. Por lo mismo tampoco sale la que envió un
+traspaso que sigue en tránsito, aunque llevara solo insumos de otra (`con_traspaso_en_camino`): en
+ella dejarían de verlo y de enterarse de lo que no llegó. La misma clave tiene que estar en la misma
 unidad de Opus en todas las obras del almacén (`presupuesto.unidad_de_opus`); si trae otra
 descripción, el administrador la ve y confirma. Las dos cosas, solo de lo que se almacena
 (`_que_se_almacenan`). El almacén que se queda sin obras se borra.
@@ -531,9 +534,9 @@ def con_historia(obras) -> set[int]:
 
     - un movimiento suyo (`Movimiento.obra`) o hecho con un insumo suyo, aunque después se haya
       devuelto todo; si su almacén surte solo a ella, cualquiera de ese almacén;
-    - un traspaso, en tránsito o recibido, con un insumo suyo en el origen o en el destino; si su
-      almacén surte solo a ella, cualquiera de ese almacén. Uno que lleva el insumo de otra obra
-      del almacén no es historia suya;
+    - un traspaso, en tránsito o recibido, con un insumo suyo en el origen o en el destino. Uno que
+      lleva el insumo de otra obra del almacén no es historia suya: si lo envió ella, la detiene
+      mientras va en tránsito (`con_traspaso_en_camino`);
     - un conteo del almacén, en cualquier estado, también rechazado, que se abrió desde ella o que
       tiene un insumo suyo; si su almacén surte solo a ella, cualquiera de ese almacén;
     - un inventario inicial hecho en el que entró, también si otra lo abrió: puede llevar una parte
@@ -543,10 +546,8 @@ def con_historia(obras) -> set[int]:
       quien lo pidió no tiene rol en otra (`_que_esperan_su_ajuste`)."""
     suya, del_insumo = OuterRef("pk"), {"insumo__obra": OuterRef("pk")}
     suyas = ObraDelAlmacen.objects.filter(obra=OuterRef(OuterRef("pk"))).values("almacen")
-    del_almacen = (
-        Exists(Movimiento.objects.filter(existencia__almacen__in=suyas))
-        | Exists(Traspaso.objects.filter(Q(origen__in=suyas) | Q(destino__in=suyas)))
-        | Exists(Conteo.objects.filter(almacen__in=suyas))
+    del_almacen = Exists(Movimiento.objects.filter(existencia__almacen__in=suyas)) | Exists(
+        Conteo.objects.filter(almacen__in=suyas)
     )
     otras = ObraDelAlmacen.objects.filter(almacen__in=suyas).exclude(obra=OuterRef("pk"))
     con = (
@@ -568,6 +569,13 @@ def con_historia(obras) -> set[int]:
         | (del_almacen & ~Exists(otras))
     )
     return set(Obra.objects.filter(con, pk__in=obras).order_by().values_list("pk", flat=True))
+
+
+def con_traspaso_en_camino(obras) -> dict[int, Traspaso]:
+    """De `obras` (pks), las que enviaron un traspaso que sigue en tránsito, con el más viejo de
+    cada una. Una consulta. Quien envía a la vez tiene compartida la liga de su obra."""
+    en_camino = Traspaso.objects.filter(enviado_desde__in=obras, recibido_en__isnull=True)
+    return {traspaso.enviado_desde_id: traspaso for traspaso in en_camino.order_by("-pk")}
 
 
 def detenido_por_un_conteo(almacen: Almacen) -> str:
@@ -596,7 +604,7 @@ def _impedimentos(obras: list[Obra], destino: Almacen | None = None) -> dict[int
     vacío si se puede. La usan la pantalla y, con los candados tomados, conectar y separar."""
     pks = [obra.pk for obra in obras]
     suyos, historia = ligas(pks), con_historia(pks)
-    esperan = _que_esperan_su_ajuste(set(suyos.values()))
+    esperan, en_camino = _que_esperan_su_ajuste(set(suyos.values())), con_traspaso_en_camino(pks)
     conteos = _conteos_abiertos({*suyos.values(), *([destino.pk] if destino else [])})
     nombres = dict(Almacen.objects.filter(pk__in=conteos).values_list("pk", "nombre"))
     de_unidad: dict[int, dict[str, str]] = {}
@@ -615,6 +623,11 @@ def _impedimentos(obras: list[Obra], destino: Almacen | None = None) -> dict[int
             motivos = [f"{obra} ya tiene movimientos de almacén: no puede cambiar de almacén."]
         elif detenidos := [pk for pk in participan if pk in conteos]:
             motivos = [_por_el_conteo(nombres[pk], conteos[pk]) for pk in detenidos]
+        elif obra.pk in en_camino:
+            motivos = [
+                f"{obra} envió el {en_camino[obra.pk]}, que sigue en tránsito: no cambia de "
+                "almacén hasta que se reciba."
+            ]
         elif obra.pk in esperan:
             motivos = [esperan[obra.pk]]
         else:

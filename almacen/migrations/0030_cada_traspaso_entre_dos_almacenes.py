@@ -5,6 +5,14 @@ Mientras se despliega, la versión anterior pudo registrar uno sin ellos, y tamb
 dio de alta sin almacén: por eso cada obra recibe primero el suyo y los traspasos se llenan con la
 tabla tomada, como en la 0026.
 
+No borra ninguna columna. La versión anterior sigue atendiendo hasta que entra esta, y cuenta los
+traspasos por recibir de cada obra en el menú de todas sus páginas: sin `destino_id` ninguna abriría
+a quien edita el almacén. Las dos quedan con lo que tenían y admiten ir vacías:
+
+- `origen_id` pasa a ser la de `enviado_desde`, la obra desde la que se envió;
+- `destino_id` sale solo del estado de Django: nadie la vuelve a escribir. La borra una migración de
+  la versión siguiente, con `ALTER TABLE almacen_traspaso DROP COLUMN destino_id`.
+
 Al regresar, el origen y el destino vuelven a ser obras: las de sus insumos de cada lado o, si no
 llevara renglones, la primera de cada almacén."""
 
@@ -94,13 +102,20 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.RunSQL(TOMAR, migrations.RunSQL.noop),
-        # Admiten quedar vacías solo para que, al regresar, vuelvan antes de llenarse.
-        migrations.AlterField(model_name="traspaso", name="origen", field=_obra(null=True)),
+        # Desde aquí admiten ir vacías: la nueva no escribe el destino, y al regresar se llenan.
+        # Con el nombre de su columna escrito, renombrar el campo no la renombra.
+        migrations.AlterField(
+            model_name="traspaso", name="origen", field=_obra(null=True, db_column="origen_id")
+        ),
         migrations.AlterField(model_name="traspaso", name="destino", field=_obra(null=True)),
         migrations.RunPython(llenar, volver_a_las_obras),
         migrations.RemoveConstraint(model_name="traspaso", name="traspaso_entre_dos_obras"),
-        migrations.RemoveField(model_name="traspaso", name="origen"),
-        migrations.RemoveField(model_name="traspaso", name="destino"),
+        migrations.RenameField(
+            model_name="traspaso", old_name="origen", new_name="enviado_desde"
+        ),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[migrations.RemoveField(model_name="traspaso", name="destino")]
+        ),
         migrations.RenameField(
             model_name="traspaso", old_name="almacen_origen", new_name="origen"
         ),
