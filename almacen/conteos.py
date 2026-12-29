@@ -618,7 +618,7 @@ def autorizar(quien, conteo: Conteo) -> None:
         for ajuste in lista:
             movimiento = ajustes.aplicar(quien, ajuste, costo_de_sobrante=valuacion.costo)
             ajustes.resolver(quien, ajuste, EstadoDeAjuste.AUTORIZADO)
-            partes += _partes(ajuste, movimiento, valuacion.pesos(ajuste))
+            partes += _partes(ajuste, movimiento, valuacion.proporciones(ajuste))
         ParteDeAjuste.objects.bulk_create(partes)
     _resolver(quien, conteo, EstadoDeConteo.AUTORIZADO)
     _registrar_con_importe(quien, conteo, f"Autorizó el {conteo} {_de_quien(conteo)}")
@@ -681,8 +681,8 @@ def reparto(conteo: Conteo) -> dict[int, dict[int, Decimal]]:
         for parte in ParteDeAjuste.objects.filter(ajuste__in=lista):
             repartido[parte.ajuste_id][parte.obra_id] = parte.cantidad
         return repartido
-    pesos = _valuacion(conteo, lista).pesos
-    return {a.pk: unidades.repartir(a.cantidad_en_opus, pesos(a)) for a in lista}
+    proporciones = _valuacion(conteo, lista).proporciones
+    return {a.pk: unidades.repartir(a.cantidad_en_opus, proporciones(a)) for a in lista}
 
 
 def importes(conteo: Conteo) -> Importes:
@@ -732,7 +732,7 @@ class _Valuacion(NamedTuple):
     """A qué costo entran los sobrantes de un conteo y entre qué obras se reparte cada ajuste."""
 
     costo: Callable[[Insumo], Decimal | None]  # None: al de cualquier ajuste, el promedio
-    pesos: Callable[[Ajuste], dict[int, Decimal]]  # {obra_pk: peso}; vacío: no se reparte
+    proporciones: Callable[[Ajuste], dict[int, Decimal]]  # {obra_pk: peso}; vacío: no se reparte
 
 
 def _valuacion(conteo: Conteo, lista: list[Ajuste]) -> _Valuacion:
@@ -758,7 +758,7 @@ def _valuacion(conteo: Conteo, lista: list[Ajuste]) -> _Valuacion:
             return sum(c.importe for c in suyas) / sum(c.cantidad for c in suyas)
         return insumo.costo if primero else None
 
-    def pesos(ajuste: Ajuste) -> dict[int, Decimal]:
+    def proporciones(ajuste: Ajuste) -> dict[int, Decimal]:
         clave = ajuste.insumo.clave
         if ajuste.en_mas:
             return {obra: suyas.cantidad for obra, suyas in compraron(clave).items()}
@@ -769,7 +769,7 @@ def _valuacion(conteo: Conteo, lista: list[Ajuste]) -> _Valuacion:
             return recibieron
         return dict.fromkeys(entran, Decimal(1))
 
-    return _Valuacion(costo, pesos)
+    return _Valuacion(costo, proporciones)
 
 
 def _recibido_al_contar(conteo: Conteo, claves: list[str]) -> dict[tuple[str, int], Decimal]:
@@ -781,7 +781,7 @@ def _recibido_al_contar(conteo: Conteo, claves: list[str]) -> dict[tuple[str, in
     )
 
 
-def _partes(ajuste: Ajuste, movimiento: Movimiento, pesos: dict[int, Decimal]) -> list:
+def _partes(ajuste: Ajuste, movimiento: Movimiento, proporciones: dict[int, Decimal]) -> list:
     """Las partes de un ajuste ya aplicado, sin guardar: suman exacto su movimiento."""
     with localcontext(prec=ParteDeAjuste._meta.get_field("importe").max_digits):
         return [
@@ -791,7 +791,7 @@ def _partes(ajuste: Ajuste, movimiento: Movimiento, pesos: dict[int, Decimal]) -
                 cantidad=cantidad,
                 importe=cantidad * movimiento.costo_unitario,
             )
-            for obra, cantidad in unidades.repartir(movimiento.cantidad, pesos).items()
+            for obra, cantidad in unidades.repartir(movimiento.cantidad, proporciones).items()
         ]
 
 

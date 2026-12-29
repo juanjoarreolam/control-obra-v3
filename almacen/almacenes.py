@@ -187,7 +187,7 @@ def apartar(obra) -> int:
     dos a la vez, desde dos obras, no encuentren los dos que se puede. Quien ya lo apartó puede
     `fijar`; al revés no: dos que lo comparten y luego lo quieren para sí se traban."""
     suyo = asegurar([obra.pk])[obra.pk]
-    Almacen.objects.select_for_update(no_key=True, of=("self",)).get(pk=suyo)
+    _tomar([suyo], no_key=True)
     return suyo
 
 
@@ -621,10 +621,11 @@ def _tomar_la_liga(obra: Obra) -> ObraDelAlmacen:
     return liga
 
 
-def _tomar(pks) -> dict[int, Almacen]:
-    """Los almacenes `pks` que todavía existen, `FOR UPDATE` y por pk."""
-    filas = Almacen.objects.select_for_update(of=("self",)).filter(pk__in=list(pks)).order_by("pk")
-    return {almacen.pk: almacen for almacen in filas}
+def _tomar(pks, *, no_key: bool = False) -> dict[int, Almacen]:
+    """Los almacenes `pks` que todavía existen, por pk y `FOR UPDATE`; con `no_key`, `FOR NO KEY
+    UPDATE`, que no frena a quien da de alta algo con llave a ellos."""
+    tomados = Almacen.objects.select_for_update(no_key=no_key, of=("self",))
+    return {almacen.pk: almacen for almacen in tomados.filter(pk__in=list(pks)).order_by("pk")}
 
 
 def _borrar_si_quedo_vacio(almacen: Almacen) -> None:
