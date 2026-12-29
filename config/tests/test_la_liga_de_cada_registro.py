@@ -23,7 +23,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 import archivos
-from almacen import conteos, salidas
+from almacen import almacenes, conteos, salidas
 from almacen.models import Traspaso
 from archivos.memoria import EnMemoria
 from avance import saldo_inicial
@@ -187,7 +187,7 @@ def _armar(memoria) -> Mundo:
         .exclude(pk=borrador.pk)
         .first(),
         borrador=borrador,
-        traspaso=Traspaso.objects.get(origen=g.obra, destino=alameda),
+        traspaso=Traspaso.objects.get(origen=almacenes.de(g.obra), destino=almacenes.de(alameda)),
         conteo=conteos.crear(almacenista, g.obra),
         inventario_inicial=conteos.crear_inventario_inicial(almacenista, alameda),
         con_contratista=con_contratista,

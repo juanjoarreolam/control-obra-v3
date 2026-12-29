@@ -14,7 +14,7 @@
   dan de alta y cambian con `almacen.unidades`. Venían de `compras` (mismas filas; ver la
   migración 0003) y eran de un insumo hasta la 0013. `UnidadPorOmision`: la última con que se
   capturó cada insumo en cada tipo de documento (`TipoDeDocumento`).
-- `Traspaso` y `RenglonDeTraspaso`: envío de material a otra obra; se escriben con
+- `Traspaso` y `RenglonDeTraspaso`: envío de material a otro almacén; se escriben con
   `almacen.traspasos`.
 - `Salida` y `DevolucionAlAlmacen`: material que sale a una partida de control y lo que regresa
   del frente; se escriben con `almacen.salidas`.
@@ -389,12 +389,27 @@ class UnidadPorOmision(models.Model):
 
 
 class Traspaso(models.Model):
-    """Envío de material del almacén de una obra (`origen`) al de otra (`destino`). Sin
-    `recibido_en` está en tránsito: ya salió del origen y aún no entra al destino. Se escribe
-    con `almacen.traspasos`."""
+    """Envío de material de un almacén (`origen`) a otro (`destino`). Sin `recibido_en` está en
+    tránsito: ya salió del origen y aún no entra al destino. Se escribe con `almacen.traspasos`.
 
-    origen = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
-    destino = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    `enviado_desde`: la obra del origen desde la que se envió. Mientras está en tránsito, esa obra
+    no cambia de almacén (`almacenes.con_traspaso_en_camino`): quien lo envió dejaría de verlo y de
+    enterarse del faltante.
+
+    Los almacenes no van en `origen_id` y `destino_id`, que guardaban la obra: así la versión que
+    las escribía no puede dejar una obra donde va un almacén. `origen_id` es hoy la de
+    `enviado_desde`; `destino_id` sigue en la tabla, sin que nadie la escriba, hasta la siguiente
+    versión (migración 0030)."""
+
+    origen = models.ForeignKey(
+        Almacen, on_delete=models.PROTECT, related_name="+", db_column="almacen_de_origen_id"
+    )
+    destino = models.ForeignKey(
+        Almacen, on_delete=models.PROTECT, related_name="+", db_column="almacen_de_destino_id"
+    )
+    enviado_desde = models.ForeignKey(
+        Obra, on_delete=models.PROTECT, null=True, related_name="+", db_column="origen_id"
+    )
     nota = models.TextField(blank=True)
     enviado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -412,7 +427,7 @@ class Traspaso(models.Model):
         verbose_name_plural = "traspasos"
         constraints = [
             models.CheckConstraint(
-                condition=~models.Q(origen=models.F("destino")), name="traspaso_entre_dos_obras"
+                condition=~models.Q(origen=models.F("destino")), name="traspaso_entre_dos_almacenes"
             )
         ]
 
@@ -427,8 +442,9 @@ class Traspaso(models.Model):
 class RenglonDeTraspaso(models.Model):
     """Un insumo del traspaso. Se envía y se recibe en la misma unidad (`unidad` y `factor`
     capturados al enviar; vacía = unidad de Opus). `insumo` es el del origen e
-    `insumo_destino`, el de la misma clave en el destino (si no existía, el envío lo da de
-    alta). `salida` y `entrada` son sus movimientos en el libro."""
+    `insumo_destino`, el que representa a la misma clave en el destino, de una de las obras que
+    surte (si ninguna la tenía, el envío la da de alta en una). `salida` y `entrada` son sus
+    movimientos en el libro."""
 
     traspaso = models.ForeignKey(Traspaso, on_delete=models.CASCADE, related_name="renglones")
     insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")

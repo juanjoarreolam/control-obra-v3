@@ -8,26 +8,26 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li>Almacén</li>
-        <li><a href="{% url 'almacen:traspasos' traspaso.origen.pk %}">Traspasos de {{ traspaso.origen }}</a></li>
+        <li><a href="{% url 'almacen:traspasos' lista_del_origen.pk %}">Traspasos de {{ origen }}</a></li>
         <li><span aria-current="page">{{ traspaso }}</span></li>
       </ol>
     </nav>
     <div class="cabecera__acciones">
-      <a class="boton boton--secundario" href="{% url 'almacen:traspasos' traspaso.destino.pk %}">Traspasos de {{ traspaso.destino }}</a>
-      {% if recibe %}<a class="boton" href="{% url 'almacen:recibir_traspaso' traspaso.pk %}">{% include "_icono.html" with nombre="recibir" %}Recibir</a>{% endif %}
+      <a class="boton boton--secundario" href="{% url 'almacen:traspasos' lista_del_destino.pk %}">Traspasos de {{ destino }}</a>
+      {% if recibir %}<a class="boton" href="{{ recibir }}">{% include "_icono.html" with nombre="recibir" %}Recibir</a>{% endif %}
     </div>
   </header>
 
   <div class="titulo">
     <div class="titulo__fila">
-      <h1>De {{ traspaso.origen }} a {{ traspaso.destino }}</h1>
+      <h1>De {{ origen }} a {{ destino }}</h1>
       {% if traspaso.en_transito %}<span class="etiqueta etiqueta--enviado">En tránsito</span>{% else %}<span class="etiqueta etiqueta--recibido">Recibido</span>{% endif %}
     </div>
     <p class="titulo__meta"><span class="folio">{{ traspaso }}</span><span>{{ traspaso.enviado_en|date:"j M Y" }}</span></p>
   </div>
 
   {% if traspaso.en_transito %}
-    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>En tránsito: aún no se recibe en {{ traspaso.destino }}</span></span></p>
+    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>En tránsito: aún no se recibe en {{ destino }}</span></span></p>
   {% endif %}
 
   <div class="hoja">
@@ -76,7 +76,7 @@
           {% if traspaso.en_transito %}
             <div class="vida__paso vida__paso--espera">
               <dt class="vida__que">Recibe</dt>
-              <dd class="vida__quien">{{ traspaso.destino }}</dd>
+              <dd class="vida__quien">{{ destino }}</dd>
             </div>
           {% else %}
             <div class="vida__paso{% if traspaso.recibido_en|es_reciente %} vida__paso--recien{% endif %}">

@@ -1057,7 +1057,8 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   cubierta se une sin volver a bloquear) y tiene un solo rechazo, `libro.MovimientoRechazado`,
   que nombra el insumo y la causa: nadie lo traduce, lo atrapa cada vista (y arma su mensaje
   si necesita otro). La usan la salida, la devolución al almacén, el traspaso (los insumos que
-  ya existen en el destino entran de entrada; las altas, al final por clave), los ajustes y el
+  ya existen en el destino entran de entrada; las altas, al final por clave,
+  apartada antes con `libro.apartar_claves`), los ajustes y el
   conteo físico (con los insumos de sus diferencias; sus ajustes se unen a ella), la recepción
   (después del pedido) y la devolución a proveedor (que regresa lo comprometido dentro). Es la
   única que bloquea existencias e insumos; los `registrar_*` del libro son atajos de un insumo para las
@@ -1078,13 +1079,13 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   compras previas, pedidos y recepciones. Nadie más multiplica ni divide por un factor
   (`tests/test_un_solo_redondeo.py`).
 
-### Traspasos entre obras
+### Traspasos entre almacenes
 
 **Inicio → Traspasos** (`almacen:traspasos`, `almacen.traspasos`). El almacenista del origen
-(`EDITAR_ALMACEN` ahí) envía a cualquier otra obra, aunque no tenga rol en ella: sale de sus
-existencias al costo promedio y queda **en tránsito**, a la vista de las dos obras. El almacenista
-del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
-a ese mismo costo; el **faltante** queda a la vista de ambas y no vuelve a ningún almacén. Sin
+(`EDITAR_ALMACEN` ahí) envía a cualquier otro almacén, aunque no tenga rol en ninguna de sus obras:
+sale de sus existencias al costo promedio y queda **en tránsito**, a la vista de los dos lados. El
+almacenista del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca
+más), y entra a ese mismo costo; el **faltante** queda a la vista de ambos y no vuelve a ningún almacén. Sin
 autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
 nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
 solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
@@ -1093,6 +1094,24 @@ almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la 
 no se avisa. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
 se señala mientras no esté en sus presupuestos vigentes (`vigente.insumos(obra)`); si la tiene en
 otra unidad de Opus, el envío se rechaza.
+
+- **Con un almacén que surte a varias obras**, el traspaso va de un almacén a otro: el origen y el
+  destino son `Almacen`, y no obras. Se ofrece cada uno una vez, con las obras que surte («Cumbres:
+  surte a Cumbres Etapa 1 y Cumbres Etapa 2»), y nunca el propio. Se envía con `EDITAR_ALMACEN` en
+  la obra desde la que se entra, y sale todo lo que hay en su almacén, también lo que compró otra; lo
+  recibe quien lo tiene en **alguna** obra del destino, y lo ve quien ve el almacén en alguna de
+  cualquiera de los dos (`acceso.desde_cual`). El traspaso sale en la lista de todas esas obras; el
+  aviso del faltante y el pendiente de recibirlo llegan una sola vez a cada persona.
+- La clave que ninguna obra del destino tiene se da de alta en una que ya tenga historia en su
+  almacén o, si no hay, en la primera (`almacenes.donde_dar_de_alta`): la que se acaba de conectar
+  no queda amarrada por algo que no movió. El renglón se señala solo si ninguna de sus obras
+  presupuesta la clave, y el envío se rechaza si alguna la tiene en otra unidad.
+- El traspaso guarda la obra desde la que se envió (`enviado_desde`): mientras va en tránsito, esa
+  obra no se conecta a otro almacén ni se separa del suyo (`almacenes.con_traspaso_en_camino`),
+  aunque haya enviado material de otra. Quien lo envió lo sigue viendo y se entera de lo que falte.
+- El formulario manda también a qué obras surtía cada destino que ofreció. Si el elegido ya no surte
+  a las mismas, se quedó sin obras o pasó a ser el que surte al origen, no se envía y se dice por
+  qué.
 
 ### Salidas, devoluciones y entregas directas
 

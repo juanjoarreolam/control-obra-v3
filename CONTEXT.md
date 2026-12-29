@@ -495,7 +495,7 @@ Regreso del material sobrante del frente al almacén; resta de la partida de con
 Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a quedar por pedir salvo lo que consume el excedente del pedido. Lo devuelto de un insumo del pedido se descuenta de sus renglones en el orden inverso al de la recepción.
 
 **Traspaso**:
-Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización. Si de algún renglón llega menos de lo enviado, quien recibe escribe por qué (es obligatorio) y se avisa a quienes autorizan ajustes en la obra que lo envió; el faltante no se vuelve ajuste.
+Envío de material de un almacén a otro, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización. Entre dos obras que surte el mismo almacén no hay traspaso: el material ya es de las dos. Lo recibido entra a la existencia común del destino y no es consumo de ninguna obra. Si de algún renglón llega menos de lo enviado, quien recibe escribe por qué (es obligatorio) y se avisa a quienes autorizan ajustes en alguna obra del almacén que lo envió; el faltante no se vuelve ajuste.
 
 **Ajuste de inventario**:
 Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse. Es del almacén, no de una obra: si surte a varias, se ve desde todas, lo autoriza quien puede en cualquiera de ellas y no es costo de ninguna. Un insumo no tiene dos por autorizar a la vez en el mismo almacén. Lo que nunca ha entrado entra al costo de Opus de la obra desde la que se pidió.

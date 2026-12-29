@@ -278,20 +278,21 @@ def envia(tomas):
     return lambda a: lambda: traspasos.enviar(tomas, cemento.obra, a, renglones)
 
 
-@pytest.mark.parametrize("a_la_que_publica", [True, False])
+@pytest.mark.parametrize("publica_etapa_1", [True, False])
 def test_publicar_espera_al_traspaso_que_da_de_alta_la_clave(
-    etapa_1, etapa_2, comparten, ines, envia, al_mover, a_la_que_publica
+    etapa_1, etapa_2, comparten, ines, envia, al_mover, publica_etapa_1
 ):
-    destino = etapa_2 if a_la_que_publica else etapa_1
+    """La clave se da de alta en la primera del almacén, se nombre la que se nombre."""
+    la_que_publica = etapa_1 if publica_etapa_1 else etapa_2
 
     envio, publicacion = hilos.la_segunda_espera(
-        al_mover, envia(destino), _publica(ines, etapa_2, "saco")
+        al_mover, envia(etapa_2), _publica(ines, la_que_publica, "saco")
     )
 
     envio.resultado()
     with pytest.raises(PublicacionRechazada, match="MAT-CEM"):
         publicacion.resultado()
-    assert _unidades_del_cemento() == {"Los Fresnos": "bulto", destino.nombre: "bulto"}
+    assert _unidades_del_cemento() == {"Los Fresnos": "bulto", "Cumbres Etapa 1": "bulto"}
 
 
 def test_el_traspaso_que_da_de_alta_la_clave_espera_a_publicar(

@@ -14,6 +14,7 @@
         fila.existencia / fila.lo_que_sale(cantidad) / fila.salida(cantidad, *, origen, …)
         trabajo.exigir(insumos)                    # para una regla que necesita la fila
     preparar_existencias(insumos)                  # antes de abrir una unidad por insumo
+    apartar_claves(almacen, claves)                # antes de dar de alta en él las que no tiene
     bloquear_para_publicar(obra, unidades)         # lo que toma `presupuesto` al publicar
     registrar_entrada / registrar_salida / registrar_entrega_directa(insumo, …)
                                                    # atajos de un insumo, en su unidad (pruebas)
@@ -869,6 +870,17 @@ def preparar_existencias(insumos) -> None:
             _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
 
 
+def apartar_claves(almacen: Almacen, claves) -> None:
+    """Crea en `almacen` las existencias que falten de `claves`, sin moverlas ni bloquearlas: quien
+    aparta a la vez la misma clave espera, por clave, a que el primero confirme. Lo pide quien va a
+    dar de alta un insumo que ninguna obra del almacén tiene: sin esto, dos que eligen obras
+    distintas la darían de alta en las dos sin verse, quizá en otra unidad."""
+    Existencia.objects.bulk_create(
+        [Existencia(almacen=almacen, clave=clave) for clave in sorted(claves)],
+        ignore_conflicts=True,
+    )
+
+
 def bloquear_para_publicar(obra, unidades: dict[str, str]) -> None:
     """Lo que toma quien publica en `obra`, con su presupuesto ya tomado y antes de comparar claves:
     su almacén (`almacenes.bloquear_para_publicar`) y, por pk, sus insumos que pasarían a otra
@@ -892,7 +904,7 @@ def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:
     altas = frozenset(obra.pk for obra in altas_en)
     unidad = _bloquear(pares, otras, altas)
     if unidad is None:
-        _crear_las_que_falten(pares, otras, da_de_alta=bool(altas))
+        _crear_las_que_falten(pares, otras, altas)
         unidad = _bloquear(pares, otras, altas)
     if unidad is None:
         raise RuntimeError(
@@ -941,14 +953,15 @@ def _bloquear(
 
 
 def _crear_las_que_falten(
-    pares: set[tuple[int, str]], otras: set[int], *, da_de_alta: bool = False
+    pares: set[tuple[int, str]], otras: set[int], altas: frozenset[int] = frozenset()
 ) -> None:
     """Las existencias de `pares` (obra, clave) que no hay, por almacén y clave: quien crea la misma
     a la vez espera aquí, cuando todavía no tiene bloqueada ninguna, y el orden fijo evita que dos
     se crucen. A la obra que se quedó sin almacén le da el suyo (`almacenes.asegurar`). Los
-    almacenes, antes (`almacenes.pedir`)."""
+    almacenes, antes, y a la vez los de `altas` (`almacenes.pedir`)."""
     almacenes_de = almacenes.asegurar({obra for obra, _ in pares} | otras)
-    almacenes.pedir({almacenes_de[obra] for obra, _ in pares}, para_dar_de_alta=da_de_alta)
+    los_que_toca = {obra for obra, _ in pares} | altas
+    almacenes.pedir({almacenes_de[obra] for obra in los_que_toca}, para_dar_de_alta=bool(altas))
     Existencia.objects.bulk_create(
         [
             Existencia(almacen_id=almacen, clave=clave)

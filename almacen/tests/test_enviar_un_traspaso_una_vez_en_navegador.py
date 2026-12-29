@@ -13,7 +13,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import traspasos, unidades
+from almacen import almacenes, traspasos, unidades
 from almacen.tests.test_salidas import obra_con_almacen
 from tests.conversion_detenida import detener, esperar, marcar, no_se_recargo, soltar
 from tests.envio_retenido import correr_los_temporizadores, deshabilitado, retener, vigilar
@@ -50,7 +50,7 @@ def _abrir(navegador, g, cemento, kilo, cumbres):
     """«Enviar a otra obra» de Arboleda, con 50 kilo de cemento a Cumbres, sin enviar."""
     pagina = navegador(g.almacenista)
     pagina.goto(reverse("almacen:enviar_traspaso", args=[g.obra.pk]))
-    pagina.locator("select[name=destino]").select_option(str(cumbres.obra.pk))
+    pagina.locator("select[name=destino]").select_option(str(almacenes.de(cumbres.obra).pk))
     renglon = _renglon(pagina, cemento)
     renglon.locator("select").select_option(str(kilo.pk))
     renglon.locator("input[name^=cantidad]").fill("50")

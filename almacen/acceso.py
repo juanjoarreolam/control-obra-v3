@@ -33,6 +33,10 @@ autoriza_en_su_almacen(usuario, accion, obra, *, autor) -> bool  # `permisos.pue
 desde_donde(regla, usuario, obra, pedida="") -> Obra | None  # desde qué obra del almacén mira algo
                                               # que es de él (abajo)
 exigir_desde_donde(regla, usuario, obra, pedida="") -> Obra  # 403 si desde ninguna
+en_el_almacen(regla, usuario, almacen) -> bool  # ¿la cumple en alguna de las obras que surte?
+desde_cual(regla, usuario, almacenes, pedida="") -> Obra | None  # `desde_donde`, para lo que es de
+                                              # varios almacenes: un traspaso (abajo)
+exigir_desde_cual(regla, usuario, almacenes, pedida="") -> Obra  # 403 si desde ninguna
 desde(obra, mira) -> str                   # el `?obra=` de una liga a algo que se abrió en `obra`
 da_de_alta_unidades(usuario, obra) -> bool # DAN_DE_ALTA_UNIDADES en el almacén de la del insumo
 donde_da_de_alta_unidades(usuario, obra) -> Obra | None  # desde qué obra: la del insumo si puede
@@ -59,12 +63,19 @@ liga en `?obra=`, si es del almacén y ahí la persona puede; si no, la obra en 
 tampoco puede ahí, la primera, por nombre, donde pueda. Nunca es una donde no puede. `desde` la
 escribe, y solo si no es la que saldría sola: quien no comparte almacén no ve ese `?obra=`.
 
+**Un traspaso** es de dos almacenes y no recuerda desde qué obra se envió: se ve con el permiso en
+alguna obra de cualquiera de los dos y se recibe con el permiso en alguna del destino; la lista y el
+envío, en la obra desde la que se entra. Se pinta desde la obra de `?obra=`, si es de uno de los dos
+y ahí la persona puede; si no, desde la primera, por nombre, del destino y luego del origen, donde
+pueda (`desde_cual`).
+
 La pantalla del conteo la ve quien abre su familia, la captura quien la edita y regresa a la
 pantalla de su familia (del inventario inicial, a Ajustes para quien no abre el almacén). Aquí,
 y solo aquí, se pregunta la clase del conteo para decidir quién entra. Autorizar y rechazar no
 son de la familia: `conteos`, con `puede(..., autor=...)`.
 """
 
+from collections.abc import Iterable
 from functools import reduce
 from operator import or_
 
@@ -72,6 +83,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Q, QuerySet
 
 from almacen import almacenes
+from almacen.models import Almacen
 from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -161,6 +173,33 @@ def exigir_desde_donde(regla: Regla, usuario, obra: Obra, pedida: str | None = "
     return mira
 
 
+def en_el_almacen(regla: Regla, usuario, almacen: Almacen) -> bool:
+    return _en_las_del(regla, usuario, almacen).exists()
+
+
+def desde_cual(
+    regla: Regla, usuario, almacenes: Iterable[Almacen], pedida: str | None = ""
+) -> Obra | None:
+    """La obra desde la que `usuario` mira algo que es de todos `almacenes`: la `pedida` (el pk de
+    `?obra=`), si la surte alguno y ahí cumple `regla`; si no, la primera, por nombre, donde la
+    cumple, del primero de `almacenes` que tenga una. None si en ninguna."""
+    suyas = [_en_las_del(regla, usuario, almacen) for almacen in almacenes]
+    if (pk := enviados.entero(pedida)) is not None:
+        for obras in suyas:
+            if elegida := obras.filter(pk=pk).first():
+                return elegida
+    return next((obra for obras in suyas if (obra := obras.order_by("nombre").first())), None)
+
+
+def exigir_desde_cual(
+    regla: Regla, usuario, almacenes: Iterable[Almacen], pedida: str | None = ""
+) -> Obra:
+    """`desde_cual`; 403 si no la cumple en ninguna."""
+    if (mira := desde_cual(regla, usuario, almacenes, pedida)) is None:
+        raise PermissionDenied
+    return mira
+
+
 def desde(obra, mira) -> str:
     """Lo que lleva la liga, puesta en una pantalla que se mira desde la obra `mira`, a algo que se
     abrió en `obra` (instancias o pks): `?obra=<mira>`, o nada si es la misma."""
@@ -170,6 +209,10 @@ def desde(obra, mira) -> str:
 
 def _en_las_de_su_almacen(regla: Regla, usuario, obra) -> QuerySet[Obra]:
     return regla.obras(usuario).filter(pk__in=almacenes.obras_del_de(obra).values("pk"))
+
+
+def _en_las_del(regla: Regla, usuario, almacen: Almacen) -> QuerySet[Obra]:
+    return regla.obras(usuario).filter(pk__in=almacen.ligas.order_by().values("obra"))
 
 
 def da_de_alta_unidades(usuario, obra) -> bool:

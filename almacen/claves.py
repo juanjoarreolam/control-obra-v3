@@ -15,11 +15,11 @@ rechaza con su propio mensaje si la unidad no es la misma: no hay cómo converti
 compara **después** de dar de alta: si otro dio de alta la clave a la vez (una publicación), el
 insumo es el suyo y no la copia.
 
-La **salida** da de alta dentro de su unidad de trabajo, abierta con `altas_en=[obra]` para que
-ninguna obra entre al almacén mientras se compara (ADR 0010), y compara con todas las obras del
-almacén (`en_otra_unidad`). El **traspaso** da de alta al final, fuera de su unidad, y compara solo
-con el insumo de la obra de destino: si otra obra de ese almacén tiene la clave en otra unidad, no
-lo nota (pendiente: ticket #217).
+Los dos que dan de alta abren su unidad de trabajo con `altas_en`, para que ninguna obra entre al
+almacén mientras se compara (ADR 0010), y comparan con todas las obras del almacén
+(`en_otra_unidad`). La **salida** da de alta dentro de su unidad, en la obra que usa el material. El
+**traspaso**, al final y fuera de ella, y solo la clave que ninguna obra del destino tiene, en una
+de ellas (`almacenes.donde_dar_de_alta`).
 """
 
 from almacen import almacenes
