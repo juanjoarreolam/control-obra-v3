@@ -444,6 +444,47 @@ def test_ni_la_que_saco_1_bulto_ni_la_que_compro_se_separan(pantalla, obras, tom
     assert _surtidas(obras[ETAPA_1]) == [ETAPA_1, ETAPA_2, FRESNOS]
 
 
+def _abrio_un_conteo_del_insumo_de_etapa_1(obras, tomas):
+    cemento = _insumo(obras[ETAPA_1], unidad="bulto")
+    _cuenta_en_0(tomas, conteos.crear(tomas, obras[ETAPA_2]), cemento)
+
+
+def _su_insumo_se_conto_en_0_en_el_conteo_de_etapa_1(obras, tomas):
+    arena = _insumo(obras[ETAPA_2], clave="MAT-ARE", unidad="m3")
+    _cuenta_en_0(tomas, conteos.crear(tomas, obras[ETAPA_1]), arena)
+
+
+def _cuenta_en_0(quien, conteo, insumo):
+    """Cuenta en 0 un insumo sin existencia y termina: se cierra sin ajustes que también detengan a
+    la obra."""
+    conteos.contar(quien, conteos.agregar(quien, conteo, insumo), D("0"))
+    conteos.terminar(quien, conteo)
+    conteo.refresh_from_db()
+    assert (conteo.estado, Ajuste.objects.count()) == (EstadoDeConteo.CERRADO, 0)
+
+
+@pytest.mark.parametrize(
+    "historia",
+    [_abrio_un_conteo_del_insumo_de_etapa_1, _su_insumo_se_conto_en_0_en_el_conteo_de_etapa_1],
+)
+def test_un_conteo_ya_cerrado_del_almacen_comun_tampoco_la_deja_salir(
+    pantalla, obras, tomas, historia
+):
+    """En un almacén común el conteo cuenta como historia de la obra que lo abrió y de la del
+    insumo que se contó, no de todas las que surte."""
+    compartir(obras[ETAPA_1], obras[ETAPA_2], obras[FRESNOS])
+    historia(obras, tomas)
+
+    html = pantalla.ver(ETAPA_1)
+    renglon = elemento(html, f"[data-surtida={ETAPA_2}]")
+    assert not elementos(renglon, "[data-separar]")
+    assert texto(elemento(renglon, "[data-impedimento]")) == YA_TIENE
+    assert _error(pantalla.separar(ETAPA_2)) == YA_TIENE
+    # Los Fresnos ni lo abrió ni tiene lo que se contó: a ella sí se le ofrece.
+    assert elementos(elemento(html, f"[data-surtida={FRESNOS}]"), "[data-separar]")
+    assert _surtidas(obras[ETAPA_1]) == [ETAPA_1, ETAPA_2, FRESNOS]
+
+
 def test_no_sale_la_obra_de_quien_espera_un_ajuste_y_solo_tiene_rol_en_ella(
     pantalla, obras, tomas, direccion
 ):
@@ -475,13 +516,21 @@ def test_no_sale_la_obra_de_quien_espera_un_ajuste_y_solo_tiene_rol_en_ella(
 def test_el_ajuste_de_quien_tiene_rol_en_otra_obra_del_almacen_no_la_detiene(
     pantalla, obras, tomas
 ):
-    cemento = _entran(obras[ETAPA_1], tomas)
-    compartir(obras[ETAPA_1], obras[ETAPA_2])
+    """Tomás tiene rol en las tres: su ajuste no detiene a ninguna, tampoco a la primera. La del
+    insumo no sale por su propia historia."""
+    compartir(obras[ETAPA_1], obras[ETAPA_2], obras[FRESNOS])
+    cemento = _entran(obras[ETAPA_2], tomas)
     ajustes.solicitar(tomas, cemento, D("2"), en_mas=False, motivo=MotivoDeAjuste.MERMA)
 
-    pantalla.separar(ETAPA_2)
+    impiden = {
+        movible.obra.nombre: movible.impedimentos
+        for movible in almacenes.por_separar(almacenes.de(obras[ETAPA_1]))
+    }
+    assert impiden == {ETAPA_1: [], ETAPA_2: [YA_TIENE], FRESNOS: []}
 
-    assert _surtidas(obras[ETAPA_1]) == [ETAPA_1]
+    pantalla.separar(ETAPA_1)
+
+    assert _surtidas(obras[ETAPA_2]) == [ETAPA_2, FRESNOS]
 
 
 def test_un_almacen_que_surte_a_una_sola_obra_no_ofrece_separarla(pantalla, obras):
@@ -577,10 +626,11 @@ def test_la_unidad_se_compara_con_todas_las_obras_del_almacen(pantalla, obras):
 
 
 def test_la_clave_que_ya_se_movio_se_compara_aunque_ahora_sea_mano_de_obra(pantalla, obras, tomas):
-    varilla = _insumo(obras[ETAPA_1], clave="MAT-VAR", unidad="TON")
+    """Ninguna de las dos la compra ya: solo la detiene que se movió."""
+    _insumo(obras[ETAPA_1], clave="MAT-VAR", unidad="TON")
     _entran(obras[ETAPA_1], tomas, clave="MAT-VAR")
-    Insumo.objects.filter(pk=varilla.pk).update(tipo=2, naturaleza="Mano de obra")
     _insumo(obras[ETAPA_2], clave="MAT-VAR", unidad="KG")
+    Insumo.objects.filter(clave="MAT-VAR").update(tipo=2, naturaleza="Mano de obra")
 
     assert _error(pantalla.conectar(ETAPA_2, al_de=ETAPA_1)) == (
         "MAT-VAR está en TON en Cumbres Etapa 1 y en KG en Cumbres Etapa 2."
@@ -679,6 +729,19 @@ def test_ensena_cada_descripcion_distinta_de_las_obras_del_almacen(
     assert [texto(d) for d in elementos(html, "[data-diferencia]")] == [
         "MAT-CEM Cemento gris (Cumbres Etapa 1) Cemento blanco",
         "MAT-CEM Cemento Portland (Los Fresnos) Cemento blanco",
+    ]
+
+
+def test_la_misma_otra_descripcion_en_dos_obras_del_almacen_sale_una_sola_vez(
+    pantalla, obras, cemento_gris_y_blanco
+):
+    compartir(obras[ETAPA_1], obras[FRESNOS])
+    _insumo(obras[FRESNOS], unidad="bulto", descripcion="CEMENTO  gris")
+
+    html = pantalla.conectar(ETAPA_2, al_de=ETAPA_1)
+
+    assert [texto(d) for d in elementos(html, "[data-diferencia]")] == [
+        "MAT-CEM Cemento gris (Cumbres Etapa 1) Cemento blanco"
     ]
 
 
