@@ -8,9 +8,9 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import almacenes, libro
+from almacen import almacenes
 from almacen.tests.almacen_comun import compartir
-from almacen.unidades import Cantidad
+from almacen.tests.test_salidas import entra
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from presupuesto import publicacion
 from presupuesto.models import Insumo, Presupuesto, TipoRecurso, Version
@@ -100,16 +100,6 @@ def _sin_nada_que_decir(pagina: str) -> None:
     assert elementos(pagina, "[data-conflictos]") == []
     assert elementos(pagina, "[data-otras-descripciones]") == []
     assert 'name="resolucion-' not in elemento(pagina, "[data-publicar]")
-
-
-def _entra(insumo, cantidad="5") -> None:
-    libro.registrar_entrada(
-        insumo,
-        Cantidad(D(cantidad)),
-        costo_unitario=D("200"),
-        origen=insumo.obra,
-        quien=crear_usuario(f"almacenista-{insumo.pk}"),
-    )
 
 
 # ───── Otra unidad ─────
@@ -228,7 +218,7 @@ def test_la_clave_que_no_se_almacena_en_ninguna_obra_cuenta_si_ya_se_movio(sube,
     Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(tipo=TipoRecurso.MANO_DE_OBRA)
     assert revisar(archivo).conflictos == []
 
-    _entra(_insumo(etapa_1))
+    entra(_insumo(etapa_1), "5", crear_usuario("tomas"))
 
     [conflicto] = revisar(archivo).conflictos
     assert (conflicto.clave, conflicto.unidad_del_almacen) == ("MAT-CEM", "bulto")
@@ -305,7 +295,7 @@ def test_la_unidad_del_almacen_es_la_de_lo_que_ya_se_movio(sube, etapa_1, etapa_
     Otra versión de Etapa 2 en bulto no choca, y en saco se conserva el bulto, no la HR."""
     publicar(*_con_quien(sube(etapa_2)))
     Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(tipo=TipoRecurso.MANO_DE_OBRA, unidad="HR")
-    _entra(_insumo(etapa_2))
+    entra(_insumo(etapa_2), "5", crear_usuario("tomas"))
 
     assert revisar(sube(etapa_2)).conflictos == []
     [conflicto] = revisar(sube(etapa_2, cemento=EN_SACO)).conflictos
@@ -320,7 +310,7 @@ def test_lo_que_ya_se_movio_fija_la_unidad_aunque_ninguna_otra_obra_tenga_la_cla
     archivo = sube(etapa_1, cemento=EN_SACO)
     assert revisar(archivo).conflictos == []  # sin moverlo, es una modificación en Opus
 
-    _entra(_insumo(etapa_1))
+    entra(_insumo(etapa_1), "5", crear_usuario("tomas"))
 
     pagina = abre(archivo)
     (fila,) = elementos(pagina, "[data-conflicto-con-el-almacen]")

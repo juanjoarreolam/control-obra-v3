@@ -23,7 +23,6 @@ from almacen.models import Almacen, Traspaso
 from almacen.tests.almacen_comun import compartir, cumbres
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
-from almacen.unidades import Cantidad
 from cuentas.acciones import Accion
 from obras.models import Aviso
 from obras.tests.utiles import (
@@ -35,7 +34,15 @@ from obras.tests.utiles import (
 )
 from presupuesto.models import Insumo
 from presupuesto.tests.utiles import con_tabique_en_la_explosion
-from tests.elementos import columnas, elemento, elementos, mensajes, opciones, texto
+from tests.elementos import (
+    columnas,
+    elemento,
+    elementos,
+    mensajes,
+    opciones,
+    texto,
+    texto_corrido,
+)
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
@@ -89,14 +96,16 @@ def _manda(client, de, insumo, cantidad, destino, **cambios):
     return client.post(url, datos | cambios, follow=True)
 
 
-def _errores(respuesta) -> str:
-    return texto(elemento(respuesta.text, "#contenido"))
+def _error_del_destino(respuesta) -> str:
+    """El que va junto al selector: lo rechazó el formulario."""
+    assert elementos(respuesta.text, "[data-errores-del-envio]") == []
+    return texto(elemento(respuesta.text, "#id_destino_error"))
 
 
-def _entra(insumo, cantidad, costo, quien):
-    libro.registrar_entrada(
-        insumo, Cantidad(D(cantidad)), costo_unitario=D(costo), origen=insumo.obra, quien=quien
-    )
+def _error_del_envio(respuesta) -> str:
+    """El general: el formulario pasó y lo rechazó `traspasos.enviar`."""
+    assert elementos(respuesta.text, "#id_destino_error") == []
+    return texto(elemento(respuesta.text, "[data-errores-del-envio]"))
 
 
 def _envia(de, a, clave, cantidad, quien=None):
@@ -156,8 +165,8 @@ def test_el_envio_a_mano_al_propio_almacen_se_rechaza(client, c):
 
     respuesta = _manda(client, c.etapa_1, cemento, "5", c.almacen.pk, destinos=propio)
 
-    assert "Ese almacén ya no puede ser el destino: es el que surte a esta obra" in _errores(
-        respuesta
+    assert _error_del_destino(respuesta).startswith(
+        "Ese almacén ya no puede ser el destino: es el que surte a esta obra"
     )
     assert not Traspaso.objects.exists()
     assert _saldo(c.etapa_1) == (D("120"), D("205"))
@@ -194,12 +203,33 @@ def test_el_destino_que_cambio_de_obras_mientras_se_capturaba_se_rechaza_y_se_pu
     respuesta = client.post(_enviar_url(c.fresnos), abierto)
 
     ahora = "ahora surte a Cumbres Etapa 1, Cumbres Etapa 2 y Cumbres Etapa 3"
-    assert ahora in _errores(respuesta)
+    assert ahora in _error_del_destino(respuesta)
     assert not Traspaso.objects.exists()
     # Lo que vuelve a pintar ya dice las obras de hoy: volver a enviarlo sale.
     (manda,) = re.findall(r'name="destinos" value="([^"]*)"', respuesta.text)
     respuesta = client.post(_enviar_url(c.fresnos), abierto | {"destinos": manda}, follow=True)
     assert mensajes(respuesta.text) == [f"{Traspaso.objects.get()} enviado a Cumbres."]
+
+
+def test_si_el_destino_cambio_al_enviar_se_vuelven_a_ofrecer_los_de_hoy(client, c, monkeypatch):
+    """El formulario ya lo había leído como estaba: lo rechaza `traspasos.enviar`."""
+    envia = traspasos.enviar
+
+    def cambia_y_envia(*args, **opciones):
+        compartir(c.etapa_1.obra, crear_obra("Cumbres Etapa 3"))
+        return envia(*args, **opciones)
+
+    monkeypatch.setattr(traspasos, "enviar", cambia_y_envia)
+    client.force_login(c.fresnos.almacenista)
+
+    respuesta = _manda(client, c.fresnos, c.fresnos.insumo(CEMENTO), "8", c.almacen.pk)
+
+    las_de_hoy = "surte a Cumbres Etapa 1, Cumbres Etapa 2 y Cumbres Etapa 3"
+    assert f"ahora {las_de_hoy}" in _error_del_envio(respuesta)
+    destino = elemento(respuesta.text, "[data-destino]")
+    assert [texto(uno) for uno in elementos(destino, "[data-surte]")] == [f"Cumbres: {las_de_hoy}"]
+    assert (str(c.almacen.pk), f"Cumbres: {las_de_hoy}") in opciones(destino)
+    assert not Traspaso.objects.exists()
 
 
 @pytest.mark.parametrize("paso", ["desaparecio", "ya_es_el_propio"])
@@ -220,7 +250,7 @@ def test_el_destino_que_ya_no_puede_serlo_se_rechaza_con_un_mensaje(client, c, p
     respuesta = client.post(_enviar_url(c.fresnos), abierto)
 
     assert respuesta.status_code == 200
-    assert "Ese almacén ya no puede ser el destino" in _errores(respuesta)
+    assert "Ese almacén ya no puede ser el destino" in _error_del_destino(respuesta)
     assert not Traspaso.objects.exists()
 
 
@@ -259,7 +289,7 @@ def test_una_pagina_de_antes_que_manda_el_numero_de_la_obra_pide_elegir_otra_vez
 
     respuesta = _manda(client, c.etapa_1, cemento, "5", ajeno.pk, destinos="")
 
-    assert "Elige el almacén de destino." in _errores(respuesta)
+    assert _error_del_destino(respuesta) == "Elige el almacén de destino."
     assert "selected" not in elemento(respuesta.text, "[data-destino]").replace(
         '<option value="" selected>', ""
     )
@@ -273,7 +303,24 @@ def test_lo_que_no_se_lee_de_los_destinos_no_es_un_error(client, c, destinos):
     respuesta = _manda(client, c.etapa_1, c.etapa_1.insumo(CEMENTO), "5", "1", destinos=destinos)
 
     assert respuesta.status_code == 200
-    assert "Elige el almacén de destino." in _errores(respuesta)
+    assert _error_del_destino(respuesta) == "Elige el almacén de destino."
+
+
+def test_el_numero_del_almacen_con_un_cero_delante_pide_elegir_otra_vez(client, c):
+    """El selector lo lee como el mismo pk; la página nunca lo manda así."""
+    cemento, fresnos = c.etapa_1.insumo(CEMENTO), c.fresnos.obra
+    suyo = almacenes.de(fresnos).pk
+    client.force_login(c.etapa_1.almacenista)
+
+    respuesta = _manda(
+        client, c.etapa_1, cemento, "5", f"0{suyo}", destinos=f"0{suyo}:{fresnos.pk}"
+    )
+
+    assert _error_del_destino(respuesta) == "Elige el almacén de destino."
+    assert not Traspaso.objects.exists()
+    # Control: sin el cero, sale.
+    _manda(client, c.etapa_1, cemento, "5", suyo, destinos=f"{suyo}:{fresnos.pk}")
+    assert Traspaso.objects.get().destino_id == suyo
 
 
 # ───── Quién envía, recibe y ve ─────
@@ -308,7 +355,7 @@ def test_tomas_recibe_en_cumbres_lo_que_mando_los_fresnos_y_quien_edita_en_los_f
 def test_tomas_envia_desde_etapa_2_lo_que_compro_etapa_1_y_desde_etapa_1_no(client, c):
     """Aquí el cemento lo compró solo Etapa 1, y Etapa 2 ni tiene la clave de la cal."""
     cal = _insumo(c.etapa_1.obra, "MAT-CAL", "ton")
-    _entra(cal, "9", "2000", c.etapa_1.almacenista)
+    c.etapa_1.entra("MAT-CAL", "9", costo="2000")
     tomas = c.con("tomas", c.etapa_2, Accion.EDITAR_ALMACEN)
     suyo = almacenes.de(c.fresnos.obra)
     client.force_login(tomas)
@@ -335,7 +382,7 @@ def test_tomas_envia_desde_etapa_2_lo_que_compro_etapa_1_y_desde_etapa_1_no(clie
 
 def test_desde_etapa_2_se_envia_en_la_unidad_de_compra_del_insumo_de_etapa_1(client, c, tomas):
     cal = _insumo(c.etapa_1.obra, "MAT-CAL", "ton")
-    _entra(cal, "9", "2000", c.etapa_1.almacenista)
+    c.etapa_1.entra("MAT-CAL", "9", costo="2000")
     saco = unidades.definir(c.etapa_1.almacenista, cal, "saco", D("0.025"))
     client.force_login(tomas)
     pagina = client.get(_enviar_url(c.etapa_2)).text
@@ -453,7 +500,7 @@ def test_el_traspaso_en_camino_sale_en_la_lista_de_las_dos_etapas(client, c):
     traspaso = _envia(c.fresnos, c.etapa_1, CEMENTO, "8")
     otro = _envia(c.etapa_2, c.fresnos, ARENA, "3")
 
-    def en_la_lista(de) -> dict[str, str]:
+    def en_la_lista(de) -> list[str]:
         client.force_login(de.almacenista)
         pagina = client.get(reverse("almacen:traspasos", args=[de.obra.pk])).text
         filas = {t: elemento(pagina, f'[data-traspaso="{t.pk}"]') for t in (traspaso, otro)}
@@ -569,12 +616,13 @@ def test_la_varilla_en_ton_en_etapa_2_rechaza_la_que_va_en_kg_aunque_etapa_1_no_
     varilla = _insumo(c.fresnos.obra, VARILLA, "KG")
     _insumo(c.etapa_2.obra, VARILLA, "TON")
     arena = c.fresnos.entra(ARENA, "6", costo="310")
-    _entra(varilla, "500", "22", c.fresnos.almacenista)
+    c.fresnos.entra(VARILLA, "500", costo="22")
     client.force_login(c.fresnos.almacenista)
 
     respuesta = _manda(client, c.fresnos, varilla, "100", c.almacen.pk)
 
-    assert f"la clave {VARILLA} en Cumbres Etapa 2 está en TON y aquí en KG" in _errores(respuesta)
+    dice = f"la clave {VARILLA} en Cumbres Etapa 2 está en TON y aquí en KG"
+    assert dice in _error_del_envio(respuesta)
     assert not Traspaso.objects.exists()
     assert libro.existencia(varilla) == D("500")
     assert not Insumo.objects.filter(obra=c.etapa_1.obra, clave=VARILLA).exists()
@@ -583,15 +631,40 @@ def test_la_varilla_en_ton_en_etapa_2_rechaza_la_que_va_en_kg_aunque_etapa_1_no_
     assert Traspaso.objects.get().renglones.get().insumo == arena
 
 
+def test_si_otra_obra_del_origen_tiene_la_clave_en_otra_unidad_se_rechaza(client, c):
+    """No pasa por conectar ni por publicar, que lo impiden."""
+    etapa_3 = crear_obra("Cumbres Etapa 3")
+    compartir(c.etapa_1.obra, etapa_3)
+    en_ton = _insumo(etapa_3, CEMENTO, "ton")
+    cemento, suyo = c.etapa_1.insumo(CEMENTO), almacenes.de(c.fresnos.obra)
+    client.force_login(c.etapa_1.almacenista)
+
+    respuesta = _manda(client, c.etapa_1, cemento, "5", suyo.pk)
+
+    assert _error_del_envio(respuesta) == (
+        f"{cemento.descripcion}: la clave {CEMENTO} está en ton en Cumbres Etapa 3 y en bulto en "
+        "Cumbres Etapa 1; no se puede traspasar."
+    )
+    assert not Traspaso.objects.exists()
+    assert _saldo(c.etapa_1) == (D("120"), D("205"))
+    # Control: en la misma unidad, escrita de otro modo, sale.
+    en_ton.unidad = "BULTO."
+    en_ton.save()
+    _manda(client, c.etapa_1, cemento, "5", suyo.pk)
+    assert Traspaso.objects.get().destino == suyo
+
+
 def test_el_tabique_solo_del_presupuesto_de_etapa_1_no_se_senala_y_la_teja_si(client):
     etapa_1 = obra_con_almacen("Cumbres Etapa 1", con_tabique_en_la_explosion())
     etapa_2 = obra_con_almacen("Cumbres Etapa 2")
     fresnos = obra_con_almacen("Los Fresnos")
-    compartir(etapa_2.obra, etapa_1.obra)
+    almacen = compartir(etapa_2.obra, etapa_1.obra)
+    almacen.nombre = "Cumbres"
+    almacen.save()
     tabique = _insumo(fresnos.obra, TABIQUE, "pza")
     teja = _insumo(fresnos.obra, TEJA, "pza")
-    for insumo in (tabique, teja):
-        _entra(insumo, "100", "6", fresnos.almacenista)
+    for clave in (TABIQUE, TEJA):
+        fresnos.entra(clave, "100", costo="6")
     traspaso = traspasos.enviar(
         fresnos.almacenista,
         fresnos.obra,
@@ -607,8 +680,9 @@ def test_el_tabique_solo_del_presupuesto_de_etapa_1_no_se_senala_y_la_teja_si(cl
     client.force_login(etapa_2.almacenista)
     vista = client.get(_traspaso_url(traspaso)).text
     (senalado,) = elementos(vista, "[data-fuera-de-presupuestos]")
-    assert texto(senalado).startswith(
-        "No está en los presupuestos de ninguna obra de Cumbres Etapa"
+    assert texto_corrido(senalado) == (
+        "No está en los presupuestos de ninguna obra de Cumbres: se recibe igual, como insumo "
+        "fuera de presupuesto."
     )
     assert de_la_teja.insumo_destino.clave == TEJA
 
@@ -620,9 +694,10 @@ def test_el_tabique_que_presupuesta_etapa_2_no_se_senala_aunque_lo_haya_movido_e
     fresnos = obra_con_almacen("Los Fresnos")
     compartir(etapa_1.obra, etapa_2.obra)
     tabique, teja = (_insumo(fresnos.obra, clave, "pza") for clave in (TABIQUE, TEJA))
-    for insumo in (tabique, teja):
-        _entra(insumo, "100", "6", fresnos.almacenista)
-    _entra(_insumo(etapa_1.obra, TABIQUE, "pza"), "5", "6", etapa_1.almacenista)
+    for clave in (TABIQUE, TEJA):
+        fresnos.entra(clave, "100", costo="6")
+    _insumo(etapa_1.obra, TABIQUE, "pza")
+    etapa_1.entra(TABIQUE, "5", costo="6")
 
     traspaso = traspasos.enviar(
         fresnos.almacenista,
@@ -692,9 +767,8 @@ def test_el_traspaso_que_da_de_alta_la_clave_es_historia_de_la_obra_del_insumo(c
 
 
 def _con_teja(c) -> Insumo:
-    teja = _insumo(c.fresnos.obra, TEJA, "pza")
-    _entra(teja, "100", "6", c.fresnos.almacenista)
-    return teja
+    _insumo(c.fresnos.obra, TEJA, "pza")
+    return c.fresnos.entra(TEJA, "100", costo="6")
 
 
 # ───── La obra que lo envió no cambia de almacén mientras va en camino ─────

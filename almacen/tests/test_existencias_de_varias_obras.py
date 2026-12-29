@@ -17,9 +17,10 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from almacen import almacenes, libro, unidades
+from almacen import almacenes, conteos, libro, unidades
 from almacen.models import TipoDeDocumento
-from almacen.tests.almacen_comun import compartir
+from almacen.tests.almacen_comun import compartir, surtir_cumbres
+from almacen.tests.inventario_inicial import direccion_de
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
@@ -38,12 +39,8 @@ def c():
     costos en todas las obras."""
     una, otra = obra_con_almacen("Cumbres Etapa 1"), obra_con_almacen("Cumbres Etapa 2")
     fresnos = obra_con_almacen("Los Fresnos")
-    almacen = compartir(una.obra, otra.obra)
-    almacen.nombre = "Cumbres"
-    almacen.save()
+    surtir_cumbres(una, otra)
     tabique = _insumo(una.obra, TABIQUE, unidad="pza", descripcion="Tabique rojo recocido")
-    una.entra(CEMENTO, "100", costo="200")
-    otra.entra(CEMENTO, "20", costo="230")
     fresnos.entra(CEMENTO, "15", costo="190")
     una.entra(TABIQUE, "500", costo="4")
     compras = crear_usuario("compras")
@@ -129,6 +126,39 @@ def test_la_pantalla_dice_de_que_almacen_se_trata_solo_si_surte_a_varias(client,
     pagina = client.get(_url(c.fresnos)).text
     assert "surte a" not in pagina
     assert texto(elemento(pagina, "[data-almacen]")) == "Almacén de Los Fresnos"
+
+
+@pytest.mark.parametrize(
+    ("paso", "dice"),
+    [
+        ("en captura", "El inventario inicial se está capturando."),
+        ("por autorizar", "El inventario inicial espera autorización."),
+        ("hecho", "Inventario inicial del "),
+    ],
+)
+def test_la_liga_al_inventario_inicial_lo_abre_desde_la_obra_que_se_mira(client, c, paso, dice):
+    """Lo abrió Etapa 1, y Compras ve las dos: sin decir cuál, la de Etapa 2 lo sacaría de ella."""
+    inventario = conteos.crear_inventario_inicial(c.una.almacenista, c.una.obra)
+    if paso != "en captura":
+        for renglon in inventario.renglones.all():
+            conteos.contar(c.una.almacenista, renglon, D("90"))
+        conteos.terminar(c.una.almacenista, inventario)
+    if paso == "hecho":
+        conteos.autorizar(direccion_de(c.una.obra), inventario)
+    client.force_login(c.compras)
+    su_url = reverse("almacen:conteo", args=[inventario.pk])
+
+    def liga(de) -> str:
+        pagina = elemento(client.get(_url(de)).text, "#contenido")
+        ((url, rotulo),) = re.findall(rf'<a href="({su_url}[^"]*)">(.*?)</a>', pagina)
+        assert rotulo.startswith(dice)
+        return url
+
+    assert liga(c.otra) == f"{su_url}?obra={c.otra.obra.pk}"
+    assert client.get(liga(c.otra)).context["obra"] == c.otra.obra
+    # Control: desde la que lo abrió, la liga sola.
+    assert liga(c.una) == su_url
+    assert client.get(liga(c.una)).context["obra"] == c.una.obra
 
 
 def test_con_tres_obras_las_nombra_a_las_tres(client, c):
