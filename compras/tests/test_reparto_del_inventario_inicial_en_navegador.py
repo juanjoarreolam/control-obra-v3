@@ -31,7 +31,7 @@ def test_el_reparto_no_tapa_ni_esconde_nada_a_quien_autoriza(navegador, etapas):
         assert not se_desborda(tabla)
         renglon = pagina.locator(f"#insumo-{una.insumo(CEMENTO).pk}")
         nombre = renglon.locator(".celda--insumo > strong")
-        # Antes salía una letra por línea: se lee entero, en dos líneas a lo más.
+        # El reparto no le quita el ancho: se lee entero, en dos líneas a lo más.
         assert nombre.bounding_box()["width"] > 100
         assert nombre.bounding_box()["height"] < 60
         partes = renglon.locator("[data-reparto] [data-parte]")
