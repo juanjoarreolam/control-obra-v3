@@ -34,12 +34,11 @@ ajuste y agregar al conteo rechazan lo demás (mano de obra, lo que va en porcen
 
 Quién puede solicitar lo decide la vista (`SOLICITAR_AJUSTES`); autorizar y rechazar lo revisa
 este módulo (`AUTORIZAR_AJUSTES` en alguna de las obras del almacén, y nadie autoriza lo suyo salvo
-con dirección en alguna: `le_toca_autorizar`). Al autorizar, el
-ajuste en menos sale del almacén al costo promedio y el ajuste en más entra al costo promedio
-(o, si la clave nunca ha entrado, al costo de Opus de su insumo: el de la obra desde la que se
-pidió). Ninguno es costo de una obra. Un
-insumo no tiene dos ajustes por autorizar a la vez, ni un ajuste suelto mientras está en un
-conteo físico abierto.
+con dirección en alguna: `le_toca_autorizar`). Al autorizar, el ajuste en menos sale del almacén al
+costo promedio y el ajuste en más entra al costo promedio (o, si la clave nunca ha entrado, al costo
+de Opus de su insumo: el de la obra desde la que se pidió). Ninguno es costo de una obra. Un insumo
+no tiene dos ajustes por autorizar a la vez, ni un ajuste suelto mientras está en un conteo físico
+abierto.
 
 El ajuste no aparta existencia: mientras espera, el material sigue saliendo (salidas,
 traspasos, devoluciones a proveedor). Un ajuste en menos se decide al solicitarlo con la regla
@@ -305,10 +304,10 @@ def _exigir_por_autorizar(quien, ajuste: Ajuste) -> None:
 
 def exigir_sin_pendientes(trabajo: libro.UnidadDeTrabajo, insumos) -> None:
     """Una clave no tiene en su almacén dos ajustes por autorizar, los haya pedido la obra que sea:
-    el segundo se calcularía sobre una
-    existencia que el primero todavía va a cambiar. Corre dentro de la unidad de trabajo que ya
-    tiene los insumos (`trabajo`): dos solicitudes, o una solicitud y lo contado en un conteo,
-    de la misma clave a la vez se forman en fila y la segunda ya ve a la primera."""
+    el segundo se calcularía sobre una existencia que el primero todavía va a cambiar. Corre dentro
+    de la unidad de trabajo que ya tiene los insumos (`trabajo`): dos solicitudes, o una solicitud y
+    lo contado en un conteo, de la misma clave a la vez se forman en fila y la segunda ya ve a la
+    primera."""
     insumos = list(insumos)
     trabajo.exigir(insumos)
     pendiente = (
