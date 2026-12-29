@@ -58,9 +58,9 @@ Cada pendiente liga a una pantalla que su destinatario abre (lo vigila la prueba
 
 Lo que es del almacén (ajustes, conteos y traspasos) sale una vez en la bandeja, en la obra en que
 se abrió o, si ahí el usuario no puede (o si es un traspaso, que no se abrió en ninguna de las del
-destino), en la primera donde sí; y en la casa de cada obra del almacén donde
-puede (`_Quien.sale_en`, `Pendiente.casas`). Su liga lleva a esa obra. Por eso la cuenta por obra
-del inicio (`por_obra`) puede sumar más que la lista: cada obra dice lo mismo que su casa.
+destino), en la primera donde sí; y en la casa de cada obra del almacén donde puede
+(`_Quien.sale_en`, `Pendiente.casas`). Su liga lleva a esa obra. Por eso la cuenta por obra del
+inicio (`por_obra`) puede sumar más que la lista: cada obra dice lo mismo que su casa.
 
 Cada fuente es una consulta con una fila por pendiente: `contar` las cuenta y `de` las arma, así
 que `contar(u) == len(de(u))`. Los permisos se preguntan a `cuentas.permisos` y, donde el
@@ -90,13 +90,14 @@ from django.db.models import (
 )
 from django.urls import reverse
 
-from almacen import acceso as de_almacen
 from almacen import ajustes, almacenes, conteos, traspasos, unidades
 from almacen.acceso import (
     ADMINISTRAN_UNIDADES,
     ALMACEN,
     AUTORIZAN_AJUSTES,
+    autoriza_en_su_almacen,
     conteos_que_captura,
+    del_conteo,
 )
 from almacen.cifras import cifra, exacta
 from almacen.models import (
@@ -564,7 +565,7 @@ def _ajustes_por_autorizar(quien: _Quien, obra) -> QuerySet[Ajuste]:
         consulta,
         suyo,
         obra="insumo__obra",
-        autoriza=de_almacen.autoriza_en_su_almacen,
+        autoriza=autoriza_en_su_almacen,
     )
 
 
@@ -606,7 +607,7 @@ def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
         estado=EstadoDeConteo.POR_AUTORIZAR, almacen__in=almacenes.los_que_surten(desde)
     )
     suyo = conteos.donde_es_autor(quien.usuario)
-    return _sin_lo_propio(quien, accion, enviados, suyo, autoriza=de_almacen.autoriza_en_su_almacen)
+    return _sin_lo_propio(quien, accion, enviados, suyo, autoriza=autoriza_en_su_almacen)
 
 
 def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -789,7 +790,7 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
         contados=Count("renglones", filter=Q(renglones__contado__isnull=False)),
     ):
         por_contar = conteo.insumos - conteo.contados
-        familia = de_almacen.del_conteo(conteo)
+        familia = del_conteo(conteo)
         obra = quien.sale_en(familia.quien_edita, conteo.obra, conteo.almacen_id)
         pendientes.append(
             Pendiente(

@@ -10,6 +10,7 @@ from almacen import ajustes, almacenes, libro, salidas, traspasos
 from almacen.models import Almacen, Existencia, MotivoDeAjuste, Movimiento
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.inventario_inicial import direccion_de
+from almacen.tests.obras_sin_almacen import nacen_sin_almacen
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
@@ -62,16 +63,7 @@ def test_cada_obra_queda_con_su_almacen_y_las_mismas_cifras(arce, fresnos):
     escritos = list(Movimiento.objects.order_by("pk").values_list(*ESCRITOS))
 
     with como_antes(ANTES) as entonces:
-        # Como las de entonces, sin la señal con que hoy nacen con su almacén.
-        Obra.objects.bulk_create(
-            [
-                Obra(
-                    nombre="Sin movimientos",
-                    fecha_de_corte=datetime.date(2026, 10, 1),
-                    umbral_de_autorizacion=D("50000"),
-                )
-            ]
-        )
+        nacen_sin_almacen("Sin movimientos")
         antes = entonces.get_model("almacen", "Movimiento").objects.order_by("pk")
         assert list(antes.values_list(*ESCRITOS)) == escritos
 
@@ -157,15 +149,7 @@ def test_lo_que_registra_la_version_anterior_mientras_se_migra_tambien_queda_com
 
     with como_antes(A_MEDIAS) as entonces:
         Almacen.objects.filter(nombre="Los Fresnos").update(nombre="Torre Norte")
-        Obra.objects.bulk_create(
-            [
-                Obra(
-                    nombre="Torre Norte",
-                    fecha_de_corte=datetime.date(2026, 10, 1),
-                    umbral_de_autorizacion=D("50000"),
-                )
-            ]
-        )
+        nacen_sin_almacen("Torre Norte")
         # El último de cemento es el envío; el de arena, el único de su clave.
         movimientos = entonces.get_model("almacen", "Movimiento").objects
         ultimos = movimientos.order_by("-pk").values("pk")[:2]
