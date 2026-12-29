@@ -352,13 +352,13 @@ def test_desde_etapa_2_se_envia_en_la_unidad_de_compra_del_insumo_de_etapa_1(cli
     assert Insumo.objects.filter(obra=c.etapa_2.obra, clave="MAT-CAL").count() == 0
 
 
-def test_bajo_el_destino_se_leen_las_obras_que_surte_cada_almacen_comun(client, c):
+def test_junto_al_destino_se_leen_las_obras_que_surte_cada_almacen_comun(client, c):
     c.almacen.nombre = "Cumbres <b>1</b>"
     c.almacen.save()
     crear_obra("Alameda")
     client.force_login(c.fresnos.almacenista)
 
-    def bajo_el_destino(pagina) -> list[str]:
+    def junto_al_destino(pagina) -> list[str]:
         destino = elemento(pagina, "[data-destino]")
         assert 'aria-describedby="id_destino_helptext"' in destino
         return [texto(uno) for uno in elementos(destino, "[data-surte]")]
@@ -366,7 +366,7 @@ def test_bajo_el_destino_se_leen_las_obras_que_surte_cada_almacen_comun(client, 
     pagina = client.get(_enviar_url(c.fresnos)).text
     con_sus_obras = "Cumbres <b>1</b>: surte a Cumbres Etapa 1 y Cumbres Etapa 2"
     assert "&lt;b&gt;1" in elemento(pagina, "[data-destino]")
-    assert [html.unescape(uno) for uno in bajo_el_destino(pagina)] == [con_sus_obras]
+    assert [html.unescape(uno) for uno in junto_al_destino(pagina)] == [con_sus_obras]
     assert _destinos(client, c.fresnos)[0] == "Alameda"
     # Desde Cumbres ningún otro surte a varias: la pantalla es la de siempre.
     client.force_login(c.etapa_1.almacenista)

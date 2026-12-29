@@ -145,7 +145,7 @@ class FormularioDeNombre(forms.Form):
 
 class _CampoDeAlmacen(forms.ModelChoiceField):
     """Uno de `surtidos` ({almacen_pk: Surtido}), con las obras que surte si son varias. Las de los
-    comunes van también bajo el selector, que ya elegido corta lo que no cabe en su renglón."""
+    comunes van también junto al selector, que ya elegido corta lo que no cabe en su renglón."""
 
     surtidos: dict[int, Surtido] = {}
 
