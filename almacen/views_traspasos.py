@@ -18,7 +18,7 @@ from almacen.acceso import ALMACEN, VEN_COSTOS
 from almacen.almacenes import Surtido
 from almacen.cifras import cifra
 from almacen.forms import FormularioDeEnvio, FormularioDeRecepcionDeTraspaso
-from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso
+from almacen.models import Almacen, RenglonDeTraspaso, TipoDeDocumento, Traspaso
 from cuentas import doble_envio, enviados
 from cuentas.listas import en_lista
 from obras.models import Obra
@@ -50,9 +50,11 @@ def lista(request, obra_pk):
         )
         for t in todos
     ]
+    comun = almacenes.comun(obra)
     contexto = {
         "obra": obra,
-        "almacen_comun": almacenes.comun(obra),
+        "almacen_comun": comun,
+        "a_otro": _a_otro(comun),
         "en_transito": [f for f in filas if f.traspaso.en_transito],
         "recibidos": [f for f in filas if not f.traspaso.en_transito],
         "envia": edita,
@@ -144,12 +146,19 @@ def enviar(request, obra_pk):
     contexto = {
         "obra": origen,
         "almacen_comun": comun,
+        "a_otro": _a_otro(comun),
         "las_que_surte": en_lista([o.nombre for o in almacenes.obras(comun)]) if comun else "",
         "form": form,
         "filas": filas,
         "da_de_alta_unidades": any(enlaces.values()),
     }
     return render(request, "almacen/enviar_traspaso.html", contexto)
+
+
+def _a_otro(comun: Almacen | None) -> str:
+    """A dónde se dice que envía una obra, según `almacenes.comun`: quien no comparte almacén no
+    nota que hay almacenes."""
+    return "otro almacén" if comun else "otra obra"
 
 
 def _por_insumo(existencias: dict[int, Decimal], insumos: list[Insumo]) -> dict[int, Decimal]:

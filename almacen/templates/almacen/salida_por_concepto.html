@@ -8,7 +8,7 @@
   <div class="titulo">
     <h1>{{ insumo.descripcion }}: ¿cuánto a cada partida?</h1>
     <p class="titulo__meta"><span class="folio">{{ insumo.clave }}</span><span><span data-existencia>hay <span data-por-unidad="{{ existencia_por_unidad }}" data-exacta="{{ existencia|exacta }}">{{ existencia|cifra }} {{ insumo.unidad }}</span></span><span class="tenue" data-existencia-en-opus hidden> {{ en_opus }}</span></span>{% for u in en_unidades %}{% if not u.es_de_opus %}<span class="tenue" data-equivale>= {{ u.cifra|cifra }} {{ u.nombre }}</span>{% endif %}{% endfor %}</p>{% if fuera_de_presupuestos %}
-    <p class="tenue" data-fuera-de-presupuestos>No está en los presupuestos de {{ obra.nombre }}: la salida queda marcada «fuera de explosión».</p>{% endif %}
+    {% include "almacen/_fuera_de_presupuestos.html" %}{% endif %}
   </div>
 
   {% comment %}Un envío: un campo por cada partida en su lote de las requisiciones con que llegó el insumo (`almacen.forms.FormularioDeSalidaPorConcepto.filas`), una sola unidad y un solo «quién recibe». Registra una salida por cada campo con cantidad, todo o nada; la suma no rebasa la existencia. Cada renglón (data-concepto) tiene su nombre (data-nombre), su referencia (data-referencia: lo recibido al almacén ahí menos lo que ya salió ahí y no regresó por devolución al almacén, en unidad de Opus; `salidas.referencias`, no es un tope) y su campo (data-campo).
