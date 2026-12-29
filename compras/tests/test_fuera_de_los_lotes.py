@@ -456,7 +456,7 @@ def test_con_las_dos_fuera_el_paso_de_partida_hace_las_consultas_de_antes(client
     # desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú,
     # 23 desde la de «Pagos» (#41), y otra vez 22 desde que el residente perdió «Ver pagos» (#46):
     # sin «Ver pagos» ni «Registrar pagos» en ninguna obra, la liga «Pagos» ya no pregunta a la
-    # base; y 21 desde que los ajustes y los conteos por autorizar son del almacén (#215 de la #210):
+    # base; y 21 desde que los ajustes y los conteos por autorizar son del almacén (spec #210):
     # la cuenta de «Pendientes» del menú ya no lee aparte en qué obras puede autorizarlos.
     assert (len(consultas), contar(consultas)) == (21, Conteo(arboles=0, lecturas=1))
 
