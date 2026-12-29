@@ -272,6 +272,23 @@ def test_no_pisa_el_nombre_que_otra_persona_le_puso_mientras_tanto(pantalla, obr
     assert "ahora dice «Bodega norte»" in texto(elemento(html, "[data-nombre-del-almacen]"))
 
 
+def test_si_el_almacen_desaparece_mientras_le_cambian_el_nombre_lo_dice_en_la_lista(
+    pantalla, obras, ines, monkeypatch
+):
+    renombrar = almacenes.renombrar
+
+    def con_la_obra_ya_en_otro(*args, **opciones):
+        assert almacenes.conectar(ines, obras[ETAPA_1], almacenes.de(obras[FRESNOS]))
+        renombrar(*args, **opciones)
+
+    monkeypatch.setattr(almacenes, "renombrar", con_la_obra_ya_en_otro)
+
+    html = pantalla.renombrar(ETAPA_1, "Cumbres")
+
+    assert "ya no existe" in _error(html)
+    assert len(elementos(elemento(html, "[data-almacenes]"), "[data-almacen]")) == 2
+
+
 # ───── La obra con historia ─────
 
 
