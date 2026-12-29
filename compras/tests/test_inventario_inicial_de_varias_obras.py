@@ -5,6 +5,7 @@ faltante, según lo que recibió, y es su consumo previo.
 
 «Cumbres» surte a Cumbres Etapa 1 y a Cumbres Etapa 2 (`compras.tests.cumbres`)."""
 
+import datetime
 from decimal import Decimal as D
 
 import pytest
@@ -66,7 +67,19 @@ def test_si_solo_una_obra_compro_el_sobrante_es_suyo_y_a_su_precio(etapas):
     assert (una.consumo_previo, otra.consumo_previo) == (D(57000 - 7600), D(3000))
 
 
-def test_las_partes_suman_exacto_lo_contado_y_la_ultima_lleva_el_resto(etapas):
+def test_lo_comprado_en_otra_unidad_pesa_en_la_de_opus(etapas):
+    una, otra = etapas
+    una.compro(300, 190)
+    otra.compro(5, 4200, unidad="ton", factor=20)  # 100 bulto a 210
+
+    conteo = hacer(una, {CEMENTO: "40"})
+
+    assert movido(conteo).costo_unitario == D(195)
+    assert partes(conteo) == {ETAPA_1: D(30), ETAPA_2: D(10)}
+    assert (una.consumo_previo, otra.consumo_previo) == (D("51150.00"), D("19050.00"))
+
+
+def test_las_partes_van_a_diez_decimales_y_suman_exacto_lo_contado(etapas):
     una, otra = etapas
     una.compro(1, 190)
     otra.compro(2, 210)
@@ -124,6 +137,38 @@ def test_lo_que_rebasa_en_una_obra_se_vuelve_a_repartir_si_otra_llega_a_su_tope(
     assert partes(conteo) == {ETAPA_1: D(9), ETAPA_2: D(9), ETAPA_3: D(18)}
     assert (una.consumo_previo, otra.consumo_previo) == (0, 0)
     assert tercera.consumo_previo == D(9050 - 8145)
+
+
+def test_lo_que_rebasa_en_una_obra_es_de_las_demas_en_la_misma_proporcion():
+    """600 por $128,000: los 550 valen $117,333.33…, y a Etapa 1 le tocarían $58,666.67. Los
+    $1,666.67 que rebasa son de Etapa 2 y Etapa 3 en proporción a sus partes, 1 a 2; por mitades,
+    a Etapa 2 le quedarían $4,611.11, y según lo que pagó cada una, $4,857.59."""
+    una, otra, tercera = cumbres(3)
+    una.compro(300, 190)
+    otra.compro(100, 250)
+    tercera.compro(200, 230)
+
+    hacer(una, {CEMENTO: "550"})
+
+    quedan = [round(e.consumo_previo, 2) for e in (una, otra, tercera)]
+    assert quedan == [0, D("4888.89"), D("5777.78")]
+
+
+def test_a_una_fecha_pasada_no_cuenta_lo_que_otra_obra_compro_despues(etapas, time_machine):
+    """Lo que rebasa en Etapa 1 al 20 de septiembre es de Etapa 2, aunque al 25 ya no rebase."""
+    una, otra = etapas
+    time_machine.move_to("2026-09-20 15:00", tick=False)
+    una.compro(300, 190)
+    otra.compro(100, 250)
+    hacer(una, {CEMENTO: "400"})  # a 205: 61,500 de Etapa 1, que compró 57,000
+    time_machine.move_to("2026-09-28 15:00", tick=False)
+
+    una.compro(100, 190, fecha=datetime.date(2026, 9, 25))
+
+    descontado = [
+        previas.importes(otra.obra, datetime.date(2026, 9, dia)).descontado for dia in (20, 25)
+    ]
+    assert descontado == [D(25000), D(20500)]
 
 
 def test_lo_que_nadie_compro_entra_al_costo_de_opus_y_no_se_le_descuenta_a_nadie(etapas):
@@ -197,6 +242,22 @@ def test_el_faltante_de_lo_que_ninguna_recibio_es_de_todas_por_igual(etapas):
     assert (una.consumo_previo, otra.consumo_previo) == (D("100.00"), D("100.00"))
 
 
+def test_entre_tres_por_igual_la_ultima_se_lleva_el_resto_del_redondeo():
+    todas = cumbres(3)
+    for e in todas:
+        e.tiene("MAT-MAL", "m2", "50")
+    llega_por_traspaso(todas[0], "MAT-MAL", "m2", "20", "50")
+
+    conteo = hacer(todas[0], {"MAT-MAL": "10"})
+
+    tercio = D("3.3333333333")
+    assert partes(conteo, "MAT-MAL") == {
+        ETAPA_1: tercio,
+        ETAPA_2: tercio,
+        ETAPA_3: D("3.3333333334"),
+    }
+
+
 def test_lo_que_llega_despues_de_contar_no_pesa_en_el_faltante(
     etapas, archivos_en_memoria, time_machine
 ):
@@ -247,6 +308,19 @@ def test_enviado_o_rechazado_no_reparte_nada_y_se_puede_abrir_otro(etapas, envia
     assert _como_estaba(etapas)
     otro = hacer(otra, {CEMENTO: "80"})
     assert partes(otro) == {ETAPA_1: D(60), ETAPA_2: D(20)}
+
+
+def test_tras_uno_rechazado_el_siguiente_es_el_primero_y_su_faltante_es_consumo_previo(
+    archivos_en_memoria,
+):
+    fresnos = etapa("Los Fresnos")
+    fresnos.recibe("10", "300", bucket=archivos_en_memoria)
+    conteos.rechazar(direccion_de(fresnos.obra), enviar(fresnos, {ARENA: "7"}), "Mal contado")
+
+    conteo = hacer(fresnos, {ARENA: "8"})
+
+    assert partes(conteo, ARENA) == {"Los Fresnos": D(2)}
+    assert fresnos.consumo_previo == D("600.00")
 
 
 def test_ya_autorizado_otra_compra_previa_no_mueve_las_partes(etapas, enviado):
