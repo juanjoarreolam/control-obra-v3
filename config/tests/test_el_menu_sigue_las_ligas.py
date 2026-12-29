@@ -49,7 +49,7 @@ from config import navegacion
 from config.tests.menu import abierto, destinos_marcados
 from config.tests.mundo import armado, armar
 from obras.models import Obra
-from obras.tests.utiles import crear_administrador
+from obras.tests.utiles import crear_administrador, crear_obra
 from tests.elementos import elemento, elementos
 
 pytestmark = pytest.mark.django_db
@@ -323,6 +323,20 @@ def listas(client, settings) -> list[tuple[str, str, tuple[str, ...]]]:
         for ir in grupo.destinos
     ]
     return list(dict.fromkeys(de_las_tablas + a_mano))
+
+
+def test_la_pantalla_de_un_almacen_marca_almacenes(client):
+    """Es de Administración, fuera del recorrido de una obra, y ninguna liga la lista: la marca por
+    ser su dirección la de «Almacenes» y algo más."""
+    almacen = almacenes.de(crear_obra("Torre Norte"))
+    client.force_login(crear_administrador("admin-de-los-almacenes"))
+
+    menu = elemento(client.get(reverse("almacen:almacen", args=[almacen.pk])).text, "#menu")
+
+    assert destinos_marcados(menu) == [reverse("almacen:almacenes")]
+    assert abierto(elemento(menu, '[data-modulo="Administración"]'))
+    # Control: «Obras», que sí es solo de su propia dirección, está y no se marca.
+    assert f'href="{reverse("obras:lista")}"' in menu
 
 
 def _rutas(patrones=None, espacio: str = "") -> set[str]:

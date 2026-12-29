@@ -3,8 +3,7 @@ obra. Sin diferencias se cierra solo. Al autorizarse fija las existencias: el fa
 previo al conteo y el sobrante entra al precio de las compras previas o al costo de Opus; su fecha
 es la de la autorización. Uno rechazado no cuenta como el de la obra y se puede abrir otro.
 
-El precio de las compras previas lo da `compras` (arriba): aquí se sustituye con
-`precios_previos`.
+Las compras previas las da `compras` (arriba): aquí se sustituyen con `precios_previos`.
 """
 
 from decimal import Decimal as D
@@ -23,6 +22,7 @@ from almacen.models import (
     Movimiento,
     ParteDeAjuste,
 )
+from almacen.tests.inventario_inicial import con_precios_previos
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -57,11 +57,9 @@ def direccion(arboleda):
 
 @pytest.fixture
 def precios_previos():
-    """Doble del precio de las compras previas por insumo ({pk del insumo: precio})."""
-    precios = {}
-    anterior = conteos.registrar_precios_previos(lambda obra: precios)
-    yield precios
-    conteos.registrar_precios_previos(anterior)
+    """El precio de las compras previas de cada insumo ({Insumo: precio})."""
+    with con_precios_previos() as precios:
+        yield precios
 
 
 def _existencias(client, usuario, obra) -> str:
@@ -152,7 +150,7 @@ def _cerrado_antes_del_cambio(almacenista, obra, cantidades: dict):
             conteos.agregar(conteo.creado_por, conteo, insumo)
         conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=insumo), D(cantidad))
     renglones = conteos._con_diferencia(conteo)
-    costo = conteos._precio_de_sobrante(obra)
+    costo = conteos._valuacion(conteo, []).costo
     with libro.unidad_de_trabajo([r.insumo for r in renglones]) as trabajo:
         for ajuste in conteos._armar_ajustes(trabajo, almacenista, conteo, renglones):
             movido = ajustes.aplicar(almacenista, ajuste, costo_de_sobrante=costo)
@@ -171,7 +169,7 @@ def test_uno_cerrado_antes_del_cambio_sigue_siendo_el_de_la_obra(
     client, arboleda, almacenista, precios_previos
 ):
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
-    precios_previos[arena.pk] = D("300")
+    precios_previos[arena] = D("300")
     conteo = _cerrado_antes_del_cambio(almacenista, arboleda, {arena: "4"})
 
     assert conteos.inventario_inicial(arboleda) == conteo
@@ -181,7 +179,7 @@ def test_uno_cerrado_antes_del_cambio_sigue_siendo_el_de_la_obra(
         f"Inventario inicial del {date(timezone.localtime(conteo.resuelto_en), 'j M Y')}" in hecho
     )
     assert "Hacer el inventario inicial" not in pantalla
-    (sobrante,) = conteos.sobrante_del_inventario_inicial(arboleda).values()
+    (sobrante,) = conteos.sobrantes_del_inventario_inicial([arboleda]).values()
     assert sobrante.importe == D("1200")
     with pytest.raises(conteos.ConteoRechazado, match="ya tiene su inventario inicial"):
         conteos.crear_inventario_inicial(almacenista, arboleda)
@@ -193,7 +191,7 @@ def test_el_sobrante_por_autorizar_se_valua_al_precio_de_las_compras_previas(
     arena = _con_existencia(arboleda, almacenista, "10", "70", clave="MAT-ARE", unidad="m3")
     arena.costo = D("80")
     arena.save()
-    precios_previos[arena.pk] = D("90")
+    precios_previos[arena] = D("90")
 
     conteo = _enviado(almacenista, arboleda, {arena: "12"})
 

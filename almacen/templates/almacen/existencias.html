@@ -22,7 +22,7 @@
   <div class="titulo">
     <h1>Existencias</h1>
     {% de_toda_la_obra obra %}
-    <p class="titulo__meta" data-almacen><span>{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}: surte a {{ surte_a }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span></p>
+    <p class="titulo__meta" data-almacen><span>{{ almacen }}</span></p>
     {% if inicial_hecho %}
       <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}{{ inicial.obra_id|desde:obra }}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
