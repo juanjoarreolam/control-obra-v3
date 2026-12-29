@@ -48,7 +48,7 @@ def _con_diferencias(nombre: str):
 def _cifras(obra) -> tuple:
     sobrante = {
         clave: (s.importe, s.registrado)
-        for clave, s in conteos.sobrante_del_inventario_inicial(obra).items()
+        for (_, clave), s in conteos.sobrantes_del_inventario_inicial([obra]).items()
     }
     return (
         libro.consumo(obra),

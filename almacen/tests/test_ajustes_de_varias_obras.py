@@ -5,6 +5,7 @@ con el permiso de otra. Los pendientes, en `config/tests/test_pendientes_del_alm
 from decimal import Decimal as D
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -15,6 +16,8 @@ from almacen.tests.almacen_comun import compartir, cumbres
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from cuentas.acciones import Accion
+from cuentas.models import Cambio
+from obras.models import AvisoRecibido
 from obras.tests.utiles import asignar, avisos_de, con_rol, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, etiqueta, mensajes, texto
 
@@ -372,6 +375,44 @@ def test_rosa_resuelve_desde_etapa_2_el_ajuste_que_pidio_ana_en_etapa_1(client, 
     assert libro.existencia(c.etapa_2.insumo(CEMENTO)) == D("118")
 
 
+# ───── El historial dice el almacén ─────
+
+
+def test_el_historial_dice_el_almacen_comun_y_no_la_obra_en_que_se_pidio(c):
+    ajustes.autorizar(c.raul, _pide(c.ana, c.etapa_1.insumo(CEMENTO)))
+    ajustes.rechazar(c.raul, _pide(c.ana, c.etapa_1.insumo(ARENA)), "Recuenta")
+    conteos.rechazar(c.raul, _enviado(c, cemento="117"), "Recuenta")
+    conteos.autorizar(c.raul, _enviado(c, cemento="117"))
+
+    dicen = _historial_de(c.raul)
+
+    donde = ["en el almacén Cumbres", "del almacén Cumbres"]
+    assert [sum(d in dice for d in donde) for dice in dicen] == [1, 1, 1, 1]
+    assert [donde[0] in dice for dice in dicen] == [True, True, False, False]
+    assert not any("Cumbres Etapa" in dice for dice in dicen)
+
+
+def test_el_historial_de_una_obra_que_no_comparte_dice_la_obra(c):
+    con_rol(c.admin, c.raul, c.fresnos.obra, Accion.AUTORIZAR_AJUSTES)
+    cemento = c.fresnos.entra(CEMENTO, "15", costo="190")
+    ajustes.autorizar(c.raul, _pide(c.fresnos.almacenista, cemento, "1"))
+    conteo = conteos.crear(c.fresnos.almacenista, c.fresnos.obra, todos=True)
+    conteos.contar(c.fresnos.almacenista, conteo.renglones.get(), D("13"))
+    conteos.terminar(c.fresnos.almacenista, conteo)
+    conteos.autorizar(c.raul, conteo)
+
+    del_ajuste, del_conteo = _historial_de(c.raul)
+
+    assert "en Los Fresnos" in del_ajuste and "de Los Fresnos" in del_conteo
+    assert "almacén" not in del_ajuste + del_conteo
+
+
+def _historial_de(quien) -> list[str]:
+    return list(
+        Cambio.objects.filter(quien=quien).order_by("pk").values_list("descripcion", flat=True)
+    )
+
+
 # ───── Un aviso por persona ─────
 
 
@@ -421,6 +462,36 @@ def test_quien_pidio_y_perdio_su_rol_en_esa_obra_recibe_el_aviso_en_la_otra(c):
     assert avisos_de(c.ana) == [
         (f"raul rechazó tu {ajuste}: Recuenta", f"{_bandeja(c.etapa_2)}#ajuste-{ajuste.pk}")
     ]
+
+
+def test_quien_puede_en_las_dos_recibe_el_aviso_en_la_obra_en_que_se_pidio(c):
+    """Aunque no sea la primera por nombre."""
+    ajuste = _pide(c.etapa_2.almacenista, c.etapa_2.insumo(CEMENTO))
+
+    assert [liga for _, liga in avisos_de(c.raul)] == [f"{_bandeja(c.etapa_2)}#ajuste-{ajuste.pk}"]
+
+
+def test_el_aviso_cuelga_de_la_obra_donde_abre_la_liga_y_no_de_otra_donde_solo_ve_el_almacen(c):
+    ajuste = _pide(c.ana, c.etapa_1.insumo(CEMENTO))
+    c.ana.asignaciones.all().delete()
+    con_rol(c.admin, c.ana, c.etapa_1.obra, Accion.VER_ALMACEN)
+    con_rol(c.admin, c.ana, c.etapa_2.obra, Accion.VER_AJUSTES)
+
+    ajustes.rechazar(c.raul, ajuste, "Recuenta")
+
+    assert [liga for _, liga in avisos_de(c.ana)] == [f"{_bandeja(c.etapa_2)}#ajuste-{ajuste.pk}"]
+
+
+def test_quien_ya_no_ve_los_ajustes_en_ninguna_recibe_el_aviso_sin_liga_donde_tiene_un_rol(c):
+    """En Etapa 1, donde lo pidió y ya no tiene rol, no lo vería."""
+    ajuste = _pide(c.ana, c.etapa_1.insumo(CEMENTO))
+    c.ana.asignaciones.all().delete()
+    con_rol(c.admin, c.ana, c.etapa_2.obra, Accion.VER_ALMACEN)
+
+    ajustes.rechazar(c.raul, ajuste, "Recuenta")
+
+    assert avisos_de(c.ana) == [(f"raul rechazó tu {ajuste}: Recuenta", "")]
+    assert AvisoRecibido.objects.get(usuario=c.ana).aviso.obra == c.etapa_2.obra
 
 
 # ───── Un ajuste no es costo de ninguna obra ─────
@@ -670,12 +741,37 @@ def test_el_ajuste_en_mas_vale_lo_de_la_obra_desde_la_que_se_pide(
     assert movimiento.cantidad * movimiento.costo_unitario == D(importe)
 
 
+@pytest.mark.parametrize(
+    ("quien", "obra", "importe"), [("ana", "etapa_1", "900.00"), ("tomas", "etapa_2", "950.00")]
+)
+def test_pedir_desde_una_obra_donde_no_los_solicita_se_queda_en_la_suya(
+    client, c, cales, quien, obra, importe
+):
+    """Ana, que solo los solicita en Etapa 1, abre la liga con el `?obra=` de Etapa 2: ni la mira
+    desde ahí ni le vale el costo de Etapa 2. Tomás, que los solicita en las dos, sí."""
+    c.con("tomas", None, Accion.SOLICITAR_AJUSTES)
+    client.force_login(get_user_model().objects.get(username=quien))
+    url = reverse("almacen:solicitar_ajuste", args=[cales[c.etapa_1.obra.pk].pk])
+    url += f"?obra={c.etapa_2.obra.pk}"
+    su_obra = getattr(c, obra)
+
+    assert _del_menu(client.get(url).text) == su_obra.obra.nombre
+    datos = {"en_mas": "1", "cantidad": "10", "unidad": "", "motivo": "error_de_captura"}
+    client.post(url, datos | {"detalle": "x"})
+
+    ajuste = Ajuste.objects.get()
+    assert ajuste.insumo == cales[su_obra.obra.pk]
+    assert ajustes.importes([ajuste])[ajuste.pk] == D(importe)
+
+
 # ───── Importes por permiso de costos ─────
 
 
-def test_ve_los_importes_quien_ve_costos_en_alguna_obra_del_almacen(client, c):
+@pytest.mark.parametrize("ve_costos_en", ["etapa_1", "etapa_2"])
+def test_ve_los_importes_quien_ve_costos_en_alguna_obra_del_almacen(client, c, ve_costos_en):
+    """En la que abrió el conteo (Etapa 1) o en la otra."""
     conteo = _enviado(c)
-    con_costos = c.con("costos", c.etapa_1, Accion.VER_COSTOS)
+    con_costos = c.con("costos", getattr(c, ve_costos_en), Accion.VER_COSTOS)
     sin_costos = c.con("sin", c.fresnos, Accion.VER_COSTOS)  # en otro almacén no cuenta
     for quien in (con_costos, sin_costos):
         con_rol(c.admin, quien, c.etapa_2.obra, Accion.VER_AJUSTES)
@@ -778,13 +874,28 @@ def test_un_insumo_suyo_en_el_conteo_de_otra_obra_es_historia(c):
     assert almacenes.con_historia([nueva.pk, *ajenas]) == {nueva.pk, *ajenas}
 
 
+def test_el_conteo_que_abrio_es_historia_aunque_solo_tenga_insumos_de_otra(c):
+    """También ya cerrado: si se separara, quedaría en un almacén que no es el de su conteo."""
+    nueva, otra = _etapa_3(c), crear_obra("Cumbres Etapa 4")
+    compartir(c.etapa_1.obra, otra)
+    tomas = c.con("tomas", None, Accion.SOLICITAR_AJUSTES)
+
+    conteo = conteos.crear(tomas, nueva)
+    conteos.contar(tomas, conteos.agregar(tomas, conteo, c.etapa_1.insumo(CEMENTO)), D("120"))
+    conteos.terminar(tomas, conteo)
+
+    assert conteo.estado == EstadoDeConteo.CERRADO
+    assert set(conteo.renglones.values_list("insumo__obra", flat=True)) == {c.etapa_1.obra.pk}
+    assert almacenes.con_historia([nueva.pk, otra.pk]) == {nueva.pk}
+
+
 def _etapa_3(c):
     nueva = crear_obra("Cumbres Etapa 3")
     compartir(c.etapa_1.obra, nueva)
     return nueva
 
 
-# ───── El inventario inicial no truena (lo reparte el #216) ─────
+# ───── El inventario inicial (su reparto, en `compras` y `reportes`) ─────
 
 
 def test_el_inventario_inicial_de_un_almacen_comun_se_abre_se_envia_y_se_autoriza(client, c):
@@ -806,7 +917,6 @@ def test_el_inventario_inicial_de_un_almacen_comun_se_abre_se_envia_y_se_autoriz
         client.force_login(etapa.almacenista)
         pagina = client.get(reverse("almacen:existencias", args=[etapa.obra.pk]))
         assert "Inventario inicial del" in texto(elemento(pagina.text, "[data-inventario-hecho]"))
-        conteos.sobrante_del_inventario_inicial(etapa.obra)
 
 
 # ───── Cuántas consultas ─────

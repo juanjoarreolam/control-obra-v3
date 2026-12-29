@@ -23,9 +23,10 @@ y corregir escribe sobre la misma compra: ninguna de las dos lleva token.
     importes(obra, al) -> Importes                  # sin IVA, con fecha a más tardar `al`, sin
                                                     # el sobrante del inventario inicial
     importes_de(obras, al) -> {obra_pk: Importes}   # los de varias, en las mismas consultas
-    precio_por_insumo(obra) -> {pk del insumo: Decimal}   # por unidad de Opus (#44, #49)
     por_obra_y_clave(obras) -> {(obra_pk, clave): ComprasPrevias}   # .cantidad, en unidad de Opus,
-                                                    # e .importe: las reparte el inventario inicial
+                                                    # e .importe: a su precio promedio entra el
+                                                    # sobrante del inventario inicial, y por su
+                                                    # cantidad se reparte entre las obras
 
 Una fila (del archivo o de la pantalla) es un dict con las llaves de
 `libro_de_previas.COLUMNAS`: clave, cantidad, unidad, factor, precio, fecha, proveedor,
@@ -577,12 +578,12 @@ def importes_de(obras, al: datetime.date) -> dict[int, Importes]:
     cuenta cuando sale. Por insumo se descuenta el importe con que entró esa parte, hasta lo
     comprado del insumo (más lo que rebase en otra obra con la que se repartió, `_descuentos`),
     repartido entre sus compras por su importe (no por su cantidad: las de un insumo pueden ir en
-    unidades distintas). Un insumo sin sobrante (sin inventario inicial, sin
-    diferencia o con faltante) no descuenta nada. Las capturadas después del cierre descuentan lo
-    que valió el sobrante (que entró al costo de Opus) solo si a la obra le tocó parte de él: la
-    única de su almacén siempre la tiene; en uno común no la tiene quien no había capturado las
-    suyas, y ese material cuenta aquí y otra vez cuando sale. Hasta tres consultas, sean las obras
-    que sean; una sin compras previas."""
+    unidades distintas). Un insumo sin sobrante (sin inventario inicial, sin diferencia o con
+    faltante) no descuenta nada. Las capturadas después del cierre descuentan lo que valió el
+    sobrante (que entró al costo de Opus) solo si a la obra le tocó parte de él: la única de su
+    almacén siempre la tiene; en uno común no la tiene quien no había capturado las suyas, y ese
+    material cuenta aquí y otra vez cuando sale. Hasta tres consultas, sean las obras que sean; una
+    sin compras previas."""
     compras = CompraPrevia.objects.filter(obra__in=obras, fecha__lte=al).order_by("insumo", "pk")
     por_clave: dict[tuple[int, str], list[tuple[tuple[int, int | None] | None, Decimal]]] = {}
     for de, clave, partida, lote, cantidad, precio in compras.values_list(
@@ -688,17 +689,6 @@ def _repartido(monto: Decimal, importes: list[Decimal], total: Decimal) -> list[
         for importe in importes[:-1]
     ]
     return [*partes, monto - sum(partes, Decimal(0))]
-
-
-def precio_por_insumo(obra) -> dict[int, Decimal]:
-    """El precio de las compras previas de cada insumo de la obra, por unidad de Opus y sin IVA:
-    promedio ponderado (importe entre cantidad en unidad de Opus). Solo los que tienen."""
-    sumas = (
-        CompraPrevia.objects.filter(obra=obra)
-        .values("insumo")
-        .annotate(importe=Sum(F("cantidad") * F("precio")), cantidad=Sum("cantidad_en_opus"))
-    )
-    return {s["insumo"]: s["importe"] / s["cantidad"] for s in sumas}
 
 
 def por_obra_y_clave(obras) -> dict[tuple[int, str], conteos.ComprasPrevias]:

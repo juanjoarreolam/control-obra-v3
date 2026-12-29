@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load del_almacen static %}
 
-{% block titulo %}Enviar a {% if almacen_comun %}otro almacén{% else %}otra obra{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+{% block titulo %}Enviar a {{ a_otro }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
   <header class="cabecera">
@@ -9,13 +9,13 @@
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
         <li><a href="{% url 'almacen:traspasos' obra.pk %}">Traspasos</a></li>
-        <li><span aria-current="page">Enviar a {% if almacen_comun %}otro almacén{% else %}otra obra{% endif %}</span></li>
+        <li><span aria-current="page">Enviar a {{ a_otro }}</span></li>
       </ol>
     </nav>
   </header>
 
   <div class="titulo">
-    <h1>Enviar a {% if almacen_comun %}otro almacén{% else %}otra obra{% endif %}</h1>
+    <h1>Enviar a {{ a_otro }}</h1>
     <p class="tenue" data-almacen>Sale del almacén {% if almacen_comun %}{{ almacen_comun.nombre }}{% else %}de {{ obra.nombre }}{% endif %} al enviarlo y entra al de destino cuando allá lo reciban.</p>
     {% if almacen_comun %}<p class="tenue" data-sin-traspaso>{{ almacen_comun.nombre }} surte a {{ las_que_surte }}: entre ellas no hace falta traspaso.</p>{% endif %}
   </div>
@@ -24,7 +24,7 @@
   <form method="post" class="formulario" data-enviar-una-vez>
     {% csrf_token %}
     {{ form.token }}
-    <input type="hidden" name="destinos" value="{{ form.lo_que_surten }}">
+    {{ form.destinos }}
     {% if form.non_field_errors %}<div data-errores-del-envio>{{ form.non_field_errors }}</div>{% endif %}
     <div class="campos">
       <div data-destino>{{ form.destino.as_field_group }}</div>
