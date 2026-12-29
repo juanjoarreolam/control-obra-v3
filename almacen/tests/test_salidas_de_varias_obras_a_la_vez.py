@@ -9,10 +9,8 @@ from decimal import Decimal as D
 from types import SimpleNamespace
 
 import pytest
-from django.db import IntegrityError
 
 from almacen import almacenes, claves, libro, salidas
-from almacen.models import Salida
 from almacen.tests.almacen_comun import compartir
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
@@ -115,26 +113,12 @@ def test_la_salida_que_espera_a_la_publicacion_saca_el_insumo_que_ella_trajo(c, 
     assert libro.existencia(c.tabique) == D("460")
 
 
-def test_si_la_publicacion_la_trajo_en_otra_unidad_la_salida_se_rechaza(c, monkeypatch):
-    ya_escribio = hilos.detener(monkeypatch, lotificacion, "que_vuelven")
-
-    publica, sale = hilos.la_segunda_espera(ya_escribio, _publica(c, "millar"), _saca(c, "40"))
-
-    publica.resultado()
-    with pytest.raises(
-        salidas.SalidaRechazada, match="en millar en Cumbres Etapa 2 y en pza en Cumbres Etapa 1"
-    ):
-        sale.resultado()
-    assert not Salida.objects.exists()
-    assert libro.existencia(c.tabique) == D("500")
-
-
 def _publica_en_etapa_1(c, **cambios):
     """La versión siguiente del presupuesto de Etapa 1, con el tabique cambiado."""
     admin = administrador_que_publica()
     contenido = con_tabique_en_la_explosion(**cambios)
     archivo = publicacion.subir(admin, c.una.obra, "etapa-1.presupuesto.json.gz", contenido)
-    resoluciones = {TABIQUE: publicacion.TOMAR_LA_DEL_ARCHIVO}  # si le cambia la unidad
+    resoluciones = {TABIQUE: publicacion.TOMAR_LA_DEL_ARCHIVO}  # no vale en un almacén común
     return lambda: publicacion.publicar(
         admin, archivo, presupuesto=c.una.presupuesto, resoluciones=resoluciones
     )
@@ -155,26 +139,23 @@ def test_la_salida_que_espera_a_la_publicacion_de_la_otra_obra_copia_el_insumo_y
     assert libro.existencia(c.tabique) == D("460")
 
 
-def test_si_la_publicacion_de_la_otra_obra_le_cambio_la_unidad_la_salida_se_rechaza(c, monkeypatch):
-    """Los 40 se escribieron en piezas: no salen como 40 millares."""
-    ya_escribio = hilos.detener(monkeypatch, lotificacion, "que_vuelven")
-    publica_etapa_1 = _publica_en_etapa_1(c, unidad="millar")
+@pytest.mark.parametrize("en_la_que_saca", [True, False])
+def test_la_publicacion_en_otra_unidad_que_espera_a_la_salida_se_rechaza(
+    c, al_dar_de_alta, en_la_que_saca
+):
+    """Los 500 están en piezas: ni Etapa 2, que apenas da de alta la clave, ni Etapa 1, que la
+    trajo, las pasan a millares (#218)."""
+    publica_en_millar = (_publica if en_la_que_saca else _publica_en_etapa_1)(c, unidad="millar")
 
-    publica, sale = hilos.la_segunda_espera(ya_escribio, publica_etapa_1, _saca(c, "40"))
+    sale, publica = hilos.la_segunda_espera(al_dar_de_alta, _saca(c, "40"), publica_en_millar)
 
-    publica.resultado()
-    with pytest.raises(salidas.SalidaRechazada, match="en millar en Cumbres Etapa 1"):
-        sale.resultado()
-    assert _los_de_etapa_2(c) == []
-    assert not Salida.objects.exists()
+    assert sale.resultado().insumo.unidad == "pza"
+    with pytest.raises(publicacion.PublicacionRechazada, match="descripción de: MAT-TAB"):
+        publica.resultado()
+    assert set(Insumo.objects.filter(clave=TABIQUE).values_list("unidad", flat=True)) == {"pza"}
+    assert libro.existencia(c.tabique) == D("460")
 
 
-@pytest.mark.xfail(
-    raises=IntegrityError,
-    strict=True,
-    reason="Publicar todavía no toma el almacén de su obra antes de leer sus insumos: es del #218. "
-    "Al entrar, se quita esta marca.",
-)
 def test_la_publicacion_que_espera_a_la_salida_toma_la_clave_que_dio_de_alta(c, al_dar_de_alta):
     sale, publica = hilos.la_segunda_espera(al_dar_de_alta, _saca(c, "40"), _publica(c))
 

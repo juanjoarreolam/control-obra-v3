@@ -4,7 +4,6 @@ from presupuesto.ficha_del_lote import SIN_ETAPA, SIN_MANZANA
 from presupuesto.lotificacion import propuesta
 from presupuesto.models import Etapa, Lote, Manzana
 from presupuesto.opus.archivo import ArchivoInvalido, leer
-from presupuesto.publicacion import RESOLUCIONES
 from presupuesto.tipo_de_presupuesto import URBANIZACION, VIVIENDA, TipoDePresupuesto
 from presupuesto.versiones import NivelDelArbol
 
@@ -91,7 +90,8 @@ class FormularioDeNivel(forms.Form):
 
 class FormularioDePublicacion(forms.Form):
     """Nombre del presupuesto nuevo, tipo y nivel de lotificación (solo en la versión base) y
-    cómo resolver cada clave que no coincide con la de otro presupuesto de la obra. El destino se
+    cómo resolver cada clave que no coincide con la de otro presupuesto de la obra o con la de su
+    almacén, con las opciones de cada conflicto (`ConflictoDeInsumo.opciones`). El destino se
     elige antes, al revisar.
 
     El tipo (el valor de `TipoDePresupuesto`: «vivienda», «urbanizacion») es el mismo dato que el
@@ -122,8 +122,8 @@ class FormularioDePublicacion(forms.Form):
             )
         for conflicto in revision.conflictos:
             self.fields[f"resolucion-{conflicto.clave}"] = forms.ChoiceField(
-                label=f"{conflicto.clave}: unidad y descripción",
-                choices=list(RESOLUCIONES.items()),
+                label=f"{conflicto.clave}: {conflicto.que_se_decide}",
+                choices=list(conflicto.opciones.items()),
                 widget=forms.RadioSelect,
                 required=False,
             )

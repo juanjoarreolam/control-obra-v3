@@ -3,7 +3,8 @@
 El visor puede mostrar cualquier versión (`?version=n`); fuera de esta app nadie lee versiones
 concretas. Los montos (precio unitario e importes) solo llegan a la plantilla de quien puede ver
 costos en la obra; si no puede ver la bolsa, sin lo que va en porcentaje (`(%)mo`). La excepción
-son los costos de los conflictos de clave al publicar (`_conflictos`).
+son los costos de los conflictos de clave al publicar (`_conflictos` y
+`_conflictos_con_el_almacen`).
 """
 
 import datetime
@@ -91,6 +92,11 @@ def revisar(request, pk):
                 revision=revision,
             )
         except publicacion.PublicacionRechazada as error:
+            # Pudo aparecer un conflicto mientras se publicaba (otra obra del mismo almacén): la
+            # página lo ofrece, con lo ya elegido.
+            publicacion.volver_a_comparar(archivo, revision)
+            form = FormularioDePublicacion(enviado, revision=revision)
+            form.full_clean()
             form.add_error(None, str(error))
         else:
             version = publicada.version
@@ -127,6 +133,7 @@ def revisar(request, pk):
         ),
         "form": form,
         "conflictos": _conflictos(revision),
+        "con_el_almacen": _conflictos_con_el_almacen(revision),
     }
     return render(request, "presupuesto/revisar.html", contexto)
 
@@ -155,15 +162,33 @@ def _como_la_escribio_opus(fecha_respaldo: str) -> datetime.datetime | None:
 def _conflictos(revision) -> list[dict]:
     """Cada conflicto de la revisión con sus costos. No pregunta por `VER_COSTOS` (ADR 0002): elegir
     entre conservar y tomar una clave es parte de publicar y esos costos son lo que delata un cambio
-    de medida, así que quien publica los ve aquí aunque no tenga rol en la obra. Es solo esta tabla:
-    en el resto de la obra, ver costos sigue siendo de un rol."""
+    de medida, así que quien publica los ve aquí aunque no tenga rol en la obra. Es solo esta tabla,
+    y la de los que chocan con el almacén (`_conflictos_con_el_almacen`): en el resto de la obra,
+    ver costos sigue siendo de un rol."""
     return [
         {
             "conflicto": conflicto,
             "de_la_obra": conflicto.insumo.costo,
             "del_archivo": conflicto.costo,
         }
-        for conflicto in revision.conflictos
+        for conflicto in revision.conflictos_en_la_obra
+    ]
+
+
+def _conflictos_con_el_almacen(revision) -> list[dict]:
+    """Los de otra unidad que en el almacén, con el costo de la clave en cada obra que la tiene: las
+    demás y, si ya está en ella, esta. Sin preguntar por `VER_COSTOS`, como `_conflictos`."""
+    return [
+        {
+            "conflicto": conflicto,
+            "de_las_obras": [
+                {"insumo": insumo, "costo": insumo.costo}
+                for insumo in [*conflicto.de_otras_obras, conflicto.insumo]
+                if insumo is not None
+            ],
+            "del_archivo": conflicto.costo,
+        }
+        for conflicto in revision.conflictos_con_el_almacen
     ]
 
 
