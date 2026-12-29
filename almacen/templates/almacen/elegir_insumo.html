@@ -16,7 +16,7 @@
 
   <div class="titulo">
     <h1>{% if conteo %}Agregar al conteo{% else %}¿Qué insumo se ajusta?{% endif %}</h1>
-    <p class="tenue">{% if buscado %}Insumos {% if es_comun %}del almacén{% else %}de la obra{% endif %} que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
+    <p class="tenue" data-que-insumos>{% if buscado %}Insumos {% if es_comun %}del almacén{% else %}de la obra{% endif %} que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
   </div>
   <form method="get" class="buscador">
     {% if desde %}<input type="hidden" name="obra" value="{{ obra.pk }}">{% endif %}
