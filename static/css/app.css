@@ -2778,6 +2778,10 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
 .conteo__cab > .boton { flex: none; }
 .conteo__falta { font-size: var(--t-chico); font-weight: 550; color: var(--warning-text); }
 .conteo__contado input { max-width: 9rem; }
+/* Lo que toca a cada obra de una diferencia, una por línea: bajo el insumo, que sí se parte, y no
+   junto a la diferencia, que ensancharía su columna. */
+.conteo__reparto { margin-top: 0.25rem; font-size: var(--t-chico); overflow-wrap: anywhere; }
+.conteo__reparto > [data-parte] { display: block; }
 @media (max-width: 39.99rem) {
   .conteo__cab { flex-wrap: wrap; }
   .conteo__cab > .boton { width: 100%; }

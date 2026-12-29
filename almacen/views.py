@@ -87,6 +87,10 @@ def existencias(request, obra_pk):
             fila.importe = cantidad * costos[insumo.pk]
         filas.append(fila)
     comun = almacenes.comun(obra)
+    inicial_hecho = inicial is not None and inicial.estado in INVENTARIO_INICIAL_HECHO
+    abre_inventario = INVENTARIO_INICIAL.edita(request.user, obra)
+    # Solo a un almacén común le puede llegar otra obra en curso después de hacer el suyo.
+    ofrece_otro = comun and inicial_hecho and abre_inventario
     contexto = {
         "obra": obra,
         "almacen_comun": comun,
@@ -99,7 +103,10 @@ def existencias(request, obra_pk):
         "da_de_alta": any(enlaces.values()),
         "ve_costos": ve_costos,
         "inicial": inicial,
-        "inicial_hecho": inicial is not None and inicial.estado in INVENTARIO_INICIAL_HECHO,
-        "abre_inventario": INVENTARIO_INICIAL.edita(request.user, obra),
+        "inicial_hecho": inicial_hecho,
+        "abre_inventario": abre_inventario,
+        "otro_inventario_para": en_lista(
+            [o.nombre for o in conteos.por_las_que_se_hace_otro(obra)] if ofrece_otro else []
+        ),
     }
     return render(request, "almacen/existencias.html", contexto)

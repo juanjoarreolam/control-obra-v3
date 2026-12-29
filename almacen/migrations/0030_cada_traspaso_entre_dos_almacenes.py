@@ -90,7 +90,7 @@ def _almacen(columna):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("almacen", "0027_almacenes_del_traspaso")]
+    dependencies = [("almacen", "0029_almacenes_del_traspaso")]
 
     operations = [
         migrations.RunSQL(TOMAR, migrations.RunSQL.noop),

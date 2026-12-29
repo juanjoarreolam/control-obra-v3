@@ -22,6 +22,7 @@
       <span class="etiqueta etiqueta--{{ conteo.estado }}">{{ conteo.get_estado_display }}</span>
     </div>
     <p class="titulo__meta"><span data-almacen>{{ almacen }}</span></p>
+    {% if entran %}<p class="tenue" data-obras-del-inventario>Es el inventario inicial de {{ entran }}.</p>{% endif %}
   </div>
 
   {% if autoriza %}
@@ -52,8 +53,10 @@
           {% comment %}«Quitar» y «Agregar insumo» envían el formulario de la captura, para que el servidor guarde lo tecleado antes de quitar o de ir a agregar. Enter en un campo envía con el primer botón del formulario en el orden del HTML: este «Guardar» escondido va antes que los demás.{% endcomment %}
           <button type="submit" form="captura-del-conteo" name="accion" value="guardar" class="solo-lector" tabindex="-1" aria-hidden="true">Guardar</button>
           <div class="seccion__cab conteo__cab">
-            {% if conteo.inicial %}
-              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al autorizarse, las existencias quedan como las cuentes: lo que falte contra lo registrado se toma como consumo previo al conteo y lo que sobre entra al precio de las compras previas. Si el insumo tiene compras previas, lo que sobre era de ellas: el reporte de costo se lo descuenta y lo cuenta cuando salga. Se hace una sola vez: desde entonces toda salida se registra.</p>
+            {% if es_otro %}
+              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al autorizarse, las existencias quedan como las cuentes. Lo que sobre de un insumo con compras previas de {{ entran }} era de ellas: entra a su precio y el reporte de costo se lo descuenta. Lo demás que sobre, y lo que falte, es un ajuste del almacén y no es costo de ninguna obra. Las compras previas de {{ entran }} se capturan antes de autorizarlo: a las que se capturen después ya no se les descuenta lo que sobre.</p>
+            {% elif conteo.inicial %}
+              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al autorizarse, las existencias quedan como las cuentes: lo que falte contra lo registrado se toma como consumo previo al conteo y lo que sobre entra al precio de las compras previas. Si el insumo tiene compras previas, lo que sobre era de ellas: el reporte de costo se lo descuenta y lo cuenta cuando salga. Se hace una sola vez: desde entonces toda salida se registra.{% if entran %} Lo que sobre se reparte entre las obras según lo que cada una compró antes, y lo que falte, según lo que cada una recibió. Las compras previas de {{ entran }} se capturan antes de autorizarlo: a las que se capturen después ya no se les descuenta lo que sobre.{% endif %}</p>
             {% else %}
               <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay y anótalo, 0 si no hay. Las diferencias contra lo registrado se calculan al enviarlo.</p>
             {% endif %}
@@ -161,6 +164,7 @@
                       <td class="celda--insumo">
                         <strong>{{ r.insumo.descripcion }}</strong>
                         <span class="tenue">{{ r.insumo.clave }}</span>
+                        {% if f.partes is not None and conteo.estado != "rechazado" %}<span class="tenue conteo__reparto" data-reparto>{% for parte in f.partes %}{% if forloop.first %}Reparto:{% endif %} <span data-parte>{{ parte.cantidad|cifra }} de {{ parte.obra.nombre }}</span>{% empty %}No es de ninguna obra{% endfor %}</span>{% endif %}
                       </td>
                       {% if r.contado is not None %}
                         <td class="numero conteo__leido" data-etiqueta="Contado">{{ r.contado|cifra }} {{ r.unidad }}{% if r.unidad_de_compra_id %} <span class="tenue">({{ r.contado_en_opus|cifra }} {{ r.insumo.unidad }})</span>{% endif %}</td>
@@ -168,7 +172,7 @@
                       {% else %}
                         <td class="conteo__falta" colspan="2">Falta contarlo</td>
                       {% endif %}
-                      <td class="numero celda--cifra">{% if a %}<span class="cantidad">{% if conteo.inicial %}{% if a.en_mas %}Sobrante{% else %}Consumo previo{% endif %}{% elif a.en_mas %}En más{% else %}En menos{% endif %} {{ a.cantidad_en_opus|cifra }} {{ r.insumo.unidad }}</span>{% elif r.contado is not None and conteo.estado != "capturando" %}<span class="tenue">Sin diferencia</span>{% endif %}</td>
+                      <td class="numero celda--cifra">{% if a %}<span class="cantidad">{% if conteo.inicial %}{% if a.en_mas %}Sobrante{% elif f.partes is None or f.partes %}Consumo previo{% else %}En menos{% endif %}{% elif a.en_mas %}En más{% else %}En menos{% endif %} {{ a.cantidad_en_opus|cifra }} {{ r.insumo.unidad }}</span>{% elif r.contado is not None and conteo.estado != "capturando" %}<span class="tenue">Sin diferencia</span>{% endif %}</td>
                       {% if importe is not None %}<td class="numero" data-etiqueta="Importe">{% if f.importe is not None %}${{ f.importe|floatformat:"2g" }} <span class="tenue">sin IVA</span>{% endif %}</td>{% endif %}
                     </tr>
                   {% endwith %}

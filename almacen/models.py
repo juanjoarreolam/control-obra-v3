@@ -512,7 +512,7 @@ class EstadoDeConteo(models.TextChoices):
 
 
 CONTEOS_ABIERTOS = (EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR)
-# El inventario inicial que ya fijó las existencias de su obra: autorizado, o cerrado (sin
+# El inventario inicial que ya fijó las existencias de su almacén: autorizado, o cerrado (sin
 # diferencias, o de antes de que se autorizara).
 INVENTARIO_INICIAL_HECHO = (EstadoDeConteo.CERRADO, EstadoDeConteo.AUTORIZADO)
 
@@ -658,8 +658,8 @@ class Conteo(models.Model):
     contra la existencia que se alcanza a ver en pantalla se vuelve un ajuste de inventario
     (`ajustes`) y el conteo se autoriza completo; sin diferencias, se cierra solo. Es del `almacen`,
     el mismo desde cualquiera de las obras que surte: hay a lo más uno abierto. Se maneja con
-    `almacen.conteos`. El `inicial` (inventario inicial) se envía y se autoriza igual; hay uno por
-    obra, sin contar los rechazados."""
+    `almacen.conteos`. El `inicial` (inventario inicial) se envía y se autoriza igual; en cada uno
+    entran las obras de `entrantes` y cada obra entra en uno solo, sin contar los rechazados."""
 
     almacen = models.ForeignKey(Almacen, on_delete=models.PROTECT, related_name="+")
     obra = models.ForeignKey(
@@ -670,7 +670,7 @@ class Conteo(models.Model):
     )
     inicial = models.BooleanField(
         default=False,
-        help_text="Inventario inicial: fija las existencias de la obra al autorizarse, una vez.",
+        help_text="Inventario inicial: fija las existencias del almacén al autorizarse.",
     )
     estado = models.CharField(
         max_length=20, choices=EstadoDeConteo.choices, default=EstadoDeConteo.CAPTURANDO
@@ -714,16 +714,33 @@ class Conteo(models.Model):
                 condition=models.Q(estado__in=CONTEOS_ABIERTOS),
                 name="un_conteo_abierto_por_almacen",
             ),
-            models.UniqueConstraint(
-                fields=["obra"],
-                condition=models.Q(inicial=True) & ~models.Q(estado="rechazado"),
-                name="un_inventario_inicial_por_obra",
-            ),
         ]
 
     def __str__(self) -> str:
         nombre = "inventario inicial" if self.inicial else "conteo físico"
         return f"{nombre} del {fecha(self.creado_en)}"
+
+
+class ObraDelInventarioInicial(models.Model):
+    """Una obra que entró en un inventario inicial: las que surtía el almacén al abrirlo y no habían
+    entrado en otro. Vale cuando el conteo queda hecho (autorizado, o cerrado sin diferencias); en
+    uno rechazado no cuenta, y descartarlo se la lleva. Las fija `almacen.conteos` al abrirlo."""
+
+    conteo = models.ForeignKey(Conteo, on_delete=models.CASCADE, related_name="entrantes")
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["obra_id"]
+        verbose_name = "obra del inventario inicial"
+        verbose_name_plural = "obras del inventario inicial"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conteo", "obra"], name="obra_una_vez_por_inventario_inicial"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.obra} en el {self.conteo}"
 
 
 class RenglonDeConteo(models.Model):
@@ -829,3 +846,33 @@ class Ajuste(models.Model):
             f"ajuste {sentido} de {self.cantidad.normalize():f} {self.unidad} "
             f"de {self.insumo.descripcion}"
         )
+
+
+class ParteDeAjuste(models.Model):
+    """Lo que toca a una obra de un ajuste del inventario inicial: del sobrante, lo que era de sus
+    compras previas; del faltante, su consumo previo. Las partes de un ajuste suman exacto su
+    movimiento, en cantidad y en importe. Las fija `almacen.conteos` al autorizarlo y no cambian. Un
+    ajuste sin partes es del almacén y no es costo de ninguna obra."""
+
+    ajuste = models.ForeignKey(Ajuste, on_delete=models.PROTECT, related_name="partes")
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    cantidad = _cantidad(help_text="En unidad de Opus; siempre positiva.")
+    importe = models.DecimalField(
+        max_digits=52,
+        decimal_places=20,
+        help_text="Cantidad × costo del movimiento, sin redondear y sin IVA (`libro.IMPORTE`).",
+    )
+
+    class Meta:
+        ordering = ["obra_id"]
+        verbose_name = "parte de ajuste"
+        verbose_name_plural = "partes de ajuste"
+        constraints = [
+            models.UniqueConstraint(fields=["ajuste", "obra"], name="una_parte_por_ajuste_y_obra"),
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="parte_de_ajuste_con_cantidad_positiva"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"parte de {self.obra} en el {self.ajuste}"

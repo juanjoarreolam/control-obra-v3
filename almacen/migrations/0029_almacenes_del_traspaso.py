@@ -10,7 +10,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("almacen", "0026_cada_conteo_con_su_almacen")]
+    dependencies = [("almacen", "0028_cada_inventario_inicial_con_sus_obras")]
 
     operations = [
         migrations.AddField(

@@ -18,8 +18,8 @@ from tests.migraciones import como_antes
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
-ANTES = ("almacen", "0026_cada_conteo_con_su_almacen")
-A_MEDIAS = ("almacen", "0027_almacenes_del_traspaso")
+ANTES = ("almacen", "0028_cada_inventario_inicial_con_sus_obras")
+A_MEDIAS = ("almacen", "0029_almacenes_del_traspaso")
 
 
 @pytest.fixture
