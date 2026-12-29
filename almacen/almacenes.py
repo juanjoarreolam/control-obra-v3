@@ -14,6 +14,8 @@ conecta o les separa una obra, y dice cuál es el de cada una.
     representante(obra, clave, ultimo)        # la expresión del insumo con que ve una clave
     insumos(obra) -> QuerySet[Insumo]         # uno por clave de las obras del almacén, con el que
                                               # la representa ante la obra
+    vistos_desde(obras, claves) -> {(obra_pk, clave): Insumo}   # con qué insumo ve cada una de unas
+                                              # obras del almacén cada clave que ya se movió
     el_de(obra, insumo) -> Insumo | None      # el que representa a la clave de `insumo`, que es de
                                               # una obra del mismo almacén; si no lo es, None
     nace_con(obra) -> Almacen                 # el suyo, al darla de alta (lo llama `almacen.apps`)
@@ -289,7 +291,12 @@ def como_se_llama(obra: Obra) -> str:
     suyo = comun(obra)
     if suyo is None:
         return f"Almacén de {obra}"
-    return f"Almacén {suyo}: surte a {en_lista([o.nombre for o in obras(suyo)])}"
+    return con_las_que_surte(suyo, obras(suyo))
+
+
+def con_las_que_surte(almacen: Almacen, surtidas: list[Obra]) -> str:
+    """El nombre de un almacén común con las obras que surte, ya leídas."""
+    return f"Almacén {almacen}: surte a {en_lista([o.nombre for o in surtidas])}"
 
 
 def representante(obra, clave: str, ultimo: str) -> Coalesce:
@@ -316,6 +323,35 @@ def insumos(obra) -> QuerySet[Insumo]:
     )
     de_otra = Q(obra__in=obras_de_los_que_surten([suya])) & ~Exists(la_tiene)
     return Insumo.objects.filter(Q(obra=suya) | (de_otra & Q(pk=la_representa)))
+
+
+def vistos_desde(obras, claves) -> dict[tuple[int, str], Insumo]:
+    """El insumo que representa a cada una de `claves` ante cada una de `obras` (pks), todas del
+    mismo almacén, donde esas claves ya se movieron: el suyo o, si no la tiene, el del último
+    movimiento. Por descripción; los que no son de la obra, después. A lo más dos consultas."""
+    vistos = {
+        (insumo.obra_id, insumo.clave): insumo
+        for insumo in Insumo.objects.filter(obra__in=obras, clave__in=claves).order_by(
+            "descripcion", "clave", "obra"
+        )
+    }
+    pares = [(obra, clave) for obra in obras for clave in claves]
+    if faltan := {clave for obra, clave in pares if (obra, clave) not in vistos}:
+        ultimos = (
+            Movimiento.objects.filter(
+                existencia__almacen__in=los_que_surten(obras), existencia__clave__in=faltan
+            )
+            .order_by("existencia_id", "-pk")
+            .distinct("existencia_id")
+            .select_related("insumo", "existencia")
+        )
+        representan = {m.existencia.clave: m.insumo for m in ultimos}
+        vistos |= {
+            (obra, clave): representan[clave]
+            for obra, clave in pares
+            if (obra, clave) not in vistos and clave in representan
+        }
+    return vistos
 
 
 def el_de(obra, insumo: Insumo) -> Insumo | None:

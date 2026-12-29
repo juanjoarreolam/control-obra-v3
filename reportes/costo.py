@@ -3,7 +3,7 @@ versión vigente, acumulado al día `al` inclusive («Acumulado al», la fecha q
 consulta; la fecha de corte es otra: la de una obra en curso). Todo sin IVA salvo lo pagado, que
 solo se muestra al lado. Se calcula al consultar; nada se guarda.
 
-    de_la_obra(obra, al, *, con_bolsa) -> DeLaObra
+    de_la_obra(obra, al, *, con_bolsa, ve_costos_en=None) -> DeLaObra
     por_partida(obra, al, lote=None, presupuesto=None, tipo=None, *, con_bolsa) -> PorPartida
     por_semana(obra, al, *, con_bolsa) -> PorSemana
 
@@ -14,7 +14,12 @@ solo se muestra al lado. Se calcula al consultar; nada se guarda.
     reporte.renglones -> [RenglonDelCosto]  # los que suman el total, en su orden
     reporte.sin_partida_desglosada -> [SinPartidaDelPresupuesto]   # .lotes › agrupadores
                                         # › conceptos, cada uno con su importe sin `(%)mo`
-    reporte.cuadre -> Cuadre            # el del almacén, con las compras previas
+    reporte.cuadre -> Cuadre | None     # el del almacén, con las compras previas; None a quien no
+                                        # ve costos en todas las obras de un almacén común
+    reporte.pagado_aparte -> Decimal | None   # sin cuadre, lo pagado de los pedidos de la obra
+    reporte.almacen_comun -> str | None # con el cuadre de un almacén común: cuál y a quién surte
+    reporte.entre_obras -> [entre_obras.DelInsumo] | None   # Material entre obras; None si la obra
+                                        # no comparte almacén
     reporte.devengados -> [DevengadoDeContratista]   # uno por contrato autorizado
     reporte.nomina -> Nomina            # .previa, .semanales (hasta_la_semana), .cuotas, .total
     renglon.presupuesto / .ganado / .real / .diferencia / .desviacion / .nota
@@ -82,6 +87,16 @@ se descuenta de ellas, como el libro ya deja fuera el faltante. Lo consumido es 
 del libro con las compras previas descontadas, calculado aparte: que cierre es una prueba, no una
 resta.
 
+**En un almacén que surte a varias obras** (`almacen.almacenes.comun`), el cuadre es el del almacén:
+las cifras del libro, las compras previas, lo que se les descuenta, lo consumido y lo pagado son de
+todas sus obras juntas, y cierra igual. El costo de la obra no cambia de regla: materiales y equipo
+y lo sin partida siguen siendo lo que ella usó. A su lado va **Material entre obras**
+(`almacen.entre_obras`): por insumo y obra, cuánto entró por ella, cuánto usó y cuánto tomó de más.
+El cuadre exige ver costos en todas las obras del almacén, porque de él y de lo que usó una se
+despeja lo de las demás. A quien los ve solo en algunas (`ve_costos_en`) se le dan los renglones de
+esas y lo pagado de los pedidos de la obra (`pagado_aparte`), y nada dice de las otras ni cuántas
+son.
+
 **Diferencia** = real - ganado (positiva: sobrecosto; su columna dice «Real menos ganado»), y la
 **desviación** es su porcentaje sobre el ganado (None sin ganado). Quién ve el reporte lo decide la
 pantalla.
@@ -122,7 +137,7 @@ from decimal import Decimal
 
 from django.db import models
 
-from almacen import libro
+from almacen import almacenes, entre_obras, libro
 from avance import capturas
 from compras import bolsa, pagos, previas, recepciones
 from nomina import cuotas, previa, semanal
@@ -183,7 +198,7 @@ class Cuadre(libro.Cuadre):
     comprado), y sus ajustes sin el sobrante que se descuenta de ellas: comprado + compras previas
     + traspasos + ajustes - en almacén = consumido, donde consumido es el consumo del libro y las
     compras previas descontadas, calculado aparte. `pagado` es lo pagado de los pedidos (con
-    IVA), solo al lado."""
+    IVA), solo al lado. El de un almacén común es de todas sus obras juntas, también lo pagado."""
 
     compras_previas: Decimal
     consumido: Decimal
@@ -268,7 +283,13 @@ class DeLaObra:
     sin_partida_desglosada: list[SinPartidaDelPresupuesto]
     # El total de sus conceptos, con el redondeo de Opus; trae la bolsa: None a quien no la ve.
     importe_de_opus: Decimal | None
-    cuadre: Cuadre
+    # None: la obra comparte almacén y quien pregunta no ve costos en todas las que surte.
+    cuadre: Cuadre | None
+    pagado_aparte: Decimal | None  # sin `cuadre`: lo pagado (con IVA) de los pedidos de la obra
+    # El almacén común y las obras que surte, con su `cuadre`; None si no comparte o no lo ve.
+    almacen_comun: str | None
+    # Material entre obras, de las obras donde quien pregunta ve costos; None si no comparte.
+    entre_obras: list[entre_obras.DelInsumo] | None
     devengados: list[DevengadoDeContratista]
     nomina: Nomina
 
@@ -302,17 +323,26 @@ class DeLaObra:
         return _fisico(self.total.ganado, self.importe_de_las_partidas)
 
 
-def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
+def de_la_obra(
+    obra: Obra,
+    al: datetime.date,
+    *,
+    con_bolsa: bool,
+    ve_costos_en: models.QuerySet[Obra] | None = None,
+) -> DeLaObra:
     """`con_bolsa=False`, a quien no la ve: sin su renglón, así que el total va sin ella, y sin el
-    total de Opus, que la trae."""
+    total de Opus, que la trae. `ve_costos_en`: las obras donde quien pregunta ve costos, que solo
+    se leen si la obra comparte almacén; sin él, solo esta."""
     presupuesto, ganado, del_fisico = _presupuesto_y_ganado(obra, al)
     explotado, _ = _explosion(obra)
 
     consumo, faltante_inicial = _consumo(obra, al=al)
-    compras_previas = previas.importes(obra, al)
-    previas_con_partida = compras_previas.con_partida
+    comun = _almacen_comun(obra, ve_costos_en)
+    # Las del cuadre: ella, o todas las del almacén común; ninguna a quien no lo ve.
+    cuadran = [obra] if comun is None else comun.obras if comun.completo else []
+    de_las_previas = previas.importes_de(cuadran or [obra], al)
+    compras_previas = de_las_previas[obra.pk]
     previas_sin_partida = compras_previas.sin_partida
-    del_libro = libro.cuadre(obra, al)
     devengados = [
         DevengadoDeContratista(
             d.contrato, d.devengado + d.ya_estimado, d.estimado + d.ya_estimado, d.pagado
@@ -322,7 +352,7 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
     nomina = _nomina(obra, al)
     recibido = recepciones.valuado(obra, al)
     real = {
-        TipoDeInsumo.MATERIALES_Y_EQUIPO: sum(consumo.values(), previas_con_partida),
+        TipoDeInsumo.MATERIALES_Y_EQUIPO: sum(consumo.values(), compras_previas.con_partida),
         TipoDeInsumo.MANO_DE_OBRA: nomina.total,
         TipoDeInsumo.SUBCONTRATO: sum((d.devengado for d in devengados), CERO),
     }
@@ -365,19 +395,67 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
             vigente.lista_de_presupuestos(obra).en_orden, con_importe=True
         ),
         importe_de_opus=vigente.importe_de_opus(obra, con_bolsa=True) if con_bolsa else None,
-        cuadre=Cuadre(
-            comprado=del_libro.comprado,
-            traspasos=del_libro.traspasos,
-            ajustes=del_libro.ajustes - compras_previas.descontado,
-            en_almacen=del_libro.en_almacen,
-            compras_previas=compras_previas.comprado,
-            consumido=(
-                sum(consumo.values(), faltante_inicial) + previas_con_partida + previas_sin_partida
-            ),
-            pagado=pagos.pagado_en_la_obra(obra, al),
+        cuadre=(
+            _cuadre(
+                cuadran,
+                al,
+                previas=de_las_previas.values(),
+                consumido=(
+                    sum(consumo.values(), faltante_inicial)
+                    if comun is None
+                    else sum(libro.consumido(cuadran, al=al).values(), CERO)
+                ),
+            )
+            if cuadran
+            else None
         ),
+        pagado_aparte=None if cuadran else pagos.pagado_en_la_obra(obra, al),
+        almacen_comun=comun.nombre if comun and comun.completo else None,
+        entre_obras=entre_obras.de(comun.visibles, al) if comun else None,
         devengados=devengados,
         nomina=nomina,
+    )
+
+
+@dataclass(frozen=True)
+class _AlmacenComun:
+    """El de una obra que comparte almacén, visto por alguien."""
+
+    nombre: str  # con las obras que surte: solo para quien las ve todas (`completo`)
+    obras: list[Obra]  # todas, por nombre
+    visibles: list[Obra]  # aquellas donde ve costos
+
+    @property
+    def completo(self) -> bool:
+        return len(self.visibles) == len(self.obras)
+
+
+def _almacen_comun(obra: Obra, ve_costos_en) -> _AlmacenComun | None:
+    """None si la obra no comparte almacén, con una consulta. El permiso se pregunta de todas las
+    obras en otra."""
+    if (almacen := almacenes.comun(obra)) is None:
+        return None
+    obras = almacenes.obras(almacen)
+    ve = {obra.pk}
+    if ve_costos_en is not None:
+        ve = set(ve_costos_en.filter(pk__in=[o.pk for o in obras]).values_list("pk", flat=True))
+    return _AlmacenComun(
+        almacenes.con_las_que_surte(almacen, obras), obras, [o for o in obras if o.pk in ve]
+    )
+
+
+def _cuadre(obras: list[Obra], al, *, previas, consumido: Decimal) -> Cuadre:
+    """El del almacén que surte a `obras`, y solo a ellas, con las compras previas de todas
+    (`previas`: los `Importes` de cada una) y lo `consumido` según el libro, que se suma aparte."""
+    del_libro = libro.cuadre(obras[0], al)
+    return Cuadre(
+        comprado=del_libro.comprado,
+        traspasos=del_libro.traspasos,
+        ajustes=del_libro.ajustes - sum((suyas.descontado for suyas in previas), CERO),
+        en_almacen=del_libro.en_almacen,
+        compras_previas=sum((suyas.comprado for suyas in previas), CERO),
+        consumido=sum((suyas.con_partida + suyas.sin_partida for suyas in previas), consumido),
+        pagado=pagos.pagado_en_las_obras(obras, al),
     )
 
 

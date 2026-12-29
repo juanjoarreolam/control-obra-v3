@@ -33,6 +33,7 @@ el **inventario inicial** las fija para las obras en curso (abajo).
     donde_es_autor(usuario) -> Q                     # lo mismo en la base, para filtrar conteos
     importes(conteo) -> Importes                     # por ajuste y neto, sin IVA
     sobrante_del_inventario_inicial(obra) -> {clave: Sobrante}   # .importe, .registrado, .partes
+    sobrantes_del_inventario_inicial(obras) -> {(obra_pk, clave): Sobrante}   # los de varias
     descartar(conteo)
     enlace(conteo, desde=None) -> str                # su pantalla, vista desde esa obra
     registrar_precios_previos(fuente)                # `compras` da el precio de las compras previas
@@ -642,12 +643,18 @@ def rechazar(quien, conteo: Conteo, motivo: str) -> None:
 
 
 def sobrante_del_inventario_inicial(obra) -> dict[str, Sobrante]:
-    """Por clave, lo que tocó a la obra de los sobrantes del inventario inicial en que entró: el
-    importe con que entró al almacén su parte, sin redondear (el que suman `libro.cuadre` y
-    `libro.consumo`, no el de `importes`, que va a centavos), la fecha local de su registro y las
-    partes de todas las obras entre las que se repartió. El faltante no está: es consumo previo. Sin
-    inventario inicial hecho, vacío. Una consulta."""
-    suyos = ParteDeAjuste.objects.filter(obra=obra, ajuste__en_mas=True).order_by()
+    """El de una obra, por clave (`sobrantes_del_inventario_inicial`)."""
+    return {clave: s for (_, clave), s in sobrantes_del_inventario_inicial([obra]).items()}
+
+
+def sobrantes_del_inventario_inicial(obras) -> dict[tuple[int, str], Sobrante]:
+    """Por (obra pk, clave), lo que tocó a cada una de `obras` de los sobrantes del inventario
+    inicial en que entró (cada obra entra en uno solo): el importe con que entró al almacén su
+    parte, sin redondear (el que suman `libro.cuadre` y `libro.consumo`, no el de `importes`, que va
+    a centavos), la fecha local de su registro y las partes de todas las obras entre las que se
+    repartió. El faltante no está: es consumo previo. Sin inventario inicial hecho, vacío. Una
+    consulta."""
+    suyos = ParteDeAjuste.objects.filter(obra__in=obras, ajuste__en_mas=True).order_by()
     movimiento = Movimiento.objects.filter(
         origen_tipo=ContentType.objects.get_for_model(Ajuste), origen_id=OuterRef("ajuste")
     ).order_by()
@@ -655,17 +662,16 @@ def sobrante_del_inventario_inicial(obra) -> dict[str, Sobrante]:
         ParteDeAjuste.objects.filter(ajuste__in=suyos.values("ajuste"))
         .annotate(registrado=TruncDate(Subquery(movimiento.values("registrado_en")[:1])))
         .order_by("obra")
-        .values_list("ajuste__insumo__clave", "obra", "cantidad", "importe", "registrado")
+        .values_list("ajuste", "ajuste__insumo__clave", "registrado", "obra", "cantidad", "importe")
     )
-    partes: dict[str, dict[int, Parte]] = {}
-    registrados = {}
-    for clave, de, cantidad, importe, registrado in filas:
-        partes.setdefault(clave, {})[de] = Parte(cantidad, importe)
-        registrados[clave] = registrado
-    suya = getattr(obra, "pk", obra)
+    de_cada_ajuste: dict[tuple, dict[int, Parte]] = {}
+    for *ajuste, de, cantidad, importe in filas:
+        de_cada_ajuste.setdefault(tuple(ajuste), {})[de] = Parte(cantidad, importe)
+    pedidas = {getattr(obra, "pk", obra) for obra in obras}
     return {
-        clave: Sobrante(de_todas[suya].importe, registrados[clave], de_todas)
-        for clave, de_todas in partes.items()
+        (obra, clave): Sobrante(partes[obra].importe, registrado, partes)
+        for (_, clave, registrado), partes in de_cada_ajuste.items()
+        for obra in pedidas & partes.keys()
     }
 
 
