@@ -14,6 +14,7 @@
         fila.existencia / fila.lo_que_sale(cantidad) / fila.salida(cantidad, *, origen, …)
         trabajo.exigir(insumos)                    # para una regla que necesita la fila
     preparar_existencias(insumos)                  # antes de abrir una unidad por insumo
+    bloquear_para_publicar(obra, unidades)         # lo que toma `presupuesto` al publicar
     registrar_entrada / registrar_salida / registrar_entrega_directa(insumo, …)
                                                    # atajos de un insumo, en su unidad (pruebas)
     MovimientoRechazado(insumo, causa)             # el único rechazo: `.insumo`, `.causa`
@@ -174,6 +175,7 @@ from almacen.models import (
     Sentido,
     Traspaso,
 )
+from presupuesto import unidad_de_opus
 from presupuesto.models import Insumo
 
 CERO = Decimal(0)
@@ -820,6 +822,20 @@ def preparar_existencias(insumos) -> None:
             _crear_las_que_falten({(i.obra_id, i.clave) for i in insumos}, set())
 
 
+def bloquear_para_publicar(obra, unidades: dict[str, str]) -> None:
+    """Lo que toma quien publica en `obra`, con su presupuesto ya tomado y antes de comparar claves:
+    su almacén (`almacenes.bloquear_para_publicar`) y, por pk, sus insumos que pasarían a otra
+    unidad de Opus con `unidades` (las del archivo, por clave). Así espera a quien ya los está
+    moviendo, que los comparte, y al comparar ve su movimiento aunque sea el primero de la clave;
+    y quien los quiera mover espera a la publicación."""
+    almacenes.bloquear_para_publicar(obra)
+    suyos = Insumo.objects.filter(obra=obra, clave__in=unidades)
+    cambian = [i.pk for i in suyos if not unidad_de_opus.misma(i.unidad, unidades[i.clave])]
+    if cambian:
+        tomados = Insumo.objects.select_for_update(no_key=True, of=("self",))
+        list(tomados.filter(pk__in=cambian).order_by("pk"))
+
+
 def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:
     """La unidad con los candados de `insumos` y `obras` ya tomados (`_CANDADOS`). Si falta alguna
     existencia, la crea sin tener bloqueada ninguna y los vuelve a pedir; también si una obra cambió
@@ -829,7 +845,7 @@ def _tomar(insumos, obras, altas_en=()) -> UnidadDeTrabajo:
     altas = frozenset(obra.pk for obra in altas_en)
     unidad = _bloquear(pares, otras, altas)
     if unidad is None:
-        _crear_las_que_falten(pares, otras)
+        _crear_las_que_falten(pares, otras, da_de_alta=bool(altas))
         unidad = _bloquear(pares, otras, altas)
     if unidad is None:
         raise RuntimeError(
@@ -877,11 +893,15 @@ def _bloquear(
     return UnidadDeTrabajo(almacenes_de, existencias, altas)
 
 
-def _crear_las_que_falten(pares: set[tuple[int, str]], otras: set[int]) -> None:
+def _crear_las_que_falten(
+    pares: set[tuple[int, str]], otras: set[int], *, da_de_alta: bool = False
+) -> None:
     """Las existencias de `pares` (obra, clave) que no hay, por almacén y clave: quien crea la misma
     a la vez espera aquí, cuando todavía no tiene bloqueada ninguna, y el orden fijo evita que dos
-    se crucen. A la obra que se quedó sin almacén le da el suyo (`almacenes.asegurar`)."""
+    se crucen. A la obra que se quedó sin almacén le da el suyo (`almacenes.asegurar`). Los
+    almacenes, antes (`almacenes.apartar`)."""
     almacenes_de = almacenes.asegurar({obra for obra, _ in pares} | otras)
+    almacenes.apartar({almacenes_de[obra] for obra, _ in pares}, para_dar_de_alta=da_de_alta)
     Existencia.objects.bulk_create(
         [
             Existencia(almacen_id=almacen, clave=clave)

@@ -4,7 +4,7 @@ de alta la clave. El segundo espera y ya ve lo que dejó el primero: nunca queda
 dos unidades en un almacén.
 
 Publicar se detiene ya con los insumos escritos y sin confirmar; conectar, al dejar su renglón en el
-historial; quien da de alta una clave, al entrar a la unidad de trabajo."""
+historial; quien da de alta una clave o mueve material, al entrar a la unidad de trabajo."""
 
 import contextlib
 from decimal import Decimal as D
@@ -21,7 +21,13 @@ from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from presupuesto import lotificacion
 from presupuesto.models import Insumo, Version
 from presupuesto.publicacion import PublicacionRechazada, publicar, revisar, subir
-from presupuesto.tests.utiles import con_unidades_de_opus, publicar_sintetico
+from presupuesto.tests.utiles import (
+    archivo_sintetico,
+    con_unidades_de_opus,
+    de_otro_archivo,
+    publicar_sintetico,
+    recursos_con,
+)
 from tests import hilos
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -67,10 +73,11 @@ def al_mover(monkeypatch):
     return hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
 
 
-def _publica(quien, obra, unidad, **opciones):
-    """Publicar el sintético con el cemento en `unidad`, como la vista: con la revisión hecha
-    antes, que no traía ningún conflicto."""
-    archivo = subir(quien, obra, "a.json.gz", con_unidades_de_opus({"MAT-CEM": unidad}))
+def _publica(quien, obra, unidad, contenido=None, **opciones):
+    """Publicar el sintético (o `contenido`) con el cemento en `unidad`, como la vista: con la
+    revisión hecha antes, que no traía ningún conflicto."""
+    contenido = contenido or con_unidades_de_opus({"MAT-CEM": unidad})
+    archivo = subir(quien, obra, "a.json.gz", contenido)
     revision = revisar(archivo, con_avisos=False)
     assert revision.conflictos == []
     return lambda: publicar(quien, archivo, revision=revision, **opciones)
@@ -142,13 +149,13 @@ def test_conectar_espera_a_publicar_y_ve_el_choque(
 def test_dos_obras_del_almacen_que_publican_a_la_vez(
     etapa_1, etapa_2, comparten, ines, al_publicar, ya_tenian_presupuesto, primero_la_1
 ):
-    """Ninguna de las dos revisiones traía el choque: en ese momento la clave no estaba en la otra
-    (o era mano de obra de otro archivo, que no se almacena)."""
+    """Ninguna de las dos revisiones traía el choque: en ese momento la clave no estaba en la
+    otra."""
     una, otra = (etapa_1, etapa_2) if primero_la_1 else (etapa_2, etapa_1)
     if ya_tenian_presupuesto:
-        _publicado(una)
-        _publicado(otra)
-        Insumo.objects.filter(clave="MAT-CEM").update(tipo=2)
+        con_otra_clave = archivo_sintetico(recursos=recursos_con("MAT-CEM", Clave="MAT-CAL"))
+        publicar_sintetico(una, con_otra_clave)
+        publicar_sintetico(otra, con_otra_clave)
     gana, pierde = _publica(ines, una, "bulto"), _publica(ines, otra, "saco")
 
     primera, segunda = hilos.la_segunda_espera(al_publicar, gana, pierde)
@@ -170,6 +177,91 @@ def test_dos_obras_del_almacen_con_la_misma_unidad_publican_las_dos(
     primera.resultado()
     segunda.resultado()
     assert _unidades_del_cemento() == {"Cumbres Etapa 1": "bulto", "Cumbres Etapa 2": "Bulto."}
+
+
+# ───── En la misma obra, que no comparte ─────
+
+
+def test_dos_presupuestos_nuevos_de_una_obra_sola_no_se_cambian_la_unidad(
+    etapa_1, ines, al_publicar
+):
+    """Ninguna de las dos revisiones traía el choque: la obra todavía no tenía la clave."""
+    en_saco = de_otro_archivo(recursos=recursos_con("MAT-CEM", UnidadMedida="saco"))
+
+    primera, segunda = hilos.la_segunda_espera(
+        al_publicar,
+        _publica(ines, etapa_1, "bulto"),
+        _publica(ines, etapa_1, "saco", en_saco),
+    )
+
+    primera.resultado()
+    with pytest.raises(PublicacionRechazada, match="MAT-CEM"):
+        segunda.resultado()
+    assert _unidades_del_cemento() == {"Cumbres Etapa 1": "bulto"}
+    # Control: en la misma unidad, el segundo presupuesto sí se publica.
+    _publica(ines, etapa_1, "bulto", de_otro_archivo())()
+    assert Version.objects.count() == 2
+
+
+# ───── Contra el primer movimiento de la clave ─────
+
+
+@pytest.mark.parametrize("comparte", [True, False])
+def test_publicar_espera_a_la_primera_entrada_y_ve_que_ya_se_movio(
+    etapa_1, etapa_2, ines, tomas, al_mover, comparte
+):
+    """Nadie más tiene la clave. Al revisar no se había movido y cambiarle la unidad era una
+    modificación en Opus; la entrada sin confirmar la fija en bulto."""
+    if comparte:
+        compartir(etapa_1, etapa_2)
+    _publicado(etapa_1)
+    cemento = Insumo.objects.get(clave="MAT-CEM")
+
+    entrada, publicacion = hilos.la_segunda_espera(
+        al_mover,
+        lambda: libro.registrar_entrada(
+            cemento, Cantidad(D("5")), costo_unitario=D("200"), origen=etapa_1, quien=tomas
+        ),
+        _publica(ines, etapa_1, "saco"),
+    )
+
+    entrada.resultado()
+    with pytest.raises(PublicacionRechazada, match="MAT-CEM"):
+        publicacion.resultado()
+    assert _unidades_del_cemento() == {"Cumbres Etapa 1": "bulto"}
+    assert libro.existencia(cemento) == D("5")
+
+
+@pytest.mark.parametrize("da_de_alta", [False, True])
+def test_quien_estrena_una_existencia_pide_el_almacen_antes_que_los_insumos(
+    etapa_1, etapa_2, ines, tomas, al_conectar, da_de_alta
+):
+    """La existencia que crea apunta al almacén. Si lo pidiera al confirmar, ya con el insumo
+    compartido, se cruzaría con quien publica, que tiene el almacén y pide el insumo."""
+    _publicado(etapa_1)
+    cemento = Insumo.objects.get(clave="MAT-CEM")
+
+    def entra():
+        with libro.unidad_de_trabajo([cemento], altas_en=[etapa_1] if da_de_alta else []) as unidad:
+            unidad.entrada(
+                cemento, Cantidad(D("5")), costo_unitario=D("200"), origen=etapa_1, quien=tomas
+            )
+
+    destino = almacenes.de(etapa_1)
+    conecta = hilos.en_otro_hilo(lambda: almacenes.conectar(ines, etapa_2, destino))
+    al_conectar.esperar()
+    try:
+        entrada = hilos.en_otro_hilo(entra)
+        hilos.esperan_un_candado(1)
+        # El insumo sigue libre: se le puede cambiar mientras la entrada espera.
+        cambia = Insumo.objects.filter(pk=cemento.pk).update
+        hilos.en_otro_hilo(lambda: cambia(costo=D("210"))).resultado(3)
+    finally:
+        al_conectar.soltar()
+
+    assert conecta.resultado() is True
+    entrada.resultado()
+    assert libro.existencia(cemento) == D("5")
 
 
 # ───── Contra quien da de alta la clave ─────

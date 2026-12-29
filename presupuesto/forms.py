@@ -122,7 +122,7 @@ class FormularioDePublicacion(forms.Form):
             )
         for conflicto in revision.conflictos:
             self.fields[f"resolucion-{conflicto.clave}"] = forms.ChoiceField(
-                label=f"{conflicto.clave}: unidad y descripción",
+                label=f"{conflicto.clave}: {conflicto.que_se_decide}",
                 choices=list(conflicto.opciones.items()),
                 widget=forms.RadioSelect,
                 required=False,

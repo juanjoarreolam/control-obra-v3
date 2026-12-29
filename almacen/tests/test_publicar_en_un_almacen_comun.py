@@ -27,16 +27,23 @@ from tests.elementos import elemento, elementos, texto
 pytestmark = pytest.mark.django_db
 
 EN_BULTO, EN_SACO = {"UnidadMedida": "bulto"}, {"UnidadMedida": "saco"}
+SIN_UNIDAD = {"UnidadMedida": ""}
 VARILLA = {"Clave": "MAT-VAR", "Descripcion": "Varilla"}
 EN_TON = {**VARILLA, "UnidadMedida": "TON", "CostoUnitario": D("20000.00")}
 EN_KG = {**VARILLA, "UnidadMedida": "KG", "CostoUnitario": D("20.00")}
 CONSERVAR_EL_BULTO = "almacen:bulto"
+DE_MANO_DE_OBRA = {"UnidadMedida": "HR", "TipoRecurso": 2, "Naturaleza": "Mano de Obra"}
 
 
 def recursos(**cambios) -> dict:
-    """Las tablas del sintético con otro cemento, otra varilla (en el lugar de la arena) u otro
-    albañil."""
-    de = {"cemento": "MAT-CEM", "varilla": "MAT-ARE", "albanil": "MO-ALB"}
+    """Las tablas del sintético con otro cemento, otra varilla (en el lugar de la arena), otro
+    albañil u otra herramienta (en (%)mo)."""
+    de = {
+        "cemento": "MAT-CEM",
+        "varilla": "MAT-ARE",
+        "albanil": "MO-ALB",
+        "herramienta": "HE-MEN",
+    }
     filas = {recurso["Clave"]: recurso for recurso in opus_sintetico.recursos()}
     for cual, campos in cambios.items():
         filas[de[cual]].update(campos)
@@ -151,7 +158,7 @@ def test_otra_unidad_que_en_el_almacen_solo_ofrece_conservar_la_del_almacen(
 def test_la_revision_ensena_las_dos_unidades_con_sus_costos_y_de_que_obra_son(
     abre, sube, etapa_1, etapa_2
 ):
-    """También con más de una obra en el almacén: cada una con su costo. La arena de las tres
+    """También con más de una obra en el almacén: cada una con su costo. El cemento de las tres
     coincide: no sale."""
     etapa_3 = crear_obra("Cumbres Etapa 3")
     compartir(etapa_1, etapa_3)
@@ -215,9 +222,9 @@ def test_un_oficial_en_otra_unidad_no_se_almacena_y_no_choca(abre, sube, etapa_2
     assert not elementos(pagina, "[data-conflicto-con-el-almacen=MO-ALB]")
 
 
-def test_una_clave_que_ya_se_movio_en_el_almacen_cuenta_aunque_no_se_compre(sube, etapa_1, etapa_2):
-    """Como al conectar: el cemento de Etapa 1 pasó a mano de obra, pero en el almacén hay."""
-    archivo = sube(etapa_2, cemento=EN_SACO)
+def test_la_clave_que_no_se_almacena_en_ninguna_obra_cuenta_si_ya_se_movio(sube, etapa_1, etapa_2):
+    """Como al conectar: el cemento pasó a mano de obra en las dos, pero en el almacén hay."""
+    archivo = sube(etapa_2, cemento=DE_MANO_DE_OBRA)
     Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(tipo=TipoRecurso.MANO_DE_OBRA)
     assert revisar(archivo).conflictos == []
 
@@ -227,16 +234,55 @@ def test_una_clave_que_ya_se_movio_en_el_almacen_cuenta_aunque_no_se_compre(sube
     assert (conflicto.clave, conflicto.unidad_del_almacen) == ("MAT-CEM", "bulto")
 
 
-def test_la_clave_que_el_archivo_pasa_a_mano_de_obra_choca_si_ya_se_movio(sube, etapa_1, etapa_2):
-    publicar(*_con_quien(sube(etapa_2)))
-    en_horas = {"UnidadMedida": "HR", "TipoRecurso": 2, "Naturaleza": "Mano de Obra"}
-    archivo = sube(etapa_2, cemento=en_horas)
-    assert revisar(archivo).conflictos == []
-
-    _entra(_insumo(etapa_1))
+def test_la_clave_que_solo_se_almacena_en_la_otra_obra_tambien_choca(sube, etapa_1, etapa_2):
+    """El archivo pasa el cemento a mano de obra; en Etapa 1 es material. La salida lo compararía
+    con las dos y no lo dejaría salir."""
+    archivo = sube(etapa_2, cemento=DE_MANO_DE_OBRA)
 
     [conflicto] = revisar(archivo).conflictos
+
     assert (conflicto.clave, list(conflicto.opciones)) == ("MAT-CEM", [CONSERVAR_EL_BULTO])
+
+
+def test_la_clave_que_solo_se_almacena_en_esta_obra_tambien_choca(abre, sube, etapa_2):
+    """En Etapa 1 la herramienta va en porcentaje, que no se compra; en el archivo, por pieza."""
+    por_pieza = {"UnidadMedida": "pza", "CostoUnitario": D("35")}
+
+    pagina = abre(sube(etapa_2, herramienta=por_pieza))
+
+    (fila,) = elementos(pagina, "[data-conflicto-con-el-almacen]")
+    assert "HE-MEN" in fila
+    assert "Conservar la del almacén ((%)mo)" in elemento(pagina, "[data-publicar]")
+    # Control: en porcentaje en las dos no se almacena, y otra descripción no se avisa.
+    _sin_nada_que_decir(abre(sube(etapa_2, herramienta={"Descripcion": "Herramienta de mano"})))
+
+
+@pytest.mark.parametrize(
+    ("en_la_1", "en_el_archivo", "opcion", "rotulo"),
+    [
+        (SIN_UNIDAD, EN_BULTO, "almacen:", "Conservar la del almacén (sin unidad)"),
+        (EN_BULTO, SIN_UNIDAD, CONSERVAR_EL_BULTO, "Conservar la del almacén (bulto)"),
+    ],
+)
+def test_la_clave_sin_unidad_en_opus_choca_con_la_que_la_tiene(
+    client, abre, sube, etapa_1, etapa_2, en_la_1, en_el_archivo, opcion, rotulo
+):
+    publicar(*_con_quien(sube(etapa_1, cemento=en_la_1)))
+    archivo = sube(etapa_2, cemento=en_el_archivo)
+
+    pagina = abre(archivo)
+
+    (fila,) = elementos(pagina, "[data-conflicto-con-el-almacen]")
+    assert "(sin unidad)" in texto(fila) and "$200.00 / sin unidad" in texto(fila)
+    assert rotulo in elemento(pagina, "[data-publicar]")
+    with pytest.raises(PublicacionRechazada, match="MAT-CEM"):
+        publicar(*_con_quien(archivo))
+    respuesta = client.post(
+        reverse("presupuesto:revisar", args=[archivo.pk]),
+        {"tipo": "urbanizacion", "resolucion-MAT-CEM": opcion},
+    )
+    assert respuesta.status_code == 302
+    assert _insumo(etapa_2).unidad == en_la_1["UnidadMedida"]
 
 
 def test_la_clave_de_una_obra_de_otro_almacen_no_cuenta(abre, sube, etapa_2):
@@ -255,12 +301,10 @@ def test_la_clave_de_una_obra_de_otro_almacen_no_cuenta(abre, sube, etapa_2):
 
 
 def test_la_unidad_del_almacen_es_la_de_lo_que_ya_se_movio(sube, etapa_1, etapa_2):
-    """El cemento de Etapa 1 es mano de obra en HR y no se comparaba; el de Etapa 2 entró en bulto.
+    """El cemento de Etapa 1 quedó de antes como mano de obra en HR; el de Etapa 2 entró en bulto.
     Otra versión de Etapa 2 en bulto no choca, y en saco se conserva el bulto, no la HR."""
-    Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(
-        tipo=TipoRecurso.MANO_DE_OBRA, unidad="HR", descripcion="Cemento gris"
-    )
     publicar(*_con_quien(sube(etapa_2)))
+    Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(tipo=TipoRecurso.MANO_DE_OBRA, unidad="HR")
     _entra(_insumo(etapa_2))
 
     assert revisar(sube(etapa_2)).conflictos == []
@@ -283,6 +327,7 @@ def test_lo_que_ya_se_movio_fija_la_unidad_aunque_ninguna_otra_obra_tenga_la_cla
     assert [texto(e) for e in elementos(fila, "[data-en-la-obra]")] == [
         "Cemento gris (bulto) $200.00 / bulto Cumbres Etapa 1"
     ]
+    assert "Con historia en almacén" in texto(fila)
     formulario = elemento(pagina, "[data-publicar]")
     assert "Conservar la del almacén (bulto)" in formulario
     assert "Tomar la de este archivo" not in formulario
@@ -311,6 +356,32 @@ def test_otra_descripcion_se_avisa_y_se_puede_publicar(client, abre, sube, etapa
     assert _insumo(etapa_2).descripcion == "Cemento blanco"
     assert _insumo(etapa_1).descripcion == "Cemento gris"
     assert Version.objects.get(presupuesto__obra=etapa_2).resoluciones == {}
+
+
+@pytest.mark.parametrize(
+    ("en_la_obra", "en_el_archivo", "avisa"),
+    [("Cemento gris", "Cemento blanco", False), ("Cemento blanco", "Cemento gris", True)],
+)
+def test_al_conservar_la_unidad_se_avisa_de_la_descripcion_que_queda(
+    abre, sube, etapa_1, etapa_2, en_la_obra, en_el_archivo, avisa
+):
+    """Etapa 1 dice «Cemento gris». Etapa 2 ya tiene la clave: conservar deja también su
+    descripción, no la del archivo, y la revisión lo dice."""
+    publicar(*_con_quien(sube(etapa_2, cemento={"Descripcion": en_la_obra})))
+    archivo = sube(etapa_2, cemento={**EN_SACO, "Descripcion": en_el_archivo})
+
+    pagina = abre(archivo)
+
+    avisos = [texto(f) for f in elementos(pagina, "[data-otra-descripcion]")]
+    assert avisos == (["MAT-CEM Cemento gris Cumbres Etapa 1 Cemento blanco"] if avisa else [])
+    (fila,) = elementos(pagina, "[data-conflicto-con-el-almacen]")
+    assert texto(elemento(fila, "[data-descripcion-que-queda]")) == (
+        f"Esta obra conserva su descripción: {en_la_obra}"
+    )
+    formulario = texto(elemento(pagina, "[data-publicar]"))
+    assert "MAT-CEM: unidad" in formulario and "MAT-CEM: unidad y desc" not in formulario
+    publicar(archivo.subido_por, archivo, resoluciones={"MAT-CEM": CONSERVAR_EL_BULTO})
+    assert _insumo(etapa_2).descripcion == en_la_obra
 
 
 def test_el_aviso_de_descripcion_sigue_si_la_publicacion_se_rechaza(client, abre, sube, etapa_2):
@@ -353,7 +424,8 @@ def test_el_aviso_nombra_a_cada_obra_que_la_dice_distinta(abre, sube, etapa_1, e
 
 def test_la_version_nueva_de_la_que_ya_estaba_choca_con_la_otra(abre, sube, etapa_1, etapa_2):
     publicar(*_con_quien(sube(etapa_2, cemento={"CostoUnitario": D("215.50")})))
-    archivo = sube(etapa_1, cemento={**EN_SACO, "CostoUnitario": D("230.00")})
+    otro = {**EN_SACO, "CostoUnitario": D("230.00"), "Descripcion": "Cemento blanco"}
+    archivo = sube(etapa_1, cemento=otro)
 
     pagina = abre(archivo)
 
@@ -367,7 +439,11 @@ def test_la_version_nueva_de_la_que_ya_estaba_choca_con_la_otra(abre, sube, etap
         publicar(archivo.subido_por, archivo)
     publicar(archivo.subido_por, archivo, resoluciones={"MAT-CEM": CONSERVAR_EL_BULTO})
     cemento = _insumo(etapa_1)
-    assert (cemento.unidad, cemento.costo) == ("bulto", D("230.00"))
+    assert (cemento.unidad, cemento.descripcion, cemento.costo) == (
+        "bulto",
+        "Cemento gris",
+        D("230.00"),
+    )
 
 
 def test_conservar_la_del_almacen_no_cambia_como_la_escribe_la_obra(sube, etapa_1, etapa_2):
@@ -428,10 +504,10 @@ def test_en_una_obra_que_no_comparte_el_mismo_choque_ofrece_las_dos(
 
 
 def test_conservar_la_de_la_obra_tampoco_puede_chocar_con_el_almacen(sube, etapa_1, etapa_2):
-    """En Etapa 2 la clave era mano de obra, en HR, y no se comparaba. El archivo la trae como
+    """En Etapa 2 la clave quedó de antes como mano de obra, en HR. El archivo la trae como
     material en bulto, que es la del almacén: conservar la HR metería otra unidad al almacén."""
-    de_antes = {"UnidadMedida": "HR", "TipoRecurso": 2, "Naturaleza": "Mano de Obra"}
-    publicar(*_con_quien(sube(etapa_2, cemento=de_antes)))
+    publicar(*_con_quien(sube(etapa_2)))
+    Insumo.objects.filter(pk=_insumo(etapa_2).pk).update(tipo=TipoRecurso.MANO_DE_OBRA, unidad="HR")
     archivo = sube(etapa_2, de_otro_archivo(**recursos(varilla=EN_TON)))
 
     [conflicto] = revisar(archivo).conflictos
@@ -494,6 +570,29 @@ def test_el_conflicto_que_aparece_al_publicar_se_rechaza_y_la_pagina_lo_ofrece(
     assert _insumo(etapa_2).unidad == "bulto"
 
 
+@pytest.mark.parametrize("con_el_almacen", [True, False])
+@pytest.mark.parametrize("mientras", ["saco", "costal"])
+def test_conservar_en_una_obra_sola_no_deshace_lo_que_se_decidio_despues_de_revisar(
+    sube, monkeypatch, con_el_almacen, mientras
+):
+    """Se revisó con el cemento de la obra en bulto; antes de publicar, otro presupuesto tomó
+    `mientras`. Conservar deja la que tiene la obra, no la que tenía al revisar."""
+    if not con_el_almacen:  # sin quien compare entre obras, la revisión no se rehace
+        monkeypatch.setattr(publicacion, "_entre_obras", None)
+    fresnos = crear_obra("Los Fresnos")
+    publicar(*_con_quien(sube(fresnos)))
+    archivo = sube(fresnos, _en_otro_presupuesto_en_saco())
+    revision = revisar(archivo)
+    assert [c.clave for c in revision.conflictos] == ["MAT-CEM"]
+    tercero = recursos(varilla=EN_TON, cemento={"UnidadMedida": mientras})
+    otro = sube(fresnos, de_un_tercer_archivo("Banquetas", **tercero))
+    publicar(otro.subido_por, otro, resoluciones={"MAT-CEM": "archivo"})
+
+    publicar(archivo.subido_por, archivo, resoluciones={"MAT-CEM": "obra"}, revision=revision)
+
+    assert _insumo(fresnos).unidad == mientras
+
+
 def test_si_el_almacen_paso_a_otra_unidad_lo_elegido_ya_no_vale(sube, etapa_1, etapa_2):
     """Se eligió conservar el bulto; mientras tanto Etapa 1, sola con la clave, la pasó a TON."""
     archivo = sube(etapa_2, cemento=EN_SACO)
@@ -525,7 +624,17 @@ def test_si_ya_no_comparte_el_conflicto_con_el_almacen_desaparece(ines, sube, et
 # ───── Las dos preguntas, conectar y publicar, dicen lo mismo ─────
 
 
-@pytest.mark.parametrize("claves", [{}, {"cemento": EN_SACO}, {"varilla": EN_KG}])
+@pytest.mark.parametrize(
+    "claves",
+    [
+        {},
+        {"cemento": EN_SACO},
+        {"varilla": EN_KG},
+        {"cemento": SIN_UNIDAD},
+        {"cemento": DE_MANO_DE_OBRA},
+        {"herramienta": {"UnidadMedida": "pza"}},
+    ],
+)
 def test_conectar_y_publicar_impiden_las_mismas_claves(sube, etapa_1, etapa_2, claves):
     suelta = crear_obra("Suelta")
     publicar(*_con_quien(sube(suelta, **claves)))

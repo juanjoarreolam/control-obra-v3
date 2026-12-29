@@ -89,8 +89,9 @@ class AlmacenConfig(AppConfig):
 
         # Ni qué obras comparten almacén: al publicar, le dice qué claves chocan con las de las
         # demás, y que nadie más cambie las de ese almacén mientras tanto.
+        from almacen import libro
         from presupuesto.publicacion import FuenteDeChoques, registrar_choques_entre_obras
 
         registrar_choques_entre_obras(
-            FuenteDeChoques(bloquear=almacenes.bloquear_para_publicar, choques=almacenes.choques)
+            FuenteDeChoques(bloquear=libro.bloquear_para_publicar, choques=almacenes.choques)
         )

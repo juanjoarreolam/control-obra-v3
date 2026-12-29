@@ -302,9 +302,9 @@ revisa a qué presupuesto va y qué cambia, y publica: la versión queda vigente
 - Una clave del archivo en otra unidad o con otra descripción que en otro presupuesto de la obra es
   un conflicto que quien publica resuelve en la revisión (conservar la de la obra o tomar la del
   archivo). Si la obra comparte almacén, sus claves se comparan además con las de las demás obras
-  que surte (`almacenes.choques`, ADR 0038), solo las que se almacenan: otra unidad solo se resuelve
-  conservando la del almacén, y otra descripción se avisa sin detener. `publicar` lo vuelve a
-  comparar con el almacén ya tomado (ADR 0010).
+  que surte (`almacenes.choques`, ADR 0038), solo las que se almacenan en alguna: otra unidad solo
+  se resuelve conservando la del almacén, y otra descripción se avisa sin detener. `publicar` vuelve
+  a comparar siempre, comparta o no, con el almacén ya tomado (ADR 0010).
 - Lotes ([ADR 0009](docs/adr/0009-lotes-desde-el-nivel-de-lotificacion-de-opus.md)): al publicar
   la versión base, la pantalla pregunta «¿De qué es este presupuesto?»: con «Vivienda», el
   administrador elige el nivel de lotificación; con «Urbanización», queda sin lotes. La app marca
