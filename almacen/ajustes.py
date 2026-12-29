@@ -9,6 +9,10 @@ surten efecto al autorizarse.
     AjusteRechazado                                # mensaje para el usuario
     pasa_por_el_almacen(insumo) -> bool            # si se ajusta y se cuenta (abajo)
     por_el_conteo(insumo) -> str                   # por qué hoy no se ajusta: está en un conteo
+    del_almacen_de(obra) -> QuerySet[Ajuste]       # los del almacén que la surte, sueltos o no
+    le_toca_autorizar(usuario, ajuste) -> bool     # sin mirar el estado: ni quien lo solicitó,
+                                                   # salvo dirección
+    enlace(ajuste, desde=None) -> str              # su renglón en la bandeja, vista desde esa obra
 
 «Se almacena» es la regla de `presupuesto` (`se_compra`); «pasa por el almacén», la de aquí:
 se almacena o ya tiene existencia.
@@ -17,6 +21,11 @@ Para `almacen.conteos` (los ajustes de un conteo se autorizan con él, no suelto
 `aplicar(quien, ajuste, *, costo_de_sobrante=None)`, `resolver(...)`,
 `exigir_sin_pendientes(trabajo, insumos)` y `exigir_que_pase_por_el_almacen(insumo, error)`.
 
+**Son del almacén**, que puede surtir a varias obras (ADR 0038): el ajuste de una clave es el mismo
+pedido con el insumo de cualquiera de ellas. Por eso las reglas de un solo ajuste pendiente y de no
+ajustar lo que está en un conteo miran la clave en todo el almacén, y lo autoriza quien puede en
+alguna de sus obras.
+
 **Qué se ajusta y se cuenta**: el insumo que se almacena (`presupuesto.models.se_compra`) o el
 que ya tiene existencia, aunque su tipo de recurso haya cambiado al publicar una versión: si no,
 esa existencia no se podría corregir. Es lo que las pantallas ofrecen (sin buscar, lo que tiene
@@ -24,9 +33,11 @@ existencia; al buscar, lo que se almacena), exigido también en la operación: s
 ajuste y agregar al conteo rechazan lo demás (mano de obra, lo que va en porcentaje).
 
 Quién puede solicitar lo decide la vista (`SOLICITAR_AJUSTES`); autorizar y rechazar lo revisa
-este módulo (`AUTORIZAR_AJUSTES`, y nadie autoriza lo suyo salvo dirección). Al autorizar, el
+este módulo (`AUTORIZAR_AJUSTES` en alguna de las obras del almacén, y nadie autoriza lo suyo salvo
+con dirección en alguna: `le_toca_autorizar`). Al autorizar, el
 ajuste en menos sale del almacén al costo promedio y el ajuste en más entra al costo promedio
-(o al costo de Opus si el insumo nunca ha entrado). Ambos van a la obra, sin partida. Un
+(o, si la clave nunca ha entrado, al costo de Opus de su insumo: el de la obra desde la que se
+pidió). Ninguno es costo de una obra. Un
 insumo no tiene dos ajustes por autorizar a la vez, ni un ajuste suelto mientras está en un
 conteo físico abierto.
 
@@ -48,10 +59,11 @@ movimiento que corría a la vez.
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
-from almacen import libro, unidades
+from almacen import acceso, almacenes, avisos_del_almacen, libro, unidades
 from almacen.acceso import AJUSTES
 from almacen.cifras import exacta
 from almacen.models import (
@@ -65,8 +77,6 @@ from almacen.models import (
 )
 from cuentas import historial
 from cuentas.acciones import Accion
-from cuentas.permisos import puede
-from obras import avisos
 from presupuesto.models import se_compra
 
 
@@ -90,11 +100,16 @@ def exigir_que_pase_por_el_almacen(
 
 
 def por_el_conteo(insumo) -> str:
-    """Por qué hoy no se solicita un ajuste suelto de `insumo`: está en un conteo abierto. El que
-    se está capturando se corrige ahí; el ya enviado no se edita, así que se espera a que lo
-    autoricen o lo rechacen. Vacío si no está en ninguno."""
+    """Por qué hoy no se solicita un ajuste suelto de `insumo`: su clave está en el conteo abierto
+    de su almacén, con ese insumo o con el de otra obra. El que se está capturando se corrige ahí;
+    el ya enviado no se edita, así que se espera a que lo autoricen o lo rechacen. Vacío si no
+    está."""
     renglon = (
-        RenglonDeConteo.objects.filter(insumo=insumo, conteo__estado__in=CONTEOS_ABIERTOS)
+        RenglonDeConteo.objects.filter(
+            insumo__clave=insumo.clave,
+            conteo__almacen__in=almacenes.los_que_surten([insumo.obra_id]),
+            conteo__estado__in=CONTEOS_ABIERTOS,
+        )
         .select_related("conteo")
         .first()
     )
@@ -103,6 +118,27 @@ def por_el_conteo(insumo) -> str:
     if renglon.conteo.estado == EstadoDeConteo.POR_AUTORIZAR:
         return _espera_con(renglon.conteo, insumo)
     return f"{insumo.descripcion} está en el conteo físico abierto: corrígelo en el conteo."
+
+
+def del_almacen_de(obra) -> QuerySet[Ajuste]:
+    """Los ajustes del almacén que surte a `obra`, pedidos desde ella o desde otra."""
+    return Ajuste.objects.filter(insumo__obra__in=almacenes.obras_del_de(obra))
+
+
+def le_toca_autorizar(usuario, ajuste: Ajuste) -> bool:
+    """¿Le toca a `usuario` autorizar (o rechazar) el ajuste? Sin mirar su estado: con el permiso en
+    alguna obra del almacén, y no quien lo solicitó, salvo con dirección en alguna. La pregunta del
+    dominio y de las pantallas."""
+    return acceso.autoriza_en_su_almacen(
+        usuario, Accion.AUTORIZAR_AJUSTES, ajuste.insumo.obra_id, autor=ajuste.solicitado_por_id
+    )
+
+
+def enlace(ajuste: Ajuste, desde=None) -> str:
+    """Su renglón en la bandeja de ajustes de `desde`, una obra de su almacén; sin ella, la de su
+    insumo."""
+    obra = ajuste.insumo.obra_id if desde is None else getattr(desde, "pk", desde)
+    return f"{reverse('almacen:ajustes', args=[obra])}#ajuste-{ajuste.pk}"
 
 
 def _espera_con(conteo, insumo) -> str:
@@ -117,7 +153,7 @@ def solicitar(
     quien, insumo, cantidad: Decimal, *, en_mas: bool, motivo, detalle: str = "", unidad=None
 ) -> Ajuste:
     """Solicita el ajuste de `cantidad` (en `unidad`, o en la de Opus si no se da) y avisa a
-    quienes autorizan ajustes en la obra. No mueve existencias."""
+    quienes autorizan ajustes en alguna obra del almacén. No mueve existencias."""
     if cantidad is None or cantidad <= 0:
         raise AjusteRechazado("La cantidad del ajuste debe ser mayor que cero.")
     if unidad is not None and not unidades.aplica(unidad, insumo):
@@ -153,13 +189,11 @@ def solicitar(
             solicitado_por=quien,
         )
         unidades.anotar(insumo, TipoDeDocumento.AJUSTE, unidad)
-    avisos.avisar(
-        insumo.obra,
+    _avisar(
+        quien,
+        ajuste,
         f"{quien} solicitó un {ajuste} ({ajuste.get_motivo_display().lower()}).",
         a_quienes_puedan=[Accion.AUTORIZAR_AJUSTES],
-        de=quien,
-        enlace=_enlace(ajuste),
-        abre=AJUSTES.abre,
     )
     return ajuste
 
@@ -172,21 +206,14 @@ def autorizar(quien, ajuste: Ajuste) -> None:
     resolver(quien, ajuste, EstadoDeAjuste.AUTORIZADO)
     historial.registrar(
         quien,
-        f"Autorizó el {ajuste} en {ajuste.insumo.obra} ({ajuste.get_motivo_display().lower()}).",
+        f"Autorizó el {ajuste} en {_donde(ajuste)} ({ajuste.get_motivo_display().lower()}).",
         detalle={
             "ajuste": ajuste.pk,
             "obra": ajuste.insumo.obra_id,
             "importe": str(_importe(movimiento.cantidad, movimiento.costo_unitario)),
         },
     )
-    avisos.avisar(
-        ajuste.insumo.obra,
-        f"{quien} autorizó tu {ajuste}.",
-        a=[ajuste.solicitado_por],
-        de=quien,
-        enlace=_enlace(ajuste),
-        abre=AJUSTES.abre,
-    )
+    _avisar(quien, ajuste, f"{quien} autorizó tu {ajuste}.", a=[ajuste.solicitado_por])
 
 
 @transaction.atomic
@@ -198,17 +225,10 @@ def rechazar(quien, ajuste: Ajuste, motivo: str) -> None:
     resolver(quien, ajuste, EstadoDeAjuste.RECHAZADO, motivo)
     historial.registrar(
         quien,
-        f"Rechazó el {ajuste} en {ajuste.insumo.obra}: {motivo}",
+        f"Rechazó el {ajuste} en {_donde(ajuste)}: {motivo}",
         detalle={"ajuste": ajuste.pk, "obra": ajuste.insumo.obra_id},
     )
-    avisos.avisar(
-        ajuste.insumo.obra,
-        f"{quien} rechazó tu {ajuste}: {motivo}",
-        a=[ajuste.solicitado_por],
-        de=quien,
-        enlace=_enlace(ajuste),
-        abre=AJUSTES.abre,
-    )
+    _avisar(quien, ajuste, f"{quien} rechazó tu {ajuste}: {motivo}", a=[ajuste.solicitado_por])
 
 
 def aplicar(quien, ajuste: Ajuste, *, costo_de_sobrante=None) -> Movimiento:
@@ -281,22 +301,26 @@ def _exigir_por_autorizar(quien, ajuste: Ajuste) -> None:
         raise AjusteRechazado(f"El {ajuste} no está por autorizar.")
     if ajuste.conteo_id:
         raise AjusteRechazado(f"El {ajuste} se autoriza o rechaza con su conteo físico.")
-    if not puede(
-        quien, Accion.AUTORIZAR_AJUSTES, ajuste.insumo.obra_id, autor=ajuste.solicitado_por
-    ):
+    if not le_toca_autorizar(quien, ajuste):
         raise AjusteRechazado(
             "No puedes autorizar este ajuste: nadie autoriza lo que solicitó, salvo dirección."
         )
 
 
 def exigir_sin_pendientes(trabajo: libro.UnidadDeTrabajo, insumos) -> None:
-    """Un insumo no tiene dos ajustes por autorizar: el segundo se calcularía sobre una
+    """Una clave no tiene en su almacén dos ajustes por autorizar, los haya pedido la obra que sea:
+    el segundo se calcularía sobre una
     existencia que el primero todavía va a cambiar. Corre dentro de la unidad de trabajo que ya
     tiene los insumos (`trabajo`): dos solicitudes, o una solicitud y lo contado en un conteo,
-    del mismo insumo a la vez se forman en fila y la segunda ya ve a la primera."""
+    de la misma clave a la vez se forman en fila y la segunda ya ve a la primera."""
+    insumos = list(insumos)
     trabajo.exigir(insumos)
     pendiente = (
-        Ajuste.objects.filter(insumo__in=insumos, estado=EstadoDeAjuste.POR_AUTORIZAR)
+        Ajuste.objects.filter(
+            insumo__clave__in={insumo.clave for insumo in insumos},
+            insumo__obra__in=almacenes.obras_de_los_que_surten({i.obra_id for i in insumos}),
+            estado=EstadoDeAjuste.POR_AUTORIZAR,
+        )
         .select_related("insumo", "conteo")
         .first()
     )
@@ -320,5 +344,20 @@ def _importe(cantidad: Decimal, costo: Decimal) -> Decimal:
     return (cantidad * costo).quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
-def _enlace(ajuste: Ajuste) -> str:
-    return f"{reverse('almacen:ajustes', args=[ajuste.insumo.obra_id])}#ajuste-{ajuste.pk}"
+def _avisar(quien, ajuste: Ajuste, texto: str, **a_quienes) -> None:
+    """Un aviso de `quien` sobre el ajuste, uno por persona, con la liga a su renglón."""
+    avisos_del_almacen.avisar(
+        ajuste.insumo.obra,
+        texto,
+        de=quien,
+        enlace=lambda obra: enlace(ajuste, obra),
+        abre=AJUSTES.abre,
+        **a_quienes,
+    )
+
+
+def _donde(ajuste: Ajuste) -> str:
+    """La obra, o el almacén si surte a varias, para el historial."""
+    obra = ajuste.insumo.obra
+    comun = almacenes.comun(obra)
+    return f"el almacén {comun}" if comun else str(obra)

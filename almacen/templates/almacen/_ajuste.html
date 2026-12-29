@@ -24,10 +24,10 @@
   </td>
   {% if f.autoriza %}
     <td class="celda--accion">
-      <form method="post" action="{% url 'almacen:autorizar_ajuste' a.pk %}" id="autorizar-{{ a.pk }}">{% csrf_token %}</form>
+      <form method="post" action="{% url 'almacen:autorizar_ajuste' a.pk %}{{ a.insumo.obra_id|desde:obra }}" id="autorizar-{{ a.pk }}">{% csrf_token %}</form>
       <div class="acciones">
         <button type="submit" form="autorizar-{{ a.pk }}" class="boton">Autorizar</button>
-        {% url 'almacen:rechazar_ajuste' a.pk as rechazar %}{% with pk=a.pk|stringformat:"s" %}{% include "_rechazar.html" with id="rechazar-"|add:pk accion=rechazar que="Rechazar ajuste" pista="Motivo (lo verá quien lo solicitó)" cual=a.insumo.descripcion %}{% endwith %}
+        {% url 'almacen:rechazar_ajuste' a.pk as rechazar %}{% with pk=a.pk|stringformat:"s" desde=a.insumo.obra_id|desde:obra %}{% include "_rechazar.html" with id="rechazar-"|add:pk accion=rechazar|add:desde que="Rechazar ajuste" pista="Motivo (lo verá quien lo solicitó)" cual=a.insumo.descripcion %}{% endwith %}
       </div>
     </td>
   {% elif con_accion %}

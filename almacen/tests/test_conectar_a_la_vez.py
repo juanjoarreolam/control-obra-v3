@@ -226,7 +226,7 @@ def test_abrir_un_conteo_espera_a_conectar_y_lo_abre_en_el_almacen_comun(
 
     assert conecta.resultado() is True
     assert abre.resultado().obra == obra
-    assert almacenes.de(etapa_2) == almacenes.de(etapa_1)
+    assert abre.resultado().almacen == almacenes.de(etapa_2) == almacenes.de(etapa_1)
 
 
 @pytest.mark.parametrize(
