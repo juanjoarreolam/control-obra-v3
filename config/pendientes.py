@@ -5,6 +5,7 @@
                                               # lleva más tiempo esperando primero
     contar(usuario) -> int                    # cuántos hay, sin armarlos (para la barra)
     de_la_obra(usuario, obra) -> [Pendiente]  # los de una obra, en el mismo orden
+    por_obra(pendientes) -> {obra_pk: int}    # de los de `de`, cuántos enseña la casa de cada obra
 
 Qué espera a quién (la acción que lo pide; casi todos son de la obra de su registro, y el único
 que no es de ninguna obra lo dice):
@@ -56,7 +57,8 @@ Cada pendiente liga a una pantalla que su destinatario abre (lo vigila la prueba
 
 Lo que es del almacén (ajustes y conteos) sale una vez en la bandeja, en la obra en que se abrió o,
 si ahí el usuario no puede, en la primera donde sí; y en la casa de cada obra del almacén donde
-puede (`_Quien.sale_en`). Su liga lleva a esa obra.
+puede (`_Quien.sale_en`, `Pendiente.casas`). Su liga lleva a esa obra. Por eso la cuenta por obra
+del inicio (`por_obra`) puede sumar más que la lista: cada obra dice lo mismo que su casa.
 
 Cada fuente es una consulta con una fila por pendiente: `contar` las cuenta y `de` las arma, así
 que `contar(u) == len(de(u))`. Los permisos se preguntan a `cuentas.permisos` y, donde el
@@ -67,7 +69,7 @@ orden, y al final la que falta (de quien ve el pendiente: «Tú»).
 """
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -168,6 +170,7 @@ class Pendiente:
     total: Decimal | None
     desde: datetime
     medida: str = ""  # el medidor en palabras: cuánto va, de cuánto y cuánto falta
+    casas: tuple[int, ...] = ()  # las obras (pk) que lo enseñan en su casa; vacío: solo `obra`
 
 
 def de(usuario) -> list[Pendiente]:
@@ -176,6 +179,12 @@ def de(usuario) -> list[Pendiente]:
 
 def de_la_obra(usuario, obra) -> list[Pendiente]:
     return _pendientes(usuario, obra)
+
+
+def por_obra(pendientes: Iterable[Pendiente]) -> Counter[int]:
+    """Cuántos de `pendientes` (los de `de`) enseña la casa de cada obra (pk): el que es de un
+    almacén cuenta en cada una donde sale; el que no es de ninguna obra, en ninguna."""
+    return Counter(pk for p in pendientes if p.obra is not None for pk in (p.casas or (p.obra.pk,)))
 
 
 def contar(usuario) -> int:
@@ -238,8 +247,20 @@ class _Quien:
 
     def sale_en(self, regla: Regla, obra: Obra, almacen: int) -> Obra:
         """La obra en que sale un pendiente de `almacen` (pk) que se abrió en `obra`: la de la casa;
-        si no, `obra`, si ahí vale `regla`; si no, la primera del almacén, por nombre, donde vale.
-        Las obras del usuario se leen una vez por regla."""
+        si no, `obra`, si ahí vale `regla`; si no, la primera del almacén, por nombre, donde
+        vale."""
+        por_pk, por_almacen = self._las_del_almacen(regla)
+        if obra.pk in por_pk:
+            return por_pk[obra.pk]
+        return por_almacen[almacen][0]
+
+    def casas(self, regla: Regla, almacen: int) -> tuple[int, ...]:
+        """Las obras (pk) que enseñan en su casa un pendiente de `almacen` (pk): donde vale
+        `regla`."""
+        return tuple(o.pk for o in self._las_del_almacen(regla)[1][almacen])
+
+    def _las_del_almacen(self, regla: Regla) -> tuple[dict[int, Obra], dict[int, list[Obra]]]:
+        """Las obras donde vale `regla`, por pk y por almacén. Se leen una vez por regla."""
         if regla not in self._del_almacen:
             por_pk, por_almacen = {}, defaultdict(list)
             suyas = ObraDelAlmacen.objects.filter(obra__in=self.obras_que_llegan_al_almacen(regla))
@@ -247,10 +268,7 @@ class _Quien:
                 por_pk[liga.obra_id] = liga.obra
                 por_almacen[liga.almacen_id].append(liga.obra)
             self._del_almacen[regla] = (por_pk, por_almacen)
-        por_pk, por_almacen = self._del_almacen[regla]
-        if obra.pk in por_pk:
-            return por_pk[obra.pk]
-        return por_almacen[almacen][0]
+        return self._del_almacen[regla]
 
     @cached_property
     def _con_costos(self) -> set[int]:
@@ -559,6 +577,7 @@ def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
             hecho=None,
             total=None,
             desde=ajuste.solicitado_en,
+            casas=quien.casas(AUTORIZAN_AJUSTES, ligas[ajuste.insumo.obra_id]),
         )
         for ajuste in lista
     ]
@@ -600,6 +619,7 @@ def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
                 hecho=None,
                 total=None,
                 desde=conteo.enviado_en or conteo.creado_en,
+                casas=quien.casas(AUTORIZAN_AJUSTES, conteo.almacen_id),
             )
         )
     return pendientes
@@ -773,6 +793,7 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
                     f"Contados {conteo.contados} de {conteo.insumos} insumos · faltan {por_contar}"
                 ),
                 desde=conteo.creado_en,
+                casas=quien.casas(familia.quien_edita, conteo.almacen_id),
             )
         )
     return pendientes

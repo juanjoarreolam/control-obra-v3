@@ -1,7 +1,5 @@
 """Vistas que no pertenecen a ninguna app del dominio."""
 
-from collections import Counter
-
 from django.contrib.auth.decorators import login_not_required
 from django.db import DatabaseError, connection
 from django.http import HttpResponse
@@ -20,7 +18,7 @@ def inicio(request):
     del administrador le llegan también de las obras donde no tiene rol."""
     por_atender = pendientes.de(request.user)
     sin_obra = [p for p in por_atender if p.obra is None]
-    por_obra = Counter(p.obra.pk for p in por_atender if p.obra is not None)
+    por_obra = pendientes.por_obra(por_atender)
     obras = [
         (obra, por_obra[obra.pk])
         for obra in filtrar(request.user, Accion.VER_OBRA, Obra.objects.all(), campo="pk")
