@@ -19,6 +19,7 @@ IVA salvo lo que dice «con IVA». Se arma en memoria; nada se guarda. La hoja e
 """
 
 from almacen import cifras
+from almacen.entre_obras import DelInsumo
 from presupuesto import partidas as de_partidas
 from presupuesto import vigente
 from presupuesto.hoja_de_excel import Hoja, PorCiento
@@ -41,8 +42,13 @@ def de_la_obra(reporte: costo.DeLaObra) -> bytes:
         hoja.fila(*_del_renglon(del_costo))
 
     de_la_obra = notas.de_la_obra(reporte)
-    _bloque(hoja, de_la_obra.cuadre)
+    if de_la_obra.cuadre:
+        _bloque(hoja, de_la_obra.cuadre)
+    else:
+        hoja.vacia()
     hoja.fila(*de_la_obra.pagado)
+    if de_la_obra.entre_obras:
+        _entre_obras(hoja, reporte.entre_obras, de_la_obra.entre_obras)
     if de_la_obra.bolsa:
         _bloque(hoja, de_la_obra.bolsa)
 
@@ -74,6 +80,8 @@ def de_la_obra(reporte: costo.DeLaObra) -> bytes:
     hoja.fila("Total", nomina.total)
     hoja.fila("Hasta la semana del", nomina.hasta_la_semana.inicio)
 
+    if de_la_obra.entre_obras:
+        al_pie.append(de_la_obra.entre_obras.nota)
     _datos_del_reporte(hoja, reporte, "Obra", al_pie=[*al_pie, de_la_obra.redondeo_de_opus])
     return hoja.bytes()
 
@@ -326,10 +334,47 @@ def de_ahorro_de_compra(reporte: ahorro_de_compra.AhorroDeCompra) -> bytes:
     return hoja.bytes()
 
 
-def _bloque(hoja: Hoja, bloque: notas.Bloque) -> None:
-    """Tras una fila vacía, su título con «Importe» y una fila por cifra."""
+def _entre_obras(hoja: Hoja, insumos: list[DelInsumo], textos: notas.EntreObras) -> None:
+    """Tras una fila vacía, su título; luego, el encabezado y una fila por insumo y obra,
+    cada una con la clave, la descripción y la unidad de su obra."""
     hoja.vacia()
-    hoja.fila(bloque.titulo, "Importe")
+    hoja.fila(textos.titulo)
+    if textos.vacio:
+        hoja.fila(textos.vacio)
+        return
+    hoja.fila(
+        "Clave",
+        "Insumo",
+        "Unidad",
+        "Obra",
+        "Entró",
+        "Importe de lo que entró",
+        "Usó",
+        "Importe de lo que usó",
+        "Tomó",
+        "Importe de lo que tomó",
+    )
+    for renglon in (r for del_insumo in insumos for r in del_insumo.renglones):
+        hoja.fila(
+            renglon.insumo.clave,
+            renglon.insumo.descripcion,
+            renglon.insumo.unidad,
+            renglon.obra.nombre,
+            # Las cantidades, como en la pantalla; un `Decimal` sería un importe, a centavos.
+            float(cifras.cifra(renglon.entro, miles=False)),
+            renglon.importe_de_lo_que_entro,
+            float(cifras.cifra(renglon.uso, miles=False)),
+            renglon.importe_de_lo_que_uso,
+            float(cifras.cifra(renglon.tomo, miles=False)),
+            renglon.importe_de_lo_que_tomo,
+        )
+
+
+def _bloque(hoja: Hoja, bloque: notas.Bloque) -> None:
+    """Tras una fila vacía, su título con «Importe» (y de quién son, si lo dice) y una fila por
+    cifra."""
+    hoja.vacia()
+    hoja.fila(bloque.titulo, "Importe", *([bloque.de] if bloque.de else []))
     for cifra in bloque.cifras:
         hoja.fila(cifra.rotulo, cifra.monto)
 

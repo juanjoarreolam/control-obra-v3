@@ -2,9 +2,8 @@
 almacén y su inventario inicial se repartió entre ellas (#216, enmienda del 2026-12-28 del ADR
 0016).
 
-El cuadre de un almacén común es de todas sus obras: comprado, traspasos, ajustes y lo que queda son
-las cifras del libro, y las compras previas, lo que se les descuenta y lo consumido, la suma de lo
-que dice el reporte de cada una."""
+El cuadre de un almacén común es de todas sus obras (#220): lo dice igual el reporte de cualquiera,
+y lo consumido es la suma de lo que cuesta el material en el de cada una."""
 
 import datetime
 from decimal import Decimal as D
@@ -16,7 +15,7 @@ from django.test.utils import CaptureQueriesContext
 
 from almacen import conteos, libro
 from almacen.tests.inventario_inicial import direccion_de
-from compras import devoluciones, previas
+from compras import devoluciones
 from compras.tests.cumbres import (
     ARENA,
     CEMENTO,
@@ -27,6 +26,7 @@ from compras.tests.cumbres import (
     etapa,
     hacer,
 )
+from obras.models import Obra
 from reportes import costo
 
 pytestmark = pytest.mark.django_db
@@ -40,7 +40,7 @@ def _hoy(time_machine):
 
 
 def _reporte(e: Etapa):
-    return costo.de_la_obra(e.obra, HOY, con_bolsa=True)
+    return costo.de_la_obra(e.obra, HOY, con_bolsa=True, ve_costos_en=Obra.objects.all())
 
 
 def _consumo_previo(e: Etapa) -> D:
@@ -56,16 +56,14 @@ class _Comun(NamedTuple):
 
 
 def _cuadre_comun(*etapas: Etapa) -> _Comun:
-    """Lo que dicen los reportes de las obras de un almacén, juntos; antes, que cierra."""
-    del_libro = libro.cuadre(etapas[0].obra, HOY)
-    suyos = [_reporte(e).cuadre for e in etapas]
-    compras = sum(c.compras_previas for c in suyos)
-    descontado = sum(previas.importes(e.obra, HOY).descontado for e in etapas)
-    consumido = sum(c.consumido for c in suyos)
-    ajustes = del_libro.ajustes - descontado
-    entro = del_libro.comprado + compras + del_libro.traspasos + ajustes
-    assert entro - del_libro.en_almacen == consumido
-    return _Comun(compras, del_libro.en_almacen, consumido)
+    """Lo que dice del almacén el reporte de cualquiera de sus obras; antes, que cierra y que lo
+    consumido es lo que suman los reportes de todas."""
+    uno, *otros = [_reporte(e).cuadre for e in etapas]
+    assert all(otro == uno for otro in otros)
+    entro = uno.comprado + uno.compras_previas + uno.traspasos + uno.ajustes
+    assert entro - uno.en_almacen == uno.consumido
+    assert uno.consumido == sum(_consumo_previo(e) for e in etapas)
+    return _Comun(uno.compras_previas, uno.en_almacen, uno.consumido)
 
 
 def test_el_sobrante_repartido_se_descuenta_del_consumo_previo_de_cada_obra():
@@ -149,7 +147,8 @@ def test_en_el_segundo_lo_que_no_es_de_la_que_entra_no_es_costo_de_ninguna(archi
     conectar(una, otra)
 
     # Conectar a Etapa 2, que no ha movido nada, no le cambia nada a Etapa 1.
-    assert _reporte(una).cuadre == de_una.cuadre
+    assert _reporte(una).por_tipo == de_una.por_tipo
+    assert _reporte(una).sin_partida == de_una.sin_partida
     assert _consumo_previo(una) == D(80 * 195 + 300)
 
     hacer(otra, {CEMENTO: "26", ARENA: "7"})

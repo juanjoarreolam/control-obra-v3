@@ -1,0 +1,30 @@
+{% load del_almacen reporte %}{% comment %}Material entre obras (`almacen.entre_obras`), en la vista de una obra que comparte almacén: `insumos`, cada uno con un renglón por obra, y sus `textos` (`notas.EntreObras`). Cada cifra lleva la cantidad, en la unidad del insumo de esa obra, y debajo su importe. La banda dice la clave y la descripción del primer renglón; el que la escribe de otra forma en su obra, la suya bajo el nombre. Solo trae las obras donde quien mira ve costos: aquí no se nombra ninguna otra.{% endcomment %}<section class="seccion" aria-labelledby="entre-obras" data-material-entre-obras>
+        <div class="seccion__cab"><h2 id="entre-obras">{{ textos.titulo }}</h2></div>
+        {% if textos.vacio %}
+          <p class="vacio">{{ textos.vacio }}</p>
+        {% else %}
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr><th scope="col">Insumo y obra</th><th scope="col" class="numero">Entró</th><th scope="col" class="numero">Usó</th><th scope="col" class="numero">Tomó</th></tr>
+              </thead>
+              {% for del_insumo in insumos %}
+                <tbody data-insumo="{{ del_insumo.insumo.clave }}">
+                  <tr class="banda"><th scope="rowgroup" colspan="4"><span class="folio">{{ del_insumo.insumo.clave }}</span> · {{ del_insumo.insumo.descripcion }}</th></tr>
+                  {% for renglon in del_insumo.renglones %}
+                    {% with unidad=renglon.insumo.unidad %}
+                      <tr data-obra="{{ renglon.obra.pk }}">
+                        <td class="costo__que"><span data-de-la-obra>{{ renglon.obra.nombre }}</span>{% if renglon.insumo.descripcion != del_insumo.insumo.descripcion %}<br><span class="tenue">{{ renglon.insumo.descripcion }}</span>{% endif %}</td>
+                        <td class="numero" data-etiqueta="Entró" data-entro>{{ renglon.entro|cifra }} {{ unidad }}<br><span class="tenue">{{ renglon.importe_de_lo_que_entro|pesos }}</span></td>
+                        <td class="numero" data-etiqueta="Usó" data-uso>{{ renglon.uso|cifra }} {{ unidad }}<br><span class="tenue">{{ renglon.importe_de_lo_que_uso|pesos }}</span></td>
+                        <td class="numero" data-etiqueta="Tomó" data-tomo>{% if renglon.tomo %}<strong>{{ renglon.tomo|cifra }} {{ unidad }}</strong><br>{{ renglon.importe_de_lo_que_tomo|pesos }}{% else %}<span class="tenue">No tomó</span>{% endif %}</td>
+                      </tr>
+                    {% endwith %}
+                  {% endfor %}
+                </tbody>
+              {% endfor %}
+            </table>
+          </div>
+          <p class="tenue texto-corrido">{{ textos.nota }}</p>
+        {% endif %}
+      </section>

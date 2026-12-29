@@ -37,6 +37,9 @@
                                                    # parte del faltante del inventario inicial
     consumo_por_dia(obra, *, al) -> ConsumoPorDia  # con partida por día local; el faltante
                                                    # del inventario inicial, aparte
+    consumido(obras, *, al) -> {obra_pk: Decimal}  # el total del consumo de cada una
+    entro_y_uso(obras, *, al) -> {(clave, obra_pk): EntroYUso}  # lo que pasó por la bodega: lo que
+                                                   # entró por cada obra y lo que usó (abajo)
     cuadre(obra, al) -> Cuadre                     # de su almacén: comprado, traspasos, ajustes
                                                    # y en almacén
     IMPORTE                                        # el campo de cantidad × costo sin redondear,
@@ -137,9 +140,20 @@ enviados; **ajustes**, en más menos en menos, sin el faltante del inventario in
 entre las obras, que es su consumo (el sobrante sí cuenta). **En almacén** es la suma con signo de
 todos los movimientos. Así comprado + traspasos + ajustes - en almacén = consumido, exacto, y es una
 prueba: el cuadre y el consumo se calculan por separado, y un movimiento que una regla deje fuera de
-los dos, o en los dos, lo descuadra. En almacén difiere de la existencia × el costo promedio solo
-por el residuo de salir a un promedio redondeado (diez decimales), que queda a la vista en vez de
-esconderse.
+los dos, o en los dos, lo descuadra. Lo consumido por todas las obras de un almacén lo suma
+`consumido`, con las reglas de `consumo`. En almacén difiere de la existencia × el costo promedio
+solo por el residuo de salir a un promedio redondeado (diez decimales), que queda a la vista en vez
+de esconderse.
+
+**Lo que entró y lo que usó cada obra** (`entro_y_uso`, para Material entre obras:
+`almacen.entre_obras`), por clave, en cantidad y en importe. **Entró**: lo recibido de sus pedidos
+menos lo que devolvió a proveedor (`recibido_neto`), más su parte del sobrante del inventario
+inicial. Lo que se quedó de lo recibido vale lo que costó: el precio medio de lo que ella recibió, y
+no el promedio del almacén, con que sale lo devuelto y que mezcla los precios de las demás; el
+cuadre sí lo resta a ese promedio. **Usó**: sus salidas menos sus devoluciones al almacén, más su
+parte del faltante. La entrega directa, que es una entrada y una salida del mismo origen, no está en
+ninguna de las dos: no pasó por la bodega. Tampoco los traspasos ni los ajustes sin partes, que no
+son de ninguna obra.
 
 Quien llama no traduce `MovimientoRechazado` a su propio error: le llega a la vista, que lo
 atrapa junto con el suyo y muestra `str(error)`: el mismo texto (insumo y causa) en todas las
@@ -191,6 +205,7 @@ _DIEZ_DECIMALES = Decimal("1E-10")  # del costo y el promedio; las cantidades, e
 _SIN_LOTE = object()  # centinela: el llamador no escribió `lote=`
 # Cantidad × costo sin redondear.
 IMPORTE = DecimalField(max_digits=52, decimal_places=20)
+_CANTIDAD = DecimalField(max_digits=24, decimal_places=10)
 
 
 class MovimientoRechazado(Exception):
@@ -570,26 +585,13 @@ def recibido_neto(obra, *, claves=None, al=None, hasta=None) -> dict[tuple[str, 
     que no son de ninguna, ni las entregas directas al frente: la entrada cuyo mismo origen la sacó
     a una partida. Con `claves`, solo ellas. `al`: fecha local inclusiva; `hasta`: el instante, o la
     expresión que lo dice en cada movimiento. Solo los pares con movimientos. Una consulta."""
-    salio_a_la_partida = Movimiento.objects.filter(
-        origen_tipo=OuterRef("origen_tipo"),
-        origen_id=OuterRef("origen_id"),
-        existencia=OuterRef("existencia"),
-        sentido=Sentido.SALIDA,
-        partida__isnull=False,
-    )
-    recibidos = _registrados(obra, al=al).filter(
-        ~Exists(salio_a_la_partida), obra__isnull=False, partida__isnull=True
-    )
+    recibidos = _recibidos(_registrados(obra, al=al))
     if claves is not None:
         recibidos = recibidos.filter(existencia__clave__in=claves)
     if hasta is not None:
         recibidos = recibidos.filter(registrado_en__lte=hasta)
-    signo = Case(
-        When(sentido=Sentido.SALIDA, then=-F("cantidad")),
-        default=F("cantidad"),
-        output_field=DecimalField(max_digits=24, decimal_places=10),
-    )
-    filas = recibidos.order_by().values("existencia__clave", "obra").annotate(total=Sum(signo))
+    neto = Sum(_neto(F("cantidad"), _CANTIDAD, resta=Sentido.SALIDA))
+    filas = recibidos.order_by().values("existencia__clave", "obra").annotate(total=neto)
     return {(fila["existencia__clave"], fila["obra"]): fila["total"] for fila in filas}
 
 
@@ -646,6 +648,91 @@ def consumo_por_dia(obra, *, al: datetime.date) -> ConsumoPorDia:
     return ConsumoPorDia(dict(sorted(por_dia.items())), faltante_inicial)
 
 
+def consumido(obras, *, al: datetime.date) -> dict[int, Decimal]:
+    """Lo consumido por cada una de `obras` hasta `al` inclusive: lo que suman todas las
+    imputaciones de su `consumo`, también su parte del faltante del inventario inicial. Todas las
+    obras están, aunque sea en cero. Dos consultas, con pocas obras o con muchas."""
+    con_partida = _hasta(Movimiento.objects.filter(obra__in=obras, partida__isnull=False), al)
+    neto = Sum(_neto(F("cantidad") * F("costo_unitario"), IMPORTE, resta=Sentido.ENTRADA))
+    faltantes = _partes(obras, al=al).filter(ajuste__en_mas=False)
+    totales = {getattr(obra, "pk", obra): CERO for obra in obras}
+    for filas in (
+        con_partida.order_by().values("obra").annotate(total=neto),
+        faltantes.values("obra").annotate(total=Sum("importe")),
+    ):
+        for fila in filas:
+            totales[fila["obra"]] += fila["total"]
+    return totales
+
+
+@dataclass(frozen=True)
+class EntroYUso:
+    """Lo que entró por una obra a la bodega y lo que usó de ella, de una clave: en unidad de Opus y
+    en importe, sin IVA."""
+
+    entro: Decimal = CERO
+    importe_de_lo_que_entro: Decimal = CERO
+    uso: Decimal = CERO
+    importe_de_lo_que_uso: Decimal = CERO
+
+    def __add__(self, otro: "EntroYUso") -> "EntroYUso":
+        return EntroYUso(
+            self.entro + otro.entro,
+            self.importe_de_lo_que_entro + otro.importe_de_lo_que_entro,
+            self.uso + otro.uso,
+            self.importe_de_lo_que_uso + otro.importe_de_lo_que_uso,
+        )
+
+
+def entro_y_uso(obras, *, al: datetime.date) -> dict[tuple[str, int], EntroYUso]:
+    """De cada clave, lo que entró por cada una de `obras` y lo que usó («Lo que entró y lo que usó
+    cada obra», arriba), hasta `al` inclusive, por (clave, obra pk). Solo los pares con algo que
+    contar, aunque sume cero. Tres consultas, con pocos insumos y obras o con muchos."""
+    importe = F("cantidad") * F("costo_unitario")
+    entrada, salida = Q(sentido=Sentido.ENTRADA), Q(sentido=Sentido.SALIDA)
+    suyos = _hasta(Movimiento.objects.filter(obra__in=obras), al)
+    tipo = ContentType.objects.get_for_model
+    usados = suyos.filter(origen_tipo__in=[tipo(Salida), tipo(DevolucionAlAlmacen)])
+    recibidos = (
+        _recibidos(suyos)
+        .order_by()
+        .values_list("existencia__clave", "obra")
+        .annotate(
+            recibido=Sum("cantidad", filter=entrada),
+            costo=Sum(importe, filter=entrada, output_field=IMPORTE),
+            devuelto=Sum("cantidad", filter=salida, default=CERO),
+        )
+    )
+    partes = (
+        _partes(obras, al=al)
+        .values_list("ajuste__en_mas", "ajuste__insumo__clave", "obra")
+        .annotate(Sum("cantidad"), Sum("importe"))
+    )
+    # Solo se devuelve a proveedor lo que antes se recibió: `recibido` nunca es cero.
+    entraron = [
+        (clave, obra, recibido - devuelto, costo * ((recibido - devuelto) / recibido))
+        for clave, obra, recibido, costo, devuelto in recibidos
+    ]
+    usaron = [
+        *usados.order_by()
+        .values_list("existencia__clave", "obra")
+        .annotate(
+            de_cantidad=Sum(_neto(F("cantidad"), _CANTIDAD, resta=Sentido.ENTRADA)),
+            de_importe=Sum(_neto(importe, IMPORTE, resta=Sentido.ENTRADA)),
+        )
+    ]
+    for en_mas, *de_la_obra in partes:
+        (entraron if en_mas else usaron).append(de_la_obra)
+    todo: dict[tuple[str, int], EntroYUso] = {}
+    for clave, obra, cantidad, importe in entraron:
+        todo[clave, obra] = todo.get((clave, obra), EntroYUso()) + EntroYUso(cantidad, importe)
+    for clave, obra, cantidad, importe in usaron:
+        todo[clave, obra] = todo.get((clave, obra), EntroYUso()) + EntroYUso(
+            uso=cantidad, importe_de_lo_que_uso=importe
+        )
+    return todo
+
+
 def _del_consumo(obra, *, al) -> QuerySet[Movimiento]:
     """Los movimientos del consumo de la obra, cada uno con lo que es de ella (`consumido`): con
     partida, su importe, que la salida suma y la entrada (la devolución al almacén) resta; del
@@ -681,14 +768,11 @@ class Cuadre:
 def cuadre(obra, al: datetime.date) -> Cuadre:
     """Las cifras del cuadre del almacén de la obra, con los movimientos de todas las que surte
     registrados hasta `al` inclusive; lo consumido es la suma de `consumo(obra, al=al)` de esas
-    obras, que no se lee aquí. Una consulta."""
+    obras (`consumido`), que no se lee aquí. Una consulta."""
     tipo = ContentType.objects.get_for_model
     traspaso, ajuste = tipo(Traspaso), tipo(Ajuste)
     propios = [traspaso, ajuste, tipo(Salida), tipo(DevolucionAlAlmacen)]
-    importe = F("cantidad") * F("costo_unitario")
-    con_signo = Case(
-        When(sentido=Sentido.SALIDA, then=-importe), default=importe, output_field=IMPORTE
-    )
+    con_signo = _neto(F("cantidad") * F("costo_unitario"), IMPORTE, resta=Sentido.SALIDA)
     sin_imputacion = Q(partida__isnull=True)
     cifras = _registrados(obra, al=al).aggregate(
         comprado=Sum(con_signo, filter=sin_imputacion & ~Q(origen_tipo__in=propios)),
@@ -704,16 +788,46 @@ def cuadre(obra, al: datetime.date) -> Cuadre:
 
 def _registrados(obra, *, al=None) -> QuerySet[Movimiento]:
     """Los movimientos del almacén de la obra registrados hasta `al`, fecha local inclusiva."""
-    movimientos = _del_almacen(obra)
-    if al is not None:
-        movimientos = movimientos.filter(registrado_en__date__lte=al)
-    return movimientos
+    return _hasta(_del_almacen(obra), al)
+
+
+def _hasta(movimientos: QuerySet[Movimiento], al) -> QuerySet[Movimiento]:
+    """De `movimientos`, los registrados hasta `al`, fecha local inclusiva; todos si es None."""
+    return movimientos if al is None else movimientos.filter(registrado_en__date__lte=al)
 
 
 def _del_almacen(obra) -> QuerySet[Movimiento]:
     """Los movimientos del almacén que surte a la obra: los suyos, los de las demás y los que no son
     de ninguna."""
     return Movimiento.objects.filter(existencia__almacen__ligas__obra=obra)
+
+
+def _neto(valor, campo: DecimalField, *, resta: str) -> Case:
+    """`valor` de cada movimiento, con signo: el de los de sentido `resta` se resta."""
+    return Case(When(sentido=resta, then=-valor), default=valor, output_field=campo)
+
+
+def _recibidos(movimientos: QuerySet[Movimiento]) -> QuerySet[Movimiento]:
+    """De `movimientos`, los de lo recibido de un proveedor en el almacén y lo que se le devolvió:
+    los que son de una obra y no llevan partida, sin la entrada de una entrega directa al frente
+    (la que su mismo origen sacó a una partida)."""
+    salio_a_la_partida = Movimiento.objects.filter(
+        origen_tipo=OuterRef("origen_tipo"),
+        origen_id=OuterRef("origen_id"),
+        existencia=OuterRef("existencia"),
+        sentido=Sentido.SALIDA,
+        partida__isnull=False,
+    )
+    return movimientos.filter(~Exists(salio_a_la_partida), obra__isnull=False, partida__isnull=True)
+
+
+def _partes(obras, *, al) -> QuerySet[ParteDeAjuste]:
+    """Las partes de `obras` en el inventario inicial, de los ajustes que entraron al libro hasta
+    `al`, fecha local inclusiva."""
+    movimiento = _hasta(Movimiento.objects.all(), al).filter(
+        origen_tipo=ContentType.objects.get_for_model(Ajuste), origen_id=OuterRef("ajuste")
+    )
+    return ParteDeAjuste.objects.filter(Exists(movimiento), obra__in=obras).order_by()
 
 
 def _con_partida(obra) -> Q:

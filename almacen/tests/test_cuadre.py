@@ -14,6 +14,7 @@ import pytest
 
 from almacen import ajustes, conteos, libro, salidas, traspasos
 from almacen.models import MotivoDeAjuste
+from almacen.tests.almacen_comun import cumbres
 from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
@@ -154,3 +155,41 @@ def test_lo_registrado_despues_del_corte_no_cuenta(g, cabo, time_machine):
     assert (despues.comprado, despues.en_almacen) == (D("2200"), D("1200"))
     assert cierra(al_corte, g.obra, HOY)
     assert cierra(despues, g.obra, manana)
+
+
+def test_lo_consumido_por_cada_obra_de_un_almacen_comun_cierra_su_cuadre(g, cabo):
+    """Lo que suma `consumo` de cada una, junto, es lo que falta en el cuadre de cualquiera."""
+    c = cumbres()
+    una, otra = c.etapa_1, c.etapa_2
+    salidas.registrar(una.almacenista, una.insumo("MAT-CEM"), una.muros(1), D("60"), recibe=cabo)
+    salida = salidas.registrar(
+        otra.almacenista, otra.insumo("MAT-CEM"), otra.muros(1), D("52"), recibe=cabo
+    )
+    salidas.devolver(otra.almacenista, salida, D("2"))
+
+    consumieron = libro.consumido([una.obra, otra.obra], al=HOY)
+
+    assert consumieron == {una.obra.pk: D("12300"), otra.obra.pk: D("10250")}
+    assert consumieron == {e.obra.pk: consumido(e.obra, HOY) for e in (una, otra)}
+    cuadre = libro.cuadre(otra.obra, HOY)
+    assert cuadre.comprado - cuadre.en_almacen == sum(consumieron.values())
+    assert libro.consumido([c.fresnos.obra], al=HOY) == {c.fresnos.obra.pk: 0}
+
+
+def test_entro_y_uso_van_por_clave_y_obra_hasta_el_corte(g, cabo, time_machine):
+    c = cumbres()
+    otra = c.etapa_2
+    el_dia(time_machine, HOY + datetime.timedelta(days=1))
+    salidas.registrar(otra.almacenista, otra.insumo("MAT-CEM"), otra.muros(1), D("50"), recibe=cabo)
+
+    def de_otra(al):
+        return libro.entro_y_uso([otra.obra], al=al)
+
+    entro = libro.EntroYUso(D("20"), D("4600"))
+    arena = libro.EntroYUso(D("16"), D("4800"))
+    pk = otra.obra.pk
+    assert de_otra(HOY) == {("MAT-CEM", pk): entro, ("MAT-ARE", pk): arena}
+    assert de_otra(HOY + datetime.timedelta(days=1)) == {
+        ("MAT-CEM", pk): entro + libro.EntroYUso(uso=D("50"), importe_de_lo_que_uso=D("10250")),
+        ("MAT-ARE", pk): arena,
+    }
