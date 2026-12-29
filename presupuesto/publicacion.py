@@ -222,8 +222,9 @@ class ConflictoDeInsumo:
 
     @property
     def cambia_la_unidad(self) -> bool:
-        """Si el archivo trae otra unidad; «jor» y «Jor.» son la misma."""
-        return self.con_el_almacen or not unidad_de_opus.misma(self.insumo.unidad, self.unidad)
+        """De un conflicto en la obra, que ya tiene la clave: si el archivo trae otra unidad; «jor»
+        y «Jor.» son la misma."""
+        return not unidad_de_opus.misma(self.insumo.unidad, self.unidad)
 
     @property
     def unidad_al_conservar(self) -> str:
@@ -244,7 +245,7 @@ class ConflictoDeInsumo:
 
     @property
     def que_se_decide(self) -> str:
-        """Lo que resuelve, para rotularlo: con el almacén solo la unidad."""
+        """Lo que resuelve, para rotularlo y decir que falta: con el almacén solo la unidad."""
         return "unidad" if self.con_el_almacen else "unidad y descripción"
 
     @property
@@ -733,11 +734,13 @@ def publicar(
         volver_a_comparar(archivo, revision)
     resoluciones = resoluciones or {}
     errores = list(revision.errores)
-    sin_resolver = [
-        c.clave for c in revision.conflictos if resoluciones.get(c.clave) not in c.opciones
+    sin_resolver: dict[str, list[str]] = {}
+    for c in revision.conflictos:
+        if resoluciones.get(c.clave) not in c.opciones:
+            sin_resolver.setdefault(c.que_se_decide, []).append(c.clave)
+    errores += [
+        f"Falta decidir la {que} de: {', '.join(claves)}." for que, claves in sin_resolver.items()
     ]
-    if sin_resolver:
-        errores.append("Falta decidir la unidad y descripción de: " + ", ".join(sin_resolver) + ".")
     errores += _errores_de_nivel(revision, nivel_de_lotificacion)
     if errores:
         raise PublicacionRechazada(" ".join(errores))
@@ -922,17 +925,29 @@ def _comparar_los_insumos(
     if _entre_obras is None:
         return list(en_la_obra.values()), []
     recursos = opus.hojas_por_clave()
-    candidatos = [_como_viene(obra, recurso) for recurso in recursos]
+    candidatos = [_como_quedaria(obra, recurso) for recurso in recursos]
     # Y como quedarían las que chocan en la obra si se conserva la suya: tampoco puede ser otra que
     # la del almacén (una clave que no se almacenaba y que el archivo pasa a material).
-    for recurso in recursos:
-        if recurso.clave in en_la_obra:
-            conservado = _como_viene(obra, recurso)
-            conservado.unidad = insumos[recurso.clave].unidad
-            candidatos.append(conservado)
+    candidatos += [
+        _como_quedaria(obra, recurso, unidad=insumos[recurso.clave].unidad)
+        for recurso in recursos
+        if recurso.clave in en_la_obra
+    ]
     choques = {choque.clave: choque for choque in _entre_obras.choques(obra, candidatos)}
-    conflictos: list[ConflictoDeInsumo] = []
-    descripciones: dict[str, OtraDescripcion] = {}
+    conflictos = _con_los_del_almacen(recursos, en_la_obra, insumos, choques)
+    return conflictos, _otras_descripciones(obra, recursos, conflictos, choques)
+
+
+def _con_los_del_almacen(
+    recursos: list[Recurso],
+    en_la_obra: dict[str, ConflictoDeInsumo],
+    insumos: dict[str, Insumo],
+    choques: dict[str, ChoqueEntreObras],
+) -> list[ConflictoDeInsumo]:
+    """Los conflictos `en_la_obra` y los de las claves que llegarían en otra unidad que la del
+    almacén (`choques`), en el orden del archivo; de una que está en los dos, solo el del
+    almacén."""
+    conflictos = []
     for recurso in recursos:
         conflicto, choque = en_la_obra.get(recurso.clave), choques.get(recurso.clave)
         if choque is not None and choque.unidad is not None:
@@ -951,32 +966,42 @@ def _comparar_los_insumos(
             )
         if conflicto is not None:
             conflictos.append(conflicto)
-        if choque is not None and choque.con_otra_descripcion:
-            descripciones[recurso.clave] = OtraDescripcion(
-                recurso.clave, recurso.descripcion, choque.con_otra_descripcion
-            )
-    # Las que conservan la descripción de la obra, que no es la del archivo, se avisan con esa.
+    return conflictos
+
+
+def _otras_descripciones(
+    obra,
+    recursos: list[Recurso],
+    conflictos: list[ConflictoDeInsumo],
+    choques: dict[str, ChoqueEntreObras],
+) -> list[OtraDescripcion]:
+    """Las claves que quedarían con otra descripción que en las demás obras del almacén, en el orden
+    del archivo. La que conserva la descripción de la obra, que no es la del archivo, se vuelve a
+    comparar con esa y se avisa con ella; las demás, como vienen (`choques`)."""
     conservan = {
         c.clave: c
         for c in conflictos
         if c.con_el_almacen and c.descripcion_al_conservar != c.descripcion
     }
     if conservan:
-        quedarian = []
-        for recurso in recursos:
-            if conflicto := conservan.get(recurso.clave):
-                descripciones.pop(recurso.clave, None)
-                insumo = _como_viene(obra, recurso)
-                insumo.unidad = conflicto.unidad_al_conservar
-                insumo.descripcion = conflicto.descripcion_al_conservar
-                quedarian.append(insumo)
-        for choque in _entre_obras.choques(obra, quedarian):
-            if choque.con_otra_descripcion:
-                queda = conservan[choque.clave].descripcion_al_conservar
-                descripciones[choque.clave] = OtraDescripcion(
-                    choque.clave, queda, choque.con_otra_descripcion
-                )
-    return conflictos, [descripciones[r.clave] for r in recursos if r.clave in descripciones]
+        quedarian = [
+            _como_quedaria(
+                obra,
+                recurso,
+                unidad=conservan[recurso.clave].unidad_al_conservar,
+                descripcion=conservan[recurso.clave].descripcion_al_conservar,
+            )
+            for recurso in recursos
+            if recurso.clave in conservan
+        ]
+        al_conservar = {choque.clave: choque for choque in _entre_obras.choques(obra, quedarian)}
+        choques = {c: choque for c, choque in choques.items() if c not in conservan} | al_conservar
+    quedan = {clave: c.descripcion_al_conservar for clave, c in conservan.items()}
+    return [
+        OtraDescripcion(r.clave, quedan.get(r.clave, r.descripcion), choque.con_otra_descripcion)
+        for r in recursos
+        if (choque := choques.get(r.clave)) and choque.con_otra_descripcion
+    ]
 
 
 def _conflictos_en_la_obra(
@@ -1069,10 +1094,11 @@ def _escribir_explosion(
 _CAMPOS_DE_INSUMO = ("descripcion", "unidad", "tipo", "naturaleza", "costo")
 
 
-def _como_viene(obra, recurso: Recurso) -> Insumo:
-    """El insumo de la obra como lo trae el archivo, sin guardar."""
+def _como_quedaria(obra, recurso: Recurso, **conserva: str) -> Insumo:
+    """El insumo de la obra como lo trae el archivo, sin guardar; con lo que `conserva` (`unidad`,
+    `descripcion`) en lugar de lo del archivo."""
     datos = {campo: getattr(recurso, campo) for campo in _CAMPOS_DE_INSUMO}
-    return Insumo(obra=obra, clave=recurso.clave, **datos)
+    return Insumo(obra=obra, clave=recurso.clave, **datos | conserva)
 
 
 def _insumos_de_la_obra(

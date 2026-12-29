@@ -31,7 +31,7 @@ def ines():
 
 
 @pytest.fixture
-def cumbres():
+def almacen_de_etapa_1():
     """Etapa 1 con 100 bultos de cemento, en su almacén."""
     etapa_1 = crear_obra("Cumbres Etapa 1")
     libro.registrar_entrada(
@@ -45,7 +45,7 @@ def cumbres():
 
 
 @pytest.fixture
-def g(cumbres):
+def g(almacen_de_etapa_1):
     return arboleda(obra="Cumbres Etapa 2")
 
 
@@ -73,7 +73,7 @@ def recibir(g, pedido, archivos_en_memoria):
 
 @pytest.mark.django_db
 def test_con_presupuesto_requisicion_pedido_sin_recibir_y_compras_previas_si_se_conecta(
-    cumbres, g, pedido, ines
+    almacen_de_etapa_1, g, pedido, ines
 ):
     previas.guardar(
         g.compras,
@@ -89,56 +89,60 @@ def test_con_presupuesto_requisicion_pedido_sin_recibir_y_compras_previas_si_se_
     assert Requisicion.objects.filter(obra=g.obra).exists()
     assert CompraPrevia.objects.filter(obra=g.obra).exists()
 
-    assert almacenes.conectar(ines, g.obra, cumbres) is True
+    assert almacenes.conectar(ines, g.obra, almacen_de_etapa_1) is True
 
-    assert almacenes.de(g.obra) == cumbres
+    assert almacenes.de(g.obra) == almacen_de_etapa_1
     assert libro.existencia(g.insumo("MAT-CEM")) == D("100")
 
 
 @pytest.mark.django_db
-def test_una_recepcion_ya_devuelta_completa_no_deja_conectarla(cumbres, g, recibir, ines):
+def test_una_recepcion_ya_devuelta_completa_no_deja_conectarla(
+    almacen_de_etapa_1, g, recibir, ines
+):
     recepcion = recibir()
     (recibido,) = recepcion.renglones.all()
     devoluciones.devolver(g.compras, recepcion, {recibido: D("20")}, motivo="Llegó mojado")
     assert libro.existencia(g.insumo("MAT-CEM")) == D("0")
 
     with pytest.raises(almacenes.AlmacenRechazado) as rechazo:
-        almacenes.conectar(ines, g.obra, cumbres)
+        almacenes.conectar(ines, g.obra, almacen_de_etapa_1)
 
     assert str(rechazo.value) == YA_TIENE
-    assert almacenes.de(g.obra) != cumbres
+    assert almacenes.de(g.obra) != almacen_de_etapa_1
 
 
 @a_la_vez
 def test_la_recepcion_que_espera_a_conectar_deja_los_20_en_cumbres(
-    cumbres, g, recibir, ines, monkeypatch
+    almacen_de_etapa_1, g, recibir, ines, monkeypatch
 ):
     detenida = hilos.detener(monkeypatch, historial, "registrar")
 
     conecta, recibe = hilos.la_segunda_espera(
-        detenida, lambda: almacenes.conectar(ines, g.obra, cumbres), recibir
+        detenida, lambda: almacenes.conectar(ines, g.obra, almacen_de_etapa_1), recibir
     )
 
     assert conecta.resultado() is True
     recibe.resultado()
-    assert almacenes.de(g.obra) == cumbres
+    assert almacenes.de(g.obra) == almacen_de_etapa_1
     assert libro.existencia(g.insumo("MAT-CEM")) == D("120")
     _ningun_material_sin_obras()
 
 
 @a_la_vez
-def test_la_recepcion_que_entra_primero_impide_conectar(cumbres, g, recibir, ines, monkeypatch):
+def test_la_recepcion_que_entra_primero_impide_conectar(
+    almacen_de_etapa_1, g, recibir, ines, monkeypatch
+):
     detenida = hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
 
     recibe, conecta = hilos.la_segunda_espera(
-        detenida, recibir, lambda: almacenes.conectar(ines, g.obra, cumbres)
+        detenida, recibir, lambda: almacenes.conectar(ines, g.obra, almacen_de_etapa_1)
     )
 
     recibe.resultado()
     with pytest.raises(almacenes.AlmacenRechazado) as rechazo:
         conecta.resultado()
     assert str(rechazo.value) == YA_TIENE
-    assert almacenes.de(g.obra) != cumbres
+    assert almacenes.de(g.obra) != almacen_de_etapa_1
     assert libro.existencia(g.insumo("MAT-CEM")) == D("20")
     _ningun_material_sin_obras()
 

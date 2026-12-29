@@ -8,9 +8,9 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import almacenes, libro
+from almacen import almacenes
 from almacen.tests.almacen_comun import compartir
-from almacen.unidades import Cantidad
+from almacen.tests.test_salidas import entra
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from presupuesto import publicacion
 from presupuesto.models import Insumo, Presupuesto, TipoRecurso, Version
@@ -102,16 +102,6 @@ def _sin_nada_que_decir(pagina: str) -> None:
     assert 'name="resolucion-' not in elemento(pagina, "[data-publicar]")
 
 
-def _entra(insumo, cantidad="5") -> None:
-    libro.registrar_entrada(
-        insumo,
-        Cantidad(D(cantidad)),
-        costo_unitario=D("200"),
-        origen=insumo.obra,
-        quien=crear_usuario(f"almacenista-{insumo.pk}"),
-    )
-
-
 # ───── Otra unidad ─────
 
 
@@ -138,9 +128,7 @@ def test_otra_unidad_que_en_el_almacen_solo_ofrece_conservar_la_del_almacen(
     url = reverse("presupuesto:revisar", args=[archivo.pk])
     urbanizacion = {"tipo": "urbanizacion"}
     rechazada = client.post(url, urbanizacion)
-    assert "Falta decidir la unidad y descripción de: MAT-CEM." in elemento(
-        rechazada.text, "[data-publicar]"
-    )
+    assert "Falta decidir la unidad de: MAT-CEM." in elemento(rechazada.text, "[data-publicar]")
     assert not Version.objects.filter(presupuesto__obra=etapa_2).exists()
 
     publicada = client.post(url, {**urbanizacion, "resolucion-MAT-CEM": CONSERVAR_EL_BULTO})
@@ -228,7 +216,7 @@ def test_la_clave_que_no_se_almacena_en_ninguna_obra_cuenta_si_ya_se_movio(sube,
     Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(tipo=TipoRecurso.MANO_DE_OBRA)
     assert revisar(archivo).conflictos == []
 
-    _entra(_insumo(etapa_1))
+    entra(_insumo(etapa_1), "5", crear_usuario("tomas"))
 
     [conflicto] = revisar(archivo).conflictos
     assert (conflicto.clave, conflicto.unidad_del_almacen) == ("MAT-CEM", "bulto")
@@ -305,7 +293,7 @@ def test_la_unidad_del_almacen_es_la_de_lo_que_ya_se_movio(sube, etapa_1, etapa_
     Otra versión de Etapa 2 en bulto no choca, y en saco se conserva el bulto, no la HR."""
     publicar(*_con_quien(sube(etapa_2)))
     Insumo.objects.filter(pk=_insumo(etapa_1).pk).update(tipo=TipoRecurso.MANO_DE_OBRA, unidad="HR")
-    _entra(_insumo(etapa_2))
+    entra(_insumo(etapa_2), "5", crear_usuario("tomas"))
 
     assert revisar(sube(etapa_2)).conflictos == []
     [conflicto] = revisar(sube(etapa_2, cemento=EN_SACO)).conflictos
@@ -320,7 +308,7 @@ def test_lo_que_ya_se_movio_fija_la_unidad_aunque_ninguna_otra_obra_tenga_la_cla
     archivo = sube(etapa_1, cemento=EN_SACO)
     assert revisar(archivo).conflictos == []  # sin moverlo, es una modificación en Opus
 
-    _entra(_insumo(etapa_1))
+    entra(_insumo(etapa_1), "5", crear_usuario("tomas"))
 
     pagina = abre(archivo)
     (fila,) = elementos(pagina, "[data-conflicto-con-el-almacen]")
@@ -484,6 +472,23 @@ def test_si_choca_tambien_dentro_de_la_obra_manda_el_almacen(abre, sube, etapa_2
     assert _insumo(etapa_2).unidad == "bulto"
 
 
+def test_el_rechazo_dice_de_cada_clave_lo_que_falta_decidir(abre, sube, etapa_2):
+    """Del cemento, en otra unidad que en el almacén, solo la unidad; de la varilla, con otra
+    descripción que en otro presupuesto de la obra, también la descripción."""
+    publicar(*_con_quien(sube(etapa_2)))
+    corrugada = {**EN_TON, "Descripcion": "Varilla corrugada"}
+    archivo = sube(etapa_2, de_otro_archivo(**recursos(cemento=EN_SACO, varilla=corrugada)))
+
+    formulario = elemento(abre(archivo), "[data-publicar]")
+    assert "MAT-CEM: unidad:<" in formulario
+    assert "MAT-VAR: unidad y descripción:<" in formulario
+    with pytest.raises(PublicacionRechazada) as rechazo:
+        publicar(*_con_quien(archivo))
+    assert str(rechazo.value) == (
+        "Falta decidir la unidad de: MAT-CEM. Falta decidir la unidad y descripción de: MAT-VAR."
+    )
+
+
 @pytest.mark.parametrize(("resolucion", "queda"), [("obra", "bulto"), ("archivo", "saco")])
 def test_en_una_obra_que_no_comparte_el_mismo_choque_ofrece_las_dos(
     abre, sube, cumbres, resolucion, queda
@@ -560,7 +565,7 @@ def test_el_conflicto_que_aparece_al_publicar_se_rechaza_y_la_pagina_lo_ofrece(
     assert rechazada.status_code == 200
     assert elementos(rechazada.text, "[data-conflicto-con-el-almacen=MAT-CEM]")
     formulario = elemento(rechazada.text, "[data-publicar]")
-    assert "Falta decidir la unidad y descripción de: MAT-CEM." in formulario
+    assert "Falta decidir la unidad de: MAT-CEM." in formulario
     assert "Conservar la del almacén (bulto)" in formulario
     assert 'value="Prototipo A"' in formulario  # lo que ya había escrito sigue
     assert not Presupuesto.objects.filter(obra=etapa_2).exists()

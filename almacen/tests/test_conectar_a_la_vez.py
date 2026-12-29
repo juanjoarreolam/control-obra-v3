@@ -9,6 +9,7 @@ import contextlib
 from decimal import Decimal as D
 
 import pytest
+from django.db import transaction
 
 from almacen import almacenes, conteos, libro, traspasos
 from almacen.models import Almacen, Conteo, Movimiento
@@ -291,6 +292,28 @@ def test_conectar_a_b_y_b_a_a_a_la_vez_deja_una_sola_de_las_dos(etapa_2, ines, a
     with pytest.raises(almacenes.AlmacenRechazado, match="«Cumbres Etapa 2» ya no existe"):
         otra.resultado()
     assert almacenes.de(etapa_2) == almacenes.de(fresnos) == suyo
+    _todo_en_su_lugar()
+
+
+@pytest.mark.parametrize("deja_el_de_menor_pk", [False, True])
+def test_conectar_toma_los_dos_almacenes_por_pk_sea_cual_sea_el_que_deja(
+    etapa_2, ines, deja_el_de_menor_pk
+):
+    """Por eso A→B y B→A a la vez no se traban: los dos esperan en el de menor pk, sin tener el que
+    el otro necesita."""
+    fresnos = crear_obra("Los Fresnos")
+    menor, mayor = almacenes.de(etapa_2), almacenes.de(fresnos)
+    assert menor.pk < mayor.pk
+    obra, al_de = (etapa_2, fresnos) if deja_el_de_menor_pk else (fresnos, etapa_2)
+
+    with transaction.atomic():
+        Almacen.objects.select_for_update().get(pk=menor.pk)
+        conecta = hilos.en_otro_hilo(_conecta(ines, obra, al_de))
+        hilos.esperan_un_candado(1)
+        # Mientras espera, el otro está libre: si ya lo tuviera, esto fallaría sin esperar.
+        Almacen.objects.select_for_update(nowait=True).get(pk=mayor.pk)
+
+    assert conecta.resultado() is True
     _todo_en_su_lugar()
 
 
