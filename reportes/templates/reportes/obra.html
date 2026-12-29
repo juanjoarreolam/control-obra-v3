@@ -75,7 +75,7 @@
     </div>
 
     <aside class="hoja__lado" aria-label="{% if notas.cuadre %}Cuadre del almacén{% else %}Pagado de pedidos{% endif %}{% if notas.bolsa %}, bolsa{% endif %} y nómina">
-      {% if notas.cuadre %}<section class="lado__bloque" aria-labelledby="cuadre">
+      {% if notas.cuadre %}<section class="lado__bloque" aria-labelledby="cuadre"{% if notas.cuadre.de %} data-cuadre-comun{% endif %}>
         <h2 id="cuadre">{{ notas.cuadre.titulo }}</h2>{% if notas.cuadre.de %}
         <p class="tenue" data-almacen-del-cuadre>{{ notas.cuadre.de }}</p>{% endif %}
         <dl class="propiedades" data-cuadre>

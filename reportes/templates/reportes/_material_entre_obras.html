@@ -14,7 +14,7 @@
                   {% for renglon in del_insumo.renglones %}
                     {% with unidad=renglon.insumo.unidad %}
                       <tr data-obra="{{ renglon.obra.pk }}">
-                        <td class="costo__que">{{ renglon.obra.nombre }}{% if renglon.insumo.descripcion != del_insumo.insumo.descripcion %}<br><span class="tenue">{{ renglon.insumo.descripcion }}</span>{% endif %}</td>
+                        <td class="costo__que"><span data-de-la-obra>{{ renglon.obra.nombre }}</span>{% if renglon.insumo.descripcion != del_insumo.insumo.descripcion %}<br><span class="tenue">{{ renglon.insumo.descripcion }}</span>{% endif %}</td>
                         <td class="numero" data-etiqueta="Entró" data-entro>{{ renglon.entro|cifra }} {{ unidad }}<br><span class="tenue">{{ renglon.importe_de_lo_que_entro|pesos }}</span></td>
                         <td class="numero" data-etiqueta="Usó" data-uso>{{ renglon.uso|cifra }} {{ unidad }}<br><span class="tenue">{{ renglon.importe_de_lo_que_uso|pesos }}</span></td>
                         <td class="numero" data-etiqueta="Tomó" data-tomo>{% if renglon.tomo %}<strong>{{ renglon.tomo|cifra }} {{ unidad }}</strong><br>{{ renglon.importe_de_lo_que_tomo|pesos }}{% else %}<span class="tenue">No tomó</span>{% endif %}</td>

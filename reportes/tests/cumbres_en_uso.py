@@ -12,9 +12,11 @@ from django.contrib.auth import get_user_model
 from almacen import ajustes, salidas, traspasos
 from almacen.models import MotivoDeAjuste
 from almacen.tests.inventario_inicial import direccion_de
+from compras import pagos
+from compras.models import Pedido
 from compras.tests.cumbres import CEMENTO, Etapa, cumbres
 from obras.models import Obra
-from obras.tests.utiles import crear_usuario
+from obras.tests.utiles import asignar, crear_usuario
 from reportes import costo
 
 HOY = datetime.date(2026, 10, 20)
@@ -52,6 +54,14 @@ def manda(de: Etapa, a: Etapa, cantidad: str, clave: str = CEMENTO) -> None:
     )
     (renglon,) = traspaso.renglones.all()
     traspasos.recibir(a.almacenista, traspaso, {renglon: D(cantidad)})
+
+
+def paga(e: Etapa, monto: str) -> None:
+    """Un pago sin factura, con IVA, del primer pedido de la obra."""
+    contabilidad = crear_usuario(f"contabilidad-{e.obra.pk}")
+    asignar(contabilidad, "contabilidad", e.obra)
+    pedido = Pedido.objects.filter(obra=e.obra).earliest("pk")
+    pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D(monto), referencia="SPEI")
 
 
 def reporte(e: Etapa, al: datetime.date = HOY) -> costo.DeLaObra:
