@@ -20,12 +20,22 @@ def compartir(obra, *otras) -> Almacen:
     return almacen
 
 
+def surtir_cumbres(etapa_1: ObraConAlmacen, etapa_2: ObraConAlmacen) -> Almacen:
+    """«Cumbres» surte a las dos, con 120 bulto de cemento a $205.00: 100 a $200 que recibió Etapa 1
+    y 20 a $230 que recibió Etapa 2."""
+    almacen = compartir(etapa_1.obra, etapa_2.obra)
+    almacen.nombre = "Cumbres"
+    almacen.save()
+    etapa_1.entra("MAT-CEM", "100", costo="200")
+    etapa_2.entra("MAT-CEM", "20", costo="230")
+    return almacen
+
+
 @dataclass
 class Cumbres:
-    """«Cumbres» surte a Etapa 1 y Etapa 2, con 120 bulto de cemento a $205.00 (100 a $200 que
-    recibió Etapa 1 y 20 a $230 que recibió Etapa 2) y 16 m3 de arena que recibió Etapa 2; «Los
-    Fresnos» tiene el suyo. Ana solicita ajustes solo en Etapa 1; Raúl los autoriza en las dos y
-    Rosa, solo en Etapa 2: ninguno ve costos."""
+    """«Cumbres» surte a Etapa 1 y Etapa 2, con 120 bulto de cemento a $205.00 (`surtir_cumbres`) y
+    16 m3 de arena que recibió Etapa 2; «Los Fresnos» tiene el suyo. Ana solicita ajustes solo en
+    Etapa 1; Raúl los autoriza en las dos y Rosa, solo en Etapa 2: ninguno ve costos."""
 
     almacen: Almacen
     etapa_1: ObraConAlmacen
@@ -44,11 +54,7 @@ class Cumbres:
 def cumbres() -> Cumbres:
     etapa_1, etapa_2 = obra_con_almacen("Cumbres Etapa 1"), obra_con_almacen("Cumbres Etapa 2")
     fresnos = obra_con_almacen("Los Fresnos")
-    almacen = compartir(etapa_1.obra, etapa_2.obra)
-    almacen.nombre = "Cumbres"
-    almacen.save()
-    etapa_1.entra("MAT-CEM", "100", costo="200")
-    etapa_2.entra("MAT-CEM", "20", costo="230")
+    almacen = surtir_cumbres(etapa_1, etapa_2)
     etapa_2.entra("MAT-ARE", "16", costo="300")
     admin = crear_administrador()
     ana, raul, rosa = (crear_usuario(nombre) for nombre in ("ana", "raul", "rosa"))

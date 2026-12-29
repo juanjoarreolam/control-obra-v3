@@ -12,7 +12,7 @@ from django.db import transaction
 from django.urls import reverse
 
 from almacen import almacenes, libro, unidades
-from almacen.models import Almacen, ObraDelAlmacen
+from almacen.models import Almacen
 from compras import cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras import propuestas as de_compras
 from compras.cotizaciones import Precio
@@ -43,9 +43,9 @@ def _obra(nombre: str, sufijo: str):
 
 
 def _surte_tambien_a(obra, otra) -> None:
-    """El almacén de `obra` surte desde ahora también a `otra`: le mueve la liga a mano."""
-    almacen = almacenes.de(obra)
-    ObraDelAlmacen.objects.filter(obra=otra).update(almacen=almacen)
+    """Desde ahora el almacén de `obra` surte también a `otra`, que aún no mueve material."""
+    admin = crear_administrador(f"admin-de-{otra.pk}")
+    assert almacenes.conectar(admin, otra, almacenes.de(obra))
 
 
 @pytest.fixture
@@ -236,6 +236,14 @@ def test_cada_insumo_dice_lo_suyo_y_sin_existencia_lo_dice(client, etapa_1, etap
     assert nota("EQ-REV") == "Hoy no hay existencia en el almacén común. La propuesta no la resta."
 
 
+def test_con_1_bulto_lo_dice_en_singular(client, etapa_1, etapa_2):
+    _entran(etapa_1, "1")
+
+    assert _nota(_pagina(client, etapa_2, _generar(etapa_2))) == (
+        "Hay 1 bulto en el almacén común: no se restó."
+    )
+
+
 def test_una_existencia_que_se_lee_como_cero_dice_que_no_hay(client, etapa_1, etapa_2):
     # Un resto de convertir unidades, menor que los decimales de la pantalla, se leería «Hay 0».
     _entran(etapa_1, "0.00004")
@@ -348,8 +356,8 @@ def test_la_propuesta_de_la_obra_que_se_separa_sigue_diciendo_la_verdad(client, 
     _entran(etapa_1, "50")
     propuesta = _generar(etapa_2)
 
-    aparte = Almacen.objects.create(nombre="Cumbres Etapa 2 aparte")
-    ObraDelAlmacen.objects.filter(obra=etapa_2.obra).update(almacen=aparte)
+    comun = almacenes.de(etapa_2.obra)
+    assert almacenes.separar(crear_administrador("ines"), etapa_2.obra, comun)
 
     # Su almacén ya no es común, y es otro; la existencia sigue sin haberse restado.
     assert _nota(_pagina(client, etapa_2, propuesta)) == (
@@ -374,7 +382,6 @@ def test_la_propuesta_de_la_obra_que_se_separa_sigue_diciendo_la_verdad(client, 
 def test_conectar_la_obra_mientras_se_genera_espera_a_la_propuesta(monkeypatch, etapa_1):
     _entran(etapa_1, "50")
     sola = _obra("Cumbres Etapa 2", "-2")
-    _entran(sola, "5")
 
     # Se detiene en cuanto pregunta si la obra comparte, y todavía no.
     detenida = hilos.detener(monkeypatch, almacenes, "comun")
@@ -384,8 +391,8 @@ def test_conectar_la_obra_mientras_se_genera_espera_a_la_propuesta(monkeypatch, 
     propuesta = genera.resultado()
     conecta.resultado()
 
-    # La de antes de conectarla: restó los 5 suyos y no los 50 del almacén común.
-    assert _propone(propuesta) == {"MAT-CEM": D("75"), **LO_DEMAS}
+    # La de antes de conectarla: restó lo suyo, que es nada, y no los 50 del almacén común.
+    assert _propone(propuesta) == {"MAT-CEM": D("80"), **LO_DEMAS}
     assert de_compras.sin_restar(propuesta, sola.insumo("MAT-CEM")) is None
     assert almacenes.de(sola.obra) == almacenes.de(etapa_1.obra)
 
@@ -403,7 +410,7 @@ def test_generar_mientras_se_conecta_la_obra_espera_y_ya_no_resta(etapa_1):
 
     assert _propone(propuesta) == {"MAT-CEM": D("80"), **LO_DEMAS}
     assert de_compras.sin_restar(propuesta, sola.insumo("MAT-CEM")) == de_compras.SinRestar(
-        D("50"), comun=True
+        D("50"), "bulto", comun=True
     )
 
 
@@ -422,17 +429,15 @@ def test_el_programa_de_suministros_ensena_la_existencia_comun_y_lo_dice(
 
     def existencia(g, html: str) -> str:
         fila = elemento(html, f"[data-insumo={g.insumo('MAT-CEM').pk}]")
-        return (
-            "<dt>Existencia</dt><dd>" + fila.split("<dt>Existencia</dt><dd>")[1].split("</dl>")[0]
-        )
+        return texto(elemento(fila, "[data-existencia]"))
 
     for etapa in (etapa_1, etapa_2):
         html = suministros(etapa)
-        assert existencia(etapa, html) == "<dt>Existencia</dt><dd>50 bulto</dd>"
+        assert existencia(etapa, html) == "Existencia 50 bulto"
         assert texto(elemento(html, NOTA_DE_SUMINISTROS)) == (
             "La existencia es la del almacén común, la misma para todas sus obras: al generar la "
             "requisición propuesta no se resta."
         )
     html = suministros(fresnos)
-    assert existencia(fresnos, html) == "<dt>Existencia</dt><dd>35 bulto</dd>"
+    assert existencia(fresnos, html) == "Existencia 35 bulto"
     assert not elementos(html, NOTA_DE_SUMINISTROS) and "común" not in html

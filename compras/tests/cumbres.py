@@ -1,6 +1,6 @@
-"""«Cumbres», el almacén que surte a varias etapas, para probar su inventario inicial por el camino
-de siempre: las compras previas se capturan en compras, el material llega con su pedido y el conteo
-se abre, se cuenta, se envía y se autoriza.
+"""«Cumbres», el almacén que surte a varias etapas, para probarlo por el camino de siempre: el
+material llega con su pedido, las compras previas se capturan en compras y el inventario inicial se
+abre, se cuenta, se envía y se autoriza.
 
 Cada etapa es la obra sintética: el cemento (MAT-CEM) va en bulto a $200.00 de Opus y la arena
 (MAT-ARE) en m3 a $300.00. Todas en curso y sin movimientos."""
@@ -9,14 +9,13 @@ import datetime
 from dataclasses import dataclass
 from decimal import Decimal as D
 
-import archivos
 from almacen import almacenes, conteos, libro, traspasos, unidades
 from almacen.models import Conteo, EstadoDeConteo, ParteDeAjuste
 from almacen.tests.inventario_inicial import direccion_de
-from compras import cotizaciones, empresas, pedidos, previas, proveedores, recepciones
+from compras import cotizaciones, empresas, pedidos, previas, proveedores
 from compras.cotizaciones import Precio
-from compras.models import Empresa
-from compras.tests.utiles import Arboleda, arboleda, requisitar
+from compras.models import Empresa, Pedido
+from compras.tests.utiles import Arboleda, arboleda, recibido_entero, requisitar
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto.models import Insumo
 
@@ -37,28 +36,29 @@ class Etapa(Arboleda):
         datos = {"clave": clave, "cantidad": cantidad, "unidad": UNIDADES[clave], "precio": precio}
         return previas.guardar(self.compras, self.obra, {**datos, "fecha": EN_AGOSTO, **campos})
 
-    def recibe(self, cantidad: str, precio: str, clave=ARENA, *, bucket, directo=False):
-        """Pide `cantidad` a `precio` sin IVA y llega completa; la recepción."""
-        insumo = self.insumo(clave)
+    def pide(self, precios: dict[str, str], *renglones: tuple) -> Pedido:
+        """Requisita cada (partida, clave, cantidad) de `renglones` y se los pide a Cemex, que los
+        cotiza a `precios` ({clave: precio sin IVA})."""
         robledo = Empresa.objects.filter(clave="CA").first() or empresas.dar_de_alta(
             self.compras, "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
         )
         cemex = proveedores.obtener_o_dar_de_alta(self.compras, "Cemex")
-        requisitar(self, (self.muros(1), clave, cantidad))
-        cotizaciones.capturar(self.compras, self.obra, cemex, [Precio(insumo, D(precio))])
-        pedido = pedidos.crear(
+        requisitar(self, *renglones)
+        cotizados = [Precio(self.insumo(clave), D(precio)) for clave, precio in precios.items()]
+        cotizaciones.capturar(self.compras, self.obra, cemex, cotizados)
+        return pedidos.crear(
             self.compras, self.obra, cemex, robledo, pedidos.propuesta(self.obra, cemex)
         )
-        subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(FOTO))
-        bucket.subir(subida.url, FOTO, subida.cabeceras)
-        (renglon,) = pedido.renglones.all()
-        return recepciones.recibir(
-            self.almacenista,
-            pedido,
-            {renglon: D(cantidad)},
-            ficha_de_la_foto=subida.ficha,
-            directo_al_frente=[renglon] if directo else (),
-        )
+
+    def le_llega(self, pedido: Pedido, *, bucket, directo=False):
+        """El pedido completo, al almacén o, si es `directo`, al frente; la recepción."""
+        al_frente = pedido.renglones.all() if directo else ()
+        return recibido_entero(self.almacenista, pedido, bucket, FOTO, directo_al_frente=al_frente)
+
+    def recibe(self, cantidad: str, precio: str, clave=ARENA, *, bucket, directo=False):
+        """Pide `cantidad` a `precio` sin IVA para Muros y llega completa; la recepción."""
+        pedido = self.pide({clave: precio}, (self.muros(1), clave, cantidad))
+        return self.le_llega(pedido, bucket=bucket, directo=directo)
 
     def tiene(self, clave: str, unidad: str, costo: str) -> Insumo:
         """Un insumo más del catálogo de la obra, con su costo de Opus."""
@@ -84,9 +84,9 @@ class Etapa(Arboleda):
         )
 
 
-def etapa(nombre: str) -> Etapa:
+def etapa(nombre: str, **opciones_de_publicar) -> Etapa:
     sufijo = f"-{nombre.lower().replace(' ', '-')}"
-    g = arboleda(obra=nombre, sufijo=sufijo)
+    g = arboleda(obra=nombre, sufijo=sufijo, **opciones_de_publicar)
     almacenista = crear_usuario(f"almacenista{sufijo}")
     asignar(almacenista, "almacenista", g.obra)
     return Etapa(g.obra, g.presupuesto, g.residente, g.compras, g.direccion, almacenista)

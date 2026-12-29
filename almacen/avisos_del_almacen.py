@@ -1,4 +1,5 @@
-"""Avisos de lo que es del almacén y no de una obra: un ajuste, un conteo.
+"""Avisos de lo que es del almacén y no de una obra: un ajuste, un conteo, el faltante de un
+traspaso.
 
     from almacen import avisos_del_almacen
 

@@ -426,9 +426,9 @@ si no, se rechaza en su fila (`compras.libro_de_previas`, `compras.previas`).
   `saldo.DESCUENTOS`). Sin ella quedan a nivel obra: la captura de la requisición muestra el
   **saldo de la obra** del insumo (`saldo.de_la_obra`: explosión de todo el presupuesto −
   requisitado − compras previas) y avisa cuando se agota.
-- `previas.precio_por_insumo(obra)`: su precio promedio por unidad de Opus, para el inventario
-  inicial y el costo real. `previas.por_obra_y_clave(obras)`: cuánto compró cada obra de cada
-  clave y por cuánto, para repartirlo entre varias.
+- `previas.por_obra_y_clave(obras)`: cuánto compró cada obra de cada clave, en unidad de Opus, y
+  por cuánto. El sobrante del inventario inicial entra a su precio promedio y se reparte entre las
+  obras por su cantidad.
 
 ### Bolsa de la obra
 
@@ -1012,12 +1012,14 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   solo a ella (`almacen.almacenes`, avisado por la señal del alta y por `obras.parametros.renombrada`:
   `obras` no conoce el almacén). En **Administración › Almacenes**, quien administra obras le cambia
   el nombre, conecta una obra al almacén de otra o la separa: solo la que no tiene historia en su
-  almacén (`almacenes.con_historia`), sin un conteo abierto en los que participan, sin un ajuste por
-  autorizar en el que deja, de alguien que solo tiene rol en ella, y con cada clave en la misma
-  unidad de Opus. Todo se revisa con la liga de la obra y los almacenes tomados
-  (ADR 0010). El almacén que se queda sin obras se borra. Una obra creada con `bulk_create`, que no
-  manda señales, pide el suyo con `almacenes.nace_con`; la que se quede sin él lo recibe al mover
-  material por primera vez.
+  almacén (`almacenes.con_historia`), sin un conteo abierto en los que participan, sin un traspaso
+  en tránsito que se haya enviado desde ella (`almacenes.con_traspaso_en_camino`), sin un ajuste por
+  autorizar en el que deja, de alguien que solo tiene rol en ella, y, para conectarla, con cada clave
+  en la misma unidad de Opus. Si trae una clave con otra descripción, no la detiene: la pantalla
+  enseña las dos y se conecta al confirmarlo. Todo se revisa con la liga de la obra y los almacenes
+  tomados (ADR 0010). El almacén que se queda sin obras se borra. Una obra creada con `bulk_create`,
+  que no manda señales, pide el suyo con `almacenes.nace_con`; la que se quede sin él lo recibe al
+  mover material por primera vez.
 - Lo recibido de una requisición entra a las **existencias** del almacén que surte a la obra en
   unidad de Opus (el libro convierte), al precio sin IVA por unidad de Opus; lo de la bolsa no entra.
   Si el almacén surte a varias obras, entra a la existencia común y mueve el costo promedio común, y
@@ -1061,8 +1063,9 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   apartada antes con `libro.apartar_claves`), los ajustes y el
   conteo físico (con los insumos de sus diferencias; sus ajustes se unen a ella), la recepción
   (después del pedido) y la devolución a proveedor (que regresa lo comprometido dentro). Es la
-  única que bloquea existencias e insumos; los `registrar_*` del libro son atajos de un insumo para las
-  pruebas.
+  única que bloquea existencias. Los insumos los bloquea también, fuera de ella, quien publica un
+  presupuesto: los que pasarían a otra unidad (`libro.bloquear_para_publicar`). Los `registrar_*` del
+  libro son atajos de un insumo para las pruebas.
 - La cantidad de un movimiento va en su unidad: el valor `almacen.unidades.Cantidad` (cantidad,
   unidad y factor; la unidad de Opus es una más, con factor 1, y vacía en el traspaso) convierte
   a unidad de Opus y de regreso, HALF_UP a diez decimales, y lo parcial por acumulados
@@ -1142,8 +1145,9 @@ registra.
   cubre salvo el residuo de convertir, que nunca pasa de 0.00005 de esa unidad ni de la de Opus
   (60 PZA de «1 PZA = 0.1666666667 M2», 10.000000002 M2, con 10 M2; 60.0001 PZA se rechazan), se
   la lleva toda y la deja en cero, y guarda lo que salió. Igual el envío a varias
-  partidas (la última se lleva lo que queda), «Enviar a otra obra» (si llega todo, el destino
-  recibe lo que salió), el ajuste en menos y la devolución a proveedor; devolver al almacén todo
+  partidas (la última se lleva lo que queda), «Enviar a otra obra», que en un almacén que surte a
+  varias se llama «Enviar a otro almacén» (si llega todo, el destino recibe lo que salió), el ajuste
+  en menos y la devolución a proveedor; devolver al almacén todo
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
@@ -1280,13 +1284,11 @@ diferencia es de ella y no se dice nada de esto.
 
 - El **faltante** es consumo previo al conteo: sale al costo promedio, cargado a la obra sin
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
-  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
-  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
-  registra ese precio y lo que compró cada obra en su `AppConfig.ready`
-  (`conteos.registrar_precios_previos` y `registrar_compras_previas`), porque
-  `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
-  reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
-  cuando sale (ADR 0016).
+  ponderado) o, si no las tiene, al costo de Opus; a ese precio lo ve quien lo autoriza
+  (`ajustes.importes(..., costo_de_sobrante=...)`). `compras` registra en su `AppConfig.ready` lo
+  que compró cada obra y por cuánto (`conteos.registrar_compras_previas`), porque `almacen` no la
+  conoce. En un insumo con compras previas el sobrante era de ellas: el reporte de costo se lo
+  descuenta, al importe con que entró y hasta lo comprado, y lo cuenta cuando sale (ADR 0016).
 - La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
   diferencias). Desde entonces toda salida se registra: no hay otro para esas obras, y un
   faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las

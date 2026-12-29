@@ -150,7 +150,7 @@ def test_la_publicacion_en_otra_unidad_que_espera_a_la_salida_se_rechaza(
     sale, publica = hilos.la_segunda_espera(al_dar_de_alta, _saca(c, "40"), publica_en_millar)
 
     assert sale.resultado().insumo.unidad == "pza"
-    with pytest.raises(publicacion.PublicacionRechazada, match="descripción de: MAT-TAB"):
+    with pytest.raises(publicacion.PublicacionRechazada, match="la unidad de: MAT-TAB"):
         publica.resultado()
     assert set(Insumo.objects.filter(clave=TABIQUE).values_list("unidad", flat=True)) == {"pza"}
     assert libro.existencia(c.tabique) == D("460")

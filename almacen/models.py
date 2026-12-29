@@ -394,7 +394,8 @@ class Traspaso(models.Model):
 
     `enviado_desde`: la obra del origen desde la que se envió. Mientras está en tránsito, esa obra
     no cambia de almacén (`almacenes.con_traspaso_en_camino`): quien lo envió dejaría de verlo y de
-    enterarse del faltante.
+    enterarse del faltante. Su columna admite ir vacía desde la migración 0030, pero ninguna lo
+    está: `traspasos.enviar` siempre la escribe.
 
     Los almacenes no van en `origen_id` y `destino_id`, que guardaban la obra: así la versión que
     las escribía no puede dejar una obra donde va un almacén. `origen_id` es hoy la de

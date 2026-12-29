@@ -17,7 +17,7 @@ from django.utils import timezone
 
 import archivos
 from almacen import ajustes, almacenes, conteos, libro, traspasos, unidades
-from almacen.models import MotivoDeAjuste, ObraDelAlmacen
+from almacen.models import MotivoDeAjuste
 from almacen.unidades import Cantidad
 from avance import saldo_inicial
 from avance.tests.utiles import el_maistro
@@ -1062,12 +1062,22 @@ def test_la_unidad_que_ya_no_aplica_en_la_obra_del_alta_liga_a_una_obra_donde_ap
     assert "Unidad nueva por revisar" not in {p.que for p in pendientes.de(admin)}
 
 
+def test_la_unidad_que_ya_no_aplica_en_ninguna_obra_liga_a_la_del_alta(g, fresnos, admin):
+    costal = unidades.definir(fresnos.compras, fresnos.insumo("MAT-CEM"), "Costal", D("0.5"))
+    que = "Unidad nueva por revisar"
+    # Arboleda, que va antes por nombre, también tiene el cemento.
+    assert Insumo.objects.filter(clave="MAT-CEM").update(unidad="kg") == 2
+
+    (pendiente,) = [p for p in pendientes.de(admin) if p.que == que]
+
+    assert (pendiente.obra, pendiente.url) == (fresnos.obra, _pagina_de_unidades(fresnos, costal))
+
+
 def test_la_unidad_dada_de_alta_desde_una_obra_del_almacen_sin_la_clave_liga_al_insumo_de_la_otra(
     client, g, fresnos, admin
 ):
     # Arboleda y Fresnos comparten almacén y el tabique solo está en Arboleda (#213).
-    almacen = almacenes.de(g.obra)
-    ObraDelAlmacen.objects.filter(obra=fresnos.obra).update(almacen=almacen)
+    assert almacenes.conectar(admin, fresnos.obra, almacenes.de(g.obra))
     tabique = Insumo.objects.create(
         obra=g.obra,
         clave="MAT-TAB",

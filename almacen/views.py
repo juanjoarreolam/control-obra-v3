@@ -2,7 +2,7 @@
 con `VER_COSTOS`. «Otra unidad…» para dar de alta una unidad de compra desde aquí: la regla
 única (`almacen.acceso.da_de_alta_unidades`, en `almacen.otra_unidad.enlaces`). Abrir el
 inventario inicial: quien edita su familia (`almacen.acceso.INVENTARIO_INICIAL`). Existencias dice
-en qué va el de la obra: sin hacer, en captura, esperando autorización o hecho, con su fecha.
+en qué va el del almacén: sin hacer, en captura, esperando autorización o hecho, con su fecha.
 En un almacén que surte a varias obras, Existencias es la misma desde cualquiera de ellas y dice a
 cuáles surte; el permiso, el de ver los costos y el de editar son los de la obra de la dirección.
 «Buscar» (`q=`) es la de toda captura (`presupuesto.buscar_insumos`)."""
@@ -94,7 +94,7 @@ def existencias(request, obra_pk):
     contexto = {
         "obra": obra,
         "almacen_comun": comun,
-        "surte_a": en_lista([o.nombre for o in almacenes.obras(comun)]) if comun else "",
+        "almacen": almacenes.como_se_llama(obra, comun),
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,

@@ -31,10 +31,10 @@ cargos con algo, en orden de presupuesto, lote y partida.
 
 **Columnas informativas** (`de_la_semana`), en unidad de Opus: existencia en el almacén de la
 obra (`almacen.libro.existencias`; si lo comparte, la misma que leen las demás, también de lo que
-solo ha movido otra), pedido sin recibir (`compras.recepciones.sin_recibir`) y saldo
-por requisitar de las partidas de sus cargos, como se lee partida por partida
-(`compras.saldo.lectura`: lo que a una le queda a menos de 0.0001 de cero cuenta 0; lo rebasado
-resta y puede dejarlo negativo). Sin costos: nada de aquí lleva importes.
+solo ha movido otra), pedido sin recibir (`compras.recepciones.sin_recibir`) y saldo por requisitar
+de las partidas de sus cargos, como se lee partida por partida (`compras.saldo.lectura`: lo que a
+una le queda a menos de 0.0001 de cero cuenta 0; lo rebasado resta y puede dejarlo negativo). Sin
+costos: nada de aquí lleva importes.
 
 **Por partida** (`por_partida`), solo para la pantalla: los cargos de cada insumo agrupados por la
 posición de su partida (`presupuesto.vigente.posiciones`: la de la rama modelo con sus réplicas),

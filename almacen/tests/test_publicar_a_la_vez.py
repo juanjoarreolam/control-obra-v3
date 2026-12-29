@@ -264,6 +264,43 @@ def test_quien_estrena_una_existencia_pide_el_almacen_antes_que_los_insumos(
     assert libro.existencia(cemento) == D("5")
 
 
+@pytest.mark.parametrize("da_de_alta", [True, False])
+def test_quien_da_de_alta_comparte_de_una_vez_el_almacen_que_apenas_conoce(
+    etapa_1, etapa_2, comparten, ines, tomas, al_conectar, monkeypatch, da_de_alta
+):
+    """Mientras esperaba, separaron la obra: el almacén nuevo lo pide hasta que le crea la
+    existencia. Si para dar de alta una clave lo pidiera ahí con el candado menor, quien publica
+    lo tomaría antes de que lo comparta. Sin dar de alta nada, publicar no espera."""
+    _publicado(etapa_2)
+    cemento = Insumo.objects.get(clave="MAT-CEM")
+    al_pedirlo = hilos.detener(monkeypatch, almacenes, "pedir")
+
+    def entra():
+        with libro.unidad_de_trabajo([cemento], altas_en=[etapa_2] if da_de_alta else []) as unidad:
+            unidad.entrada(
+                cemento, Cantidad(D("5")), costo_unitario=D("200"), origen=etapa_2, quien=tomas
+            )
+
+    # Separar se detiene donde conectar: al dejar su renglón en el historial.
+    separa, entrada = hilos.la_segunda_espera(
+        al_conectar, lambda: almacenes.separar(ines, etapa_2, comparten), entra
+    )
+    al_pedirlo.esperar()
+    try:
+        publicacion = hilos.en_otro_hilo(_publica(ines, etapa_2, "bulto"))
+        if da_de_alta:
+            hilos.esperan_un_candado(1)
+        else:
+            publicacion.resultado(5)
+    finally:
+        al_pedirlo.soltar()
+
+    assert separa.resultado() == almacenes.de(etapa_2)
+    entrada.resultado()
+    publicacion.resultado()
+    assert libro.existencia(cemento) == D("5")
+
+
 # ───── Contra quien da de alta la clave ─────
 
 
@@ -311,8 +348,8 @@ def test_el_traspaso_que_da_de_alta_la_clave_espera_a_publicar(
 def test_quien_da_de_alta_con_altas_en_espera_a_publicar_y_ve_la_clave(
     etapa_1, etapa_2, comparten, ines, al_publicar
 ):
-    """Lo que hará la salida de una clave que la obra no tiene: abre la unidad con `altas_en` y ya
-    dentro compara contra todas las obras del almacén."""
+    """Lo que hacen la salida y el traspaso de una clave que la obra no tiene: abren la unidad con
+    `altas_en` y ya dentro comparan contra todas las obras del almacén."""
 
     varilla = _insumo(etapa_2, clave="MAT-VAR", unidad="TON")
 

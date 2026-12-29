@@ -195,6 +195,24 @@ def test_el_conteo_en_captura_le_espera_a_quien_lo_abrio_en_una_obra_donde_aun_c
     assert _de(c.ana) == []
 
 
+def test_mis_obras_cuenta_el_conteo_en_captura_en_las_dos_etapas(client, c):
+    for etapa in (c.etapa_2, c.fresnos):
+        con_rol(c.admin, c.ana, etapa.obra, Accion.SOLICITAR_AJUSTES)
+    conteos.crear(c.ana, c.etapa_1.obra, todos=True)
+    client.force_login(c.ana)
+
+    inicio = client.get(reverse("inicio")).text
+
+    assert texto(elemento(inicio, "[data-total-de-pendientes]")) == "1"
+    for de, dice, en_la_casa in (
+        (c.etapa_1, "1 pendiente", 1),
+        (c.etapa_2, "1 pendiente", 1),
+        (c.fresnos, "Al corriente", 0),
+    ):
+        assert dice in texto(elemento(inicio, f'[data-mi-obra="{de.obra.pk}"]'))
+        assert len(_en_la_casa(c.ana, de)) == en_la_casa
+
+
 def test_mas_ajustes_no_son_mas_consultas(c):
     def consultas(que) -> int:
         with CaptureQueriesContext(connection) as hechas:

@@ -55,6 +55,7 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 
 from almacen import almacenes, libro, unidades
+from almacen.cifras import cifra
 from almacen.models import TipoDeDocumento, UnidadDeCompra
 from almacen.unidades import OPUS, Cantidad, Unidad
 from compras import requisiciones, saldo
@@ -115,12 +116,24 @@ class Revision:
 
 @dataclass(frozen=True)
 class SinRestar:
-    """Lo que hay hoy de un insumo, en unidad de Opus, en el almacén de la obra de una propuesta
-    que no lo restó. `comun`: si ese almacén surte hoy también a otra obra (puede ya no ser así, si
-    la obra se separó después de generarla)."""
+    """Lo que hay hoy de un insumo, en su unidad de Opus (`unidad`), en el almacén de la obra de
+    una propuesta que no lo restó. `comun`: si ese almacén surte hoy también a otra obra (puede ya
+    no ser así, si la obra se separó después de generarla)."""
 
     existencia: Decimal
+    unidad: str
     comun: bool
+
+    @property
+    def nota(self) -> str:
+        """Lo que se lee del insumo en la propuesta. Una existencia que en pantalla sería «0» se
+        dice como que no hay."""
+        almacen = "el almacén común" if self.comun else "el almacén de la obra"
+        hay = cifra(self.existencia)
+        if hay == "0":
+            return f"Hoy no hay existencia en {almacen}. La propuesta no la resta."
+        no_se_resto = "no se restó" if hay == "1" else "no se restaron"
+        return f"Hay {hay} {self.unidad} en {almacen}: {no_se_resto}."
 
 
 def de(obra, semana: date) -> Requisicion | None:
@@ -282,7 +295,7 @@ def sin_restar(requisicion: Requisicion, insumo: Insumo) -> SinRestar | None:
     if not requisicion.es_propuesta or not (requisicion.programa or {}).get(_SIN_RESTAR):
         return None
     comun = almacenes.comun(requisicion.obra) is not None
-    return SinRestar(libro.existencia(insumo), comun)
+    return SinRestar(libro.existencia(insumo), insumo.unidad, comun)
 
 
 Fuente = Callable[[Requisicion], Revision]
