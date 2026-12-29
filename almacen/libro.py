@@ -997,11 +997,11 @@ def apartar_claves(almacen: Almacen, claves) -> None:
 
 def bloquear_para_publicar(obra, unidades: dict[str, str]) -> None:
     """Lo que toma quien publica en `obra`, con su presupuesto ya tomado y antes de comparar claves:
-    su almacén (`almacenes.bloquear_para_publicar`) y, por pk, sus insumos que pasarían a otra
-    unidad de Opus con `unidades` (las del archivo, por clave). Así espera a quien ya los está
-    moviendo, que los comparte, y al comparar ve su movimiento aunque sea el primero de la clave;
-    y quien los quiera mover espera a la publicación."""
-    almacenes.bloquear_para_publicar(obra)
+    su almacén (`almacenes.apartar`) y, por pk, sus insumos que pasarían a otra unidad de Opus con
+    `unidades` (las del archivo, por clave). Así espera a quien ya los está moviendo, que los
+    comparte, y al comparar ve su movimiento aunque sea el primero de la clave; y quien los quiera
+    mover espera a la publicación."""
+    almacenes.apartar(obra)
     suyos = Insumo.objects.filter(obra=obra, clave__in=unidades)
     cambian = [i.pk for i in suyos if not unidad_de_opus.misma(i.unidad, unidades[i.clave])]
     if cambian:

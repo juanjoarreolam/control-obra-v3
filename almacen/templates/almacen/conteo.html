@@ -164,7 +164,7 @@
                       <td class="celda--insumo">
                         <strong>{{ r.insumo.descripcion }}</strong>
                         <span class="tenue">{{ r.insumo.clave }}</span>
-                        {% if f.partes is not None and conteo.estado != "rechazado" %}<span class="tenue conteo__reparto" data-reparto>{% for parte in f.partes %}{% if forloop.first %}Reparto:{% endif %} <span data-parte>{{ parte.cantidad|cifra }} de {{ parte.obra.nombre }}</span>{% empty %}No es de ninguna obra{% endfor %}</span>{% endif %}
+                        {% if f.partes is not None and conteo.estado != "rechazado" %}<span class="tenue conteo__reparto" data-reparto>{% for parte in f.partes %}{% if forloop.first %}Reparto:{% endif %} <span data-parte>{{ parte.cantidad|cifra }} {{ r.insumo.unidad }} de {{ parte.obra.nombre }}</span>{% empty %}No es de ninguna obra{% endfor %}</span>{% endif %}
                       </td>
                       {% if r.contado is not None %}
                         <td class="numero conteo__leido" data-etiqueta="Contado">{{ r.contado|cifra }} {{ r.unidad }}{% if r.unidad_de_compra_id %} <span class="tenue">({{ r.contado_en_opus|cifra }} {{ r.insumo.unidad }})</span>{% endif %}</td>

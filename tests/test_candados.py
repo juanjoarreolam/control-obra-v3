@@ -355,10 +355,8 @@ def test_solo_su_module_bloquea_la_existencia_el_almacen_y_lo_que_se_corrige():
     for modelo, (suyo, _) in SU_MODULE.items():
         if modelo == "Existencia":
             continue
-        # Al almacén, de dos maneras: para cambiarlo y para publicar en una de sus obras.
-        cuantos = 2 if modelo == "Almacen" else 1
         candados = _candados_de(modelo, (RAIZ / suyo).read_text(encoding="utf-8"))
-        assert len(candados) == cuantos, modelo
+        assert len(candados) == 1, modelo
 
 
 def test_solo_el_libro_y_los_almacenes_escriben_un_candado_en_sql():

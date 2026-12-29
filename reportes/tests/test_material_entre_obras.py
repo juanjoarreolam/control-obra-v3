@@ -63,9 +63,7 @@ def test_el_cuadre_es_del_almacen_y_cierra_igual_desde_cualquiera(archivos_en_me
     assert cuadre.en_almacen == D("2050.00")
     assert cuadre.consumido == D("22550.00")
     assert (cuadre.compras_previas, cuadre.traspasos, cuadre.ajustes) == (0, 0, 0)
-    assert reporte(una).almacen_comun == (
-        "Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres Etapa 2"
-    )
+    assert reporte(una).cuadre_de == "Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres Etapa 2"
 
 
 def test_el_ajuste_autorizado_es_del_almacen_y_no_de_una_obra(archivos_en_memoria):
@@ -111,7 +109,7 @@ def test_lo_que_llega_de_otro_almacen_es_del_cuadre_y_no_entra_por_ninguna_obra(
     # Quien lo mandó tiene su propio almacén: su cuadre es el suyo.
     suyo = reporte(fresnos)
     assert (suyo.cuadre.traspasos, suyo.cuadre.en_almacen) == (D("-1520.00"), D("4180.00"))
-    assert (suyo.entre_obras, suyo.almacen_comun, suyo.pagado_aparte) == (None, None, None)
+    assert (suyo.entre_obras, suyo.cuadre_de, suyo.pagado_aparte) == (None, None, None)
     assert cierra(suyo.cuadre)
 
 
@@ -459,7 +457,7 @@ def test_quien_ve_costos_solo_en_una_no_recibe_nada_de_las_demas(archivos_en_mem
     )
 
     assert movido(suyo) == {OTRA: (20, 50, 30, D("6150.00"))}
-    assert (suyo.cuadre, suyo.almacen_comun, suyo.pagado_aparte) == (None, None, 0)
+    assert (suyo.cuadre, suyo.cuadre_de, suyo.pagado_aparte) == (None, None, 0)
     assert suyo.por_tipo == reporte(otra).por_tipo
     # Sin decir dónde ve costos, nada más esta obra.
     assert movido(costo.de_la_obra(otra.obra, HOY, con_bolsa=True)) == movido(suyo)

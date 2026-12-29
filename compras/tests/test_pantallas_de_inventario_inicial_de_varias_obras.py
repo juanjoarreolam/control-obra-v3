@@ -4,10 +4,12 @@ curso que se conectó después. En un almacén de una sola obra no se nota nada 
 
 «Cumbres» surte a Cumbres Etapa 1 y Cumbres Etapa 2; «Los Fresnos», solo a Los Fresnos."""
 
+from decimal import Decimal as D
+
 import pytest
 from django.urls import reverse
 
-from almacen import conteos
+from almacen import conteos, unidades
 from almacen.models import Conteo
 from almacen.tests.inventario_inicial import direccion_de
 from compras.tests.cumbres import (
@@ -84,10 +86,28 @@ def test_el_conteo_dice_para_que_obras_es_y_que_parte_toca_a_cada_una(client):
     for html in (por_autorizar, autorizado):
         cemento = _renglon(html, una, CEMENTO)
         assert "Sobrante 40 bulto" in texto(cemento)
-        assert _reparto(cemento) == ["30 de Cumbres Etapa 1", "10 de Cumbres Etapa 2"]
+        assert _reparto(cemento) == ["30 bulto de Cumbres Etapa 1", "10 bulto de Cumbres Etapa 2"]
         # Nadie compró arena antes: el sobrante es del almacén.
         arena = _renglon(html, una, ARENA)
         assert texto(elemento(arena, "[data-reparto]")) == "No es de ninguna obra"
+
+
+def test_contado_en_una_unidad_de_compra_el_reparto_va_en_la_de_opus(client):
+    """2 toneladas de 20 bulto: lo que toca a cada obra son bultos, no toneladas."""
+    una, otra = cumbres()
+    una.compro(300, 190)
+    otra.compro(100, 210)
+    cemento = una.insumo(CEMENTO)
+    tonelada = unidades.definir(una.almacenista, cemento, "tonelada", D("20"))
+    conteo = conteos.crear_inventario_inicial(una.almacenista, una.obra)
+    renglon = conteos.agregar(una.almacenista, conteo, cemento)
+    conteos.contar(una.almacenista, renglon, D("2"), unidad=tonelada)
+    conteos.terminar(una.almacenista, conteo)
+
+    dice = _renglon(_pantalla(client, una, conteo), una, CEMENTO)
+
+    assert "2 tonelada (40 bulto)" in texto(dice)
+    assert _reparto(dice) == ["30 bulto de Cumbres Etapa 1", "10 bulto de Cumbres Etapa 2"]
 
 
 def test_uno_rechazado_no_reparte_nada(client):
@@ -140,7 +160,7 @@ def test_existencias_ofrece_otro_por_la_obra_en_curso_que_se_conecto_despues(
     contar_y_enviar(una, segundo, {CEMENTO: "26", ARENA: "7"})
     html = _pantalla(client, otra, segundo)
     cemento, arena = (_renglon(html, una, clave) for clave in (CEMENTO, ARENA))
-    assert _reparto(cemento) == ["6 de Cumbres Etapa 2"]
+    assert _reparto(cemento) == ["6 bulto de Cumbres Etapa 2"]
     assert "En menos 1 m3" in texto(arena) and "Consumo previo" not in texto(arena)
     assert texto(elemento(arena, "[data-reparto]")) == "No es de ninguna obra"
 

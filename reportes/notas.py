@@ -143,7 +143,7 @@ def _pagado(reporte) -> Cifra:
     """Dice de quién son los pedidos si la obra comparte almacén."""
     if reporte.cuadre is None:
         monto, de = reporte.pagado_aparte, f"De los pedidos de {reporte.obra.nombre}. "
-    elif reporte.almacen_comun:
+    elif reporte.cuadre_de:
         monto, de = reporte.cuadre.pagado, "De los pedidos de todas las obras del almacén. "
     else:
         monto, de = reporte.cuadre.pagado, ""
@@ -175,18 +175,21 @@ def _entre_obras(reporte) -> EntreObras | None:
 def de_la_obra(reporte) -> DeLaObra:
     cuadre = reporte.cuadre
     return DeLaObra(
-        cuadre=cuadre
-        and Bloque(
-            "Cuadre del almacén",
-            [
-                Cifra("Comprado, sin IVA", cuadre.comprado),
-                Cifra("Más compras previas", cuadre.compras_previas),
-                Cifra("Más traspasos netos (recibidos menos enviados)", cuadre.traspasos),
-                Cifra("Más ajustes netos", cuadre.ajustes),
-                Cifra("Menos lo que queda en almacén", cuadre.en_almacen),
-                Cifra("Consumido", cuadre.consumido),
-            ],
-            de=reporte.almacen_comun,
+        cuadre=(
+            Bloque(
+                "Cuadre del almacén",
+                [
+                    Cifra("Comprado, sin IVA", cuadre.comprado),
+                    Cifra("Más compras previas", cuadre.compras_previas),
+                    Cifra("Más traspasos netos (recibidos menos enviados)", cuadre.traspasos),
+                    Cifra("Más ajustes netos", cuadre.ajustes),
+                    Cifra("Menos lo que queda en almacén", cuadre.en_almacen),
+                    Cifra("Consumido", cuadre.consumido),
+                ],
+                de=reporte.cuadre_de,
+            )
+            if cuadre
+            else None
         ),
         pagado=_pagado(reporte),
         entre_obras=_entre_obras(reporte),
