@@ -39,7 +39,7 @@ def abierta(navegador, time_machine, archivos_en_memoria):
 
 
 @pytest.mark.parametrize("ancho", [CELULAR_CHICO, LAPTOP])
-def test_cabe_con_tres_obras_de_nombre_largo(abierta, ancho, tmp_path):
+def test_cabe_con_tres_obras_de_nombre_largo(abierta, ancho):
     pagina = abierta(ancho)
     tabla = pagina.locator(TABLA)
 
@@ -50,17 +50,19 @@ def test_cabe_con_tres_obras_de_nombre_largo(abierta, ancho, tmp_path):
     for n, fila in enumerate(filas.all(), 1):
         nombre = fila.locator("[data-de-la-obra]")
         assert nombre.inner_text() == f"{LARGO} {n}"
-        abajo_del_nombre = nombre.bounding_box()["y"]
+        del_nombre = nombre.bounding_box()
         for cual in ("entro", "uso", "tomo"):
             celda = fila.locator(f"[data-{cual}]")
             assert dentro_de(celda, tabla)
             assert not se_desborda(celda)
             # En el celular cada cifra va bajo el nombre de su obra; en la laptop, a su lado.
-            assert celda.bounding_box()["y"] >= abajo_del_nombre - 20
+            su_caja = celda.bounding_box()
+            if ancho == CELULAR_CHICO:
+                assert su_caja["y"] >= del_nombre["y"] + del_nombre["height"]
+            else:
+                assert su_caja["x"] >= del_nombre["x"] + del_nombre["width"]
+                assert su_caja["y"] < del_nombre["y"] + del_nombre["height"]
     assert dentro_de(pagina.locator("[data-almacen-del-cuadre]"), pagina.locator(".hoja__lado"))
-    pagina.locator("[data-material-entre-obras]").screenshot(
-        path=str(tmp_path / f"tabla-{ancho}.png")
-    )
 
 
 def test_en_el_celular_cada_cifra_lleva_su_rotulo(abierta):
