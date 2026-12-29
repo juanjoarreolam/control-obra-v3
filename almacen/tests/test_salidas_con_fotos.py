@@ -248,7 +248,7 @@ def test_si_el_almacenamiento_no_responde_no_se_registra(g, archivos_en_memoria)
 
 
 @pytest.mark.parametrize("como", ["salida", "envio"])
-def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo(
+def test_las_fotos_se_confirman_antes_de_bloquear_la_existencia(
     g, archivos_en_memoria, monkeypatch, como
 ):
     cemento = g.entra("MAT-CEM", "10")

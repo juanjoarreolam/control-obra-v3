@@ -142,16 +142,15 @@ def enviar(
     if isinstance(destino, Obra):
         destino = almacenes.de(destino)
     _validar_envio(renglones)
-    suyas = almacenes.obras(destino)
     enviados = [renglon.insumo for renglon in renglones]
+    suyas = _exigir_lados(origen, destino, surtia, enviados)
     claves_enviadas = {insumo.clave for insumo in enviados}
     ya_estan = list(Insumo.objects.filter(obra__in=suyas, clave__in=claves_enviadas))
     with libro.unidad_de_trabajo(enviados + ya_estan, altas_en=[origen, *suyas]) as trabajo:
         # Con los candados tomados: mientras se esperaba, una obra pudo cambiar de almacén o la
-        # publicación de una del destino, cambiar un insumo.
-        # Las leídas también cuentan: son las que tomaron el almacén del destino.
-        leidas = {obra.pk for obra in suyas}
-        suyas = _exigir_lados(origen, destino, [surtia or leidas, leidas], enviados)
+        # publicación de una del destino, cambiar un insumo. Las del destino tienen que ser las
+        # leídas: son las que tomaron su almacén.
+        suyas = _exigir_lados(origen, destino, {obra.pk for obra in suyas}, enviados)
         en_destino = almacenes.representantes(destino, claves_enviadas)
         for insumo in enviados:
             _exigir_misma_unidad(insumo, origen, suyas[0])
@@ -347,8 +346,8 @@ def _de_su_almacen(obra) -> Q:
 def _validar_envio(renglones: list[PorEnviar]) -> None:
     if not renglones:
         raise TraspasoRechazado("No se envía ningún insumo.")
-    repetibles = [renglon.insumo.clave for renglon in renglones]
-    if len(set(repetibles)) < len(repetibles):
+    sus_claves = [renglon.insumo.clave for renglon in renglones]
+    if len(set(sus_claves)) < len(sus_claves):
         raise TraspasoRechazado("Cada insumo va una sola vez en el traspaso.")
     for renglon in renglones:
         if renglon.unidad is not None and not unidades.aplica(renglon.unidad, renglon.insumo):
@@ -356,11 +355,12 @@ def _validar_envio(renglones: list[PorEnviar]) -> None:
 
 
 def _exigir_lados(
-    origen: Obra, destino: Almacen, surtia: list[Collection[int]], enviados: list[Insumo]
+    origen: Obra, destino: Almacen, surtia: Collection[int] | None, enviados: list[Insumo]
 ) -> tuple[Obra, ...]:
-    """Con las ligas y el almacén del destino ya tomados: que `destino` siga ahí, no sea el de
-    `origen` y surta a las obras de cada `surtia`, y que lo enviado sea del almacén de `origen`. Las
-    obras del destino."""
+    """Que `destino` siga ahí, no sea el de `origen` y surta a las obras `surtia` (pks; None: a las
+    que sean), y que lo enviado sea del almacén de `origen`. Las obras del destino. Se exige dos
+    veces: antes de los candados, contra las que vio quien eligió, y ya con ellos, contra las que se
+    leyeron para tomarlos."""
     de_cada_una = almacenes.ligas({origen.pk, *(insumo.obra_id for insumo in enviados)})
     suyo = de_cada_una[origen.pk]
     if destino.pk == suyo:
@@ -372,9 +372,8 @@ def _exigir_lados(
         raise TraspasoRechazado(
             f"El almacén «{destino}» ya no existe: se quedó sin obras. Elige el almacén de destino."
         )
-    for pks in surtia:
-        if cambio := cambio_el_destino(ahora, pks):
-            raise TraspasoRechazado(cambio)
+    if surtia is not None and (cambio := cambio_el_destino(ahora, surtia)):
+        raise TraspasoRechazado(cambio)
     for insumo in enviados:
         if de_cada_una.get(insumo.obra_id) != suyo:
             raise TraspasoRechazado(f"{insumo.descripcion} no es de {origen}.")
@@ -400,12 +399,9 @@ def _dar_de_alta(destino: Almacen, nuevas: list[Insumo]) -> dict[str, Insumo]:
 def _exigir_misma_unidad(insumo: Insumo, origen: Obra, del_destino: Obra) -> None:
     """Que la clave de `insumo` esté en su unidad de Opus en todas las obras de los dos almacenes
     (comparadas como en el catálogo: «TON» y «Ton.» son la misma); si no, no hay cómo convertir lo
-    que se mueve. La de `insumo` es la que vio quien capturó: en ella escribió la cantidad."""
-    if otro := claves.en_otra_unidad(origen, insumo):
-        raise TraspasoRechazado(
-            f"{insumo.descripcion}: la clave {insumo.clave} está en {otro.unidad} en {otro.obra} y "
-            f"en {insumo.unidad} en {insumo.obra}; no se puede traspasar."
-        )
+    que se mueve."""
+    if motivo := claves.por_la_otra_unidad(origen, insumo, "traspasar"):
+        raise TraspasoRechazado(motivo)
     _exigir_la_del_destino(insumo, del_destino)
 
 

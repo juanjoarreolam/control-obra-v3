@@ -171,6 +171,36 @@ def test_el_segundo_que_da_de_alta_la_clave_en_otra_unidad_se_rechaza(con_teja, 
     assert Traspaso.objects.count() == 1
 
 
+def test_dos_envios_que_dan_de_alta_varias_claves_en_distinto_orden_no_se_traban(
+    con_teja, monkeypatch
+):
+    """Las apartan por clave, las mande cada quien en el orden que las mande. La teja, la de en
+    medio, ya la tiene apartada Torre Norte: si cada uno empezara por la suya, al soltarla se
+    esperarían entre sí."""
+    e, nuevas = con_teja, ("MAT-BLO", "MAT-TEJ", "MAT-VAR")
+    for obra in (e.norte, e.fresnos, e.alameda):
+        for clave in nuevas:
+            _insumo(obra, clave, "pza")
+            _entra(obra, clave, "100", e.tomas)
+    al_dar_de_alta = hilos.detener(monkeypatch, claves, "dar_de_alta")
+
+    de_en_medio = hilos.en_otro_hilo(_envio(e, e.norte, e.arce_1, ("MAT-TEJ", "1")))
+    al_dar_de_alta.esperar()
+    try:
+        uno, otro = hilos.a_la_vez(
+            _envio(e, e.fresnos, e.arce_1, *((clave, "2") for clave in nuevas)),
+            _envio(e, e.alameda, e.arce_1, *((clave, "3") for clave in reversed(nuevas))),
+        )
+        hilos.esperan_un_candado(2)
+    finally:
+        al_dar_de_alta.soltar()
+
+    for hilo in (de_en_medio, uno, otro):
+        hilo.resultado()
+    en_arce = Insumo.objects.filter(obra__in=[e.arce_1, e.arce_2], clave__in=nuevas)
+    assert sorted(en_arce.values_list("clave", flat=True)) == [*nuevas]
+
+
 # ───── Contra conectar y separar ─────
 
 
