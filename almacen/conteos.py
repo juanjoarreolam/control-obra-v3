@@ -12,7 +12,8 @@ el **inventario inicial** las fija para las obras en curso (abajo).
     es_el_primero(conteo) -> bool                    # el de su almacén; en otro, solo se reparte lo
                                                      # que compraron las que entran
     reparto(conteo) -> {pk del ajuste: {obra_pk: cantidad}}   # lo que toca, o tocaría, a cada una
-    del_almacen_de(obra) -> QuerySet[Conteo]         # los de su almacén, los haya abierto cual sea
+    del_almacen_de(obra) -> QuerySet[Conteo]         # los de su almacén, los haya abierto la obra
+                                                     # que sea
     abierto(obra) -> Conteo | None                   # de ellos, el que se captura o espera
                                                      # autorización
     agregar(quien, conteo, insumo) -> RenglonDeConteo
@@ -32,12 +33,12 @@ el **inventario inicial** las fija para las obras en curso (abajo).
                                                      # contaron
     donde_es_autor(usuario) -> Q                     # lo mismo en la base, para filtrar conteos
     importes(conteo) -> Importes                     # por ajuste y neto, sin IVA
-    sobrante_del_inventario_inicial(obra) -> {clave: Sobrante}   # .importe, .registrado, .partes
-    sobrantes_del_inventario_inicial(obras) -> {(obra_pk, clave): Sobrante}   # los de varias
+    sobrantes_del_inventario_inicial(obras) -> {(obra_pk, clave): Sobrante}   # .importe,
+                                                     # .registrado, .partes
     descartar(conteo)
     enlace(conteo, desde=None) -> str                # su pantalla, vista desde esa obra
-    registrar_precios_previos(fuente)                # `compras` da el precio de las compras previas
-    registrar_compras_previas(fuente)                # y cuánto compró antes cada obra
+    registrar_compras_previas(fuente)                # `compras` dice cuánto compró antes cada obra
+                                                     # y por cuánto
 
 **Es del almacén** (ADR 0038): el mismo desde cualquiera de las obras que surte, y hay a lo más uno
 abierto. `obra` es desde la que se abre; el conteo la recuerda, y desde ella trae todo lo que hay en
@@ -107,7 +108,7 @@ o cerrado, también los que antes se cerraban sin autorización con sus ajustes 
 salida se registra: un faltante posterior ya no es consumo previo sino un ajuste que se autoriza
 (conteo físico o ajuste suelto). Uno rechazado no cuenta: se puede abrir otro. El sobrante de un
 insumo con compras previas es material de ellas: el reporte de costo se lo descuenta
-(`sobrante_del_inventario_inicial`, el importe con que entró y la fecha en que se registró).
+(`sobrantes_del_inventario_inicial`, el importe con que entró y la fecha en que se registró).
 
 **Entre qué obras se reparte.** En él entran todas las obras que surte el almacén y no han entrado
 en otro ya hecho; se guardan al abrirlo (`models.ObraDelInventarioInicial`). Al autorizarlo, cada
@@ -127,10 +128,9 @@ compras; un faltante, o el sobrante de lo que ellas no compraron, no tiene parte
 almacén como cualquiera, al costo promedio. Si se puede hacer se decide con el almacén apartado
 (`almacenes.apartar`): dos a la vez, desde dos obras, se forman en fila.
 
-El precio y las cantidades de las compras previas viven en `compras`, arriba de `almacen`, que
-registra en su `AppConfig.ready` las dos fuentes: `fuente(obra) -> {pk del insumo: precio por unidad
-de Opus}` y `fuente(obras) -> {(obra_pk, clave): ComprasPrevias}`. Sin ellas, todo sobrante entra al
-costo de Opus.
+Las compras previas viven en `compras`, arriba de `almacen`, que registra en su `AppConfig.ready` de
+dónde salen: `fuente(obras) -> {(obra_pk, clave): ComprasPrevias}`. De ahí sale también su precio
+promedio ponderado. Sin ella, todo sobrante entra al costo de Opus.
 """
 
 import datetime
@@ -187,10 +187,8 @@ class ComprasPrevias(NamedTuple):
     importe: Decimal  # sin IVA
 
 
-FuenteDePrecios = Callable[[object], dict[int, Decimal]]
 FuenteDeComprasPrevias = Callable[[list[int]], dict[tuple[int, str], ComprasPrevias]]
 
-_precios_previos: FuenteDePrecios | None = None
 _compras_previas: FuenteDeComprasPrevias | None = None
 
 
@@ -245,17 +243,11 @@ class Sobrante:
     partes: dict[int, Parte]  # por pk de la obra
 
 
-def registrar_precios_previos(fuente: FuenteDePrecios | None) -> FuenteDePrecios | None:
-    """Declara de dónde sale el precio de las compras previas; devuelve la fuente anterior."""
-    global _precios_previos
-    anterior, _precios_previos = _precios_previos, fuente
-    return anterior
-
-
 def registrar_compras_previas(
     fuente: FuenteDeComprasPrevias | None,
 ) -> FuenteDeComprasPrevias | None:
-    """Declara de dónde sale lo que cada obra compró antes; devuelve la fuente anterior."""
+    """Declara de dónde sale lo que cada obra compró antes y por cuánto; devuelve la fuente
+    anterior."""
     global _compras_previas
     anterior, _compras_previas = _compras_previas, fuente
     return anterior
@@ -642,11 +634,6 @@ def rechazar(quien, conteo: Conteo, motivo: str) -> None:
     _avisar(quien, conteo, f"{quien} rechazó el {conteo}: {motivo}", a=[conteo.enviado_por])
 
 
-def sobrante_del_inventario_inicial(obra) -> dict[str, Sobrante]:
-    """El de una obra, por clave (`sobrantes_del_inventario_inicial`)."""
-    return {clave: s for (_, clave), s in sobrantes_del_inventario_inicial([obra]).items()}
-
-
 def sobrantes_del_inventario_inicial(obras) -> dict[tuple[int, str], Sobrante]:
     """Por (obra pk, clave), lo que tocó a cada una de `obras` de los sobrantes del inventario
     inicial en que entró (cada obra entra en uno solo): el importe con que entró al almacén su
@@ -747,11 +734,7 @@ def _valuacion(conteo: Conteo, lista: list[Ajuste]) -> _Valuacion:
         return _Valuacion(lambda insumo: None, lambda ajuste: {})
     entran = _pks_de_entrantes(conteo)
     primero = es_el_primero(conteo)
-    if primero and len(entran) == 1:
-        return _Valuacion(_precio_de_sobrante(conteo.obra), lambda ajuste: {entran[0]: Decimal(1)})
     compras = _compras_previas(entran) if _compras_previas else {}
-    faltan = [ajuste.insumo.clave for ajuste in lista if not ajuste.en_mas]
-    recibido = _recibido_al_contar(conteo, faltan) if primero and faltan else {}
 
     def compraron(clave: str) -> dict[int, ComprasPrevias]:
         return {obra: compras[obra, clave] for obra in entran if (obra, clave) in compras}
@@ -761,6 +744,11 @@ def _valuacion(conteo: Conteo, lista: list[Ajuste]) -> _Valuacion:
         if suyas:
             return sum(c.importe for c in suyas) / sum(c.cantidad for c in suyas)
         return insumo.costo if primero else None
+
+    if primero and len(entran) == 1:
+        return _Valuacion(costo, lambda ajuste: {entran[0]: Decimal(1)})
+    faltan = [ajuste.insumo.clave for ajuste in lista if not ajuste.en_mas]
+    recibido = _recibido_al_contar(conteo, faltan) if primero and faltan else {}
 
     def proporciones(ajuste: Ajuste) -> dict[int, Decimal]:
         clave = ajuste.insumo.clave
@@ -797,13 +785,6 @@ def _partes(ajuste: Ajuste, movimiento: Movimiento, proporciones: dict[int, Deci
             )
             for obra, cantidad in unidades.repartir(movimiento.cantidad, proporciones).items()
         ]
-
-
-def _precio_de_sobrante(obra) -> Callable[[Insumo], Decimal]:
-    """Al que entra el sobrante en un almacén de una sola obra: el precio de sus compras previas o
-    el costo de Opus."""
-    previos = _precios_previos(obra) if _precios_previos else {}
-    return lambda insumo: previos.get(insumo.pk, insumo.costo)
 
 
 def _con_diferencia(conteo: Conteo) -> list[RenglonDeConteo]:

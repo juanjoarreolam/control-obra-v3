@@ -161,6 +161,28 @@ class _CampoDeAlmacen(forms.ModelChoiceField):
         return self.surtidos[almacen.pk].con_sus_obras
 
 
+class _CampoDeLoQueSurten(forms.Field):
+    """Campo oculto: las obras que surtía cada almacén que ofreció la página, «12:3-4 15:7» (pks).
+    Se lee como {almacen_pk: obras}, sin lo que no se entienda. La página manda siempre las de su
+    `initial`, también al volver a pintarse: las de hoy, no las que llegaron."""
+
+    widget = forms.HiddenInput
+
+    def prepare_value(self, value: dict[int, frozenset[int]]) -> str:
+        return " ".join(f"{pk}:{'-'.join(map(str, sorted(obras)))}" for pk, obras in value.items())
+
+    def bound_data(self, data, initial):
+        return initial
+
+    def to_python(self, value: str | None) -> dict[int, frozenset[int]]:
+        surtian = {}
+        for almacen, _, obras in (parte.partition(":") for parte in (value or "").split()):
+            pk, pks = enviados.entero(almacen), [enviados.entero(obra) for obra in obras.split("-")]
+            if pk is not None and None not in pks:
+                surtian[pk] = frozenset(pks)
+        return surtian
+
+
 class FormularioDeEnvio(doble_envio.ConToken):
     """Traspaso a otro almacén: el destino, cuánto se envía de cada insumo mostrado
     (`cantidad-<pk>`, vacío = nada) en qué unidad (`unidad-<pk>`, vacía = de Opus; arranca en la
@@ -168,12 +190,12 @@ class FormularioDeEnvio(doble_envio.ConToken):
     (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
     envía otro traspaso (`traspasos.enviar`).
 
-    La página manda también, en `destinos`, a qué obras surtía cada almacén que ofreció
-    (`lo_que_surten`). Si el elegido ya no surte a las mismas se rechaza, y vuelve a pintarse con
-    las de hoy. Uno que no viene ahí no se eligió en esta pantalla y se borra: una página abierta
-    antes de que el destino fuera un almacén manda el número de una obra, que podría ser el de
-    otro almacén."""
+    La página manda también, en `destinos`, a qué obras surtía cada almacén que ofreció. Si el
+    elegido ya no surte a las mismas se rechaza, y vuelve a pintarse con las de hoy. Uno que no
+    viene ahí no se eligió en esta pantalla y se borra: una página abierta antes de que el destino
+    fuera un almacén manda el número de una obra, que podría ser el de otro almacén."""
 
+    destinos = _CampoDeLoQueSurten(required=False)  # antes que `destino`, que se lee con él
     destino = _CampoDeAlmacen(
         queryset=None,
         label="Almacén de destino",
@@ -195,11 +217,7 @@ class FormularioDeEnvio(doble_envio.ConToken):
         formulario muestra; `unidades`: {insumo_pk: [UnidadDeCompra]}; `por_omision`:
         {insumo_pk: la unidad con que arranca} (sin él, en la de Opus)."""
         super().__init__(*args, **kwargs)
-        self.fields["destino"].ofrecer(destinos)
-        self._surtian = _lo_que_surtian(self.data.get("destinos", ""))
-        if self.is_bound and self.data.get("destino") not in self._surtian:
-            self.data = self.data.copy()
-            self.data["destino"] = ""
+        self.ofrecer(destinos)
         self._insumos = insumos
         self._unidades = {
             insumo.pk: {str(u.pk): u for u in unidades.get(insumo.pk, [])} for insumo in insumos
@@ -229,29 +247,30 @@ class FormularioDeEnvio(doble_envio.ConToken):
             )
 
     def ofrecer(self, destinos: list[Surtido]) -> None:
-        """Los destinos de ahora, para volver a pintarse tras un rechazo."""
+        """Los destinos de ahora: al abrir la pantalla y al volver a pintarse tras un rechazo."""
         self.fields["destino"].ofrecer(destinos)
         self["destino"].help_text = self.fields["destino"].help_text  # ya se había leído
-
-    @property
-    def lo_que_surten(self) -> str:
-        """Lo que manda la página en `destinos`: «12:3-4 15:7», cada almacén que se ofrece con las
-        obras que surte (pks)."""
-        surtidos = self.fields["destino"].surtidos
-        return " ".join(
-            f"{pk}:{'-'.join(str(obra.pk) for obra in surtido.obras)}"
-            for pk, surtido in surtidos.items()
-        )
+        self.fields["destinos"].initial = {
+            surtido.almacen.pk: frozenset(obra.pk for obra in surtido.obras) for surtido in destinos
+        }
 
     @property
     def surtia(self) -> frozenset[int]:
         """Las obras (pk) que surtía el destino elegido cuando se abrió la pantalla."""
-        return self._surtian[str(self.cleaned_data["destino"].pk)]
+        return self.cleaned_data["destinos"][self.cleaned_data["destino"].pk]
+
+    def clean_destinos(self):
+        """Sin el destino que no viene aquí: no se eligió en esta pantalla."""
+        surtian = self.cleaned_data["destinos"]
+        if enviados.entero(self.data.get("destino")) not in surtian:
+            self.data = self.data.copy()
+            self.data["destino"] = ""
+        return surtian
 
     def clean_destino(self):
         destino = self.cleaned_data["destino"]
         ahora = self.fields["destino"].surtidos[destino.pk]
-        if cambio := cambio_el_destino(ahora, self._surtian[str(destino.pk)]):
+        if cambio := cambio_el_destino(ahora, self.cleaned_data["destinos"][destino.pk]):
             raise forms.ValidationError(cambio)
         return destino
 
@@ -279,17 +298,6 @@ class FormularioDeEnvio(doble_envio.ConToken):
             for insumo in self._insumos
             if self.cleaned_data.get(f"cantidad-{insumo.pk}")
         ]
-
-
-def _lo_que_surtian(texto: str) -> dict[str, frozenset[int]]:
-    """`FormularioDeEnvio.lo_que_surten`, leído: {almacen_pk como texto: obras (pk)}. Lo que no se
-    lee no está."""
-    surtian = {}
-    for almacen, _, obras in (parte.partition(":") for parte in texto.split()):
-        pks = [enviados.entero(pk) for pk in obras.split("-")]
-        if None not in pks and almacen == str(enviados.entero(almacen)):
-            surtian[almacen] = frozenset(pks)
-    return surtian
 
 
 class FormularioDeRecepcionDeTraspaso(forms.Form):

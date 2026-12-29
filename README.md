@@ -426,9 +426,9 @@ si no, se rechaza en su fila (`compras.libro_de_previas`, `compras.previas`).
   `saldo.DESCUENTOS`). Sin ella quedan a nivel obra: la captura de la requisición muestra el
   **saldo de la obra** del insumo (`saldo.de_la_obra`: explosión de todo el presupuesto −
   requisitado − compras previas) y avisa cuando se agota.
-- `previas.precio_por_insumo(obra)`: su precio promedio por unidad de Opus, para el inventario
-  inicial y el costo real. `previas.por_obra_y_clave(obras)`: cuánto compró cada obra de cada
-  clave y por cuánto, para repartirlo entre varias.
+- `previas.por_obra_y_clave(obras)`: cuánto compró cada obra de cada clave, en unidad de Opus, y
+  por cuánto. El sobrante del inventario inicial entra a su precio promedio y se reparte entre las
+  obras por su cantidad.
 
 ### Bolsa de la obra
 
@@ -1280,13 +1280,11 @@ diferencia es de ella y no se dice nada de esto.
 
 - El **faltante** es consumo previo al conteo: sale al costo promedio, cargado a la obra sin
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
-  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
-  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
-  registra ese precio y lo que compró cada obra en su `AppConfig.ready`
-  (`conteos.registrar_precios_previos` y `registrar_compras_previas`), porque
-  `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
-  reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
-  cuando sale (ADR 0016).
+  ponderado) o, si no las tiene, al costo de Opus; a ese precio lo ve quien lo autoriza
+  (`ajustes.importes(..., costo_de_sobrante=...)`). `compras` registra en su `AppConfig.ready` lo
+  que compró cada obra y por cuánto (`conteos.registrar_compras_previas`), porque `almacen` no la
+  conoce. En un insumo con compras previas el sobrante era de ellas: el reporte de costo se lo
+  descuenta, al importe con que entró y hasta lo comprado, y lo cuenta cuando sale (ADR 0016).
 - La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
   diferencias). Desde entonces toda salida se registra: no hay otro para esas obras, y un
   faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las

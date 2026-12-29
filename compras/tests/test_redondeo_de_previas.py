@@ -292,7 +292,6 @@ def test_lo_que_la_carga_acepta_se_corrige_en_pantalla_cambiando_solo_la_fecha(
 
 
 def test_una_fila_que_redondea_a_cero_no_baja_el_precio_de_las_compras_previas(g):
-    cemento = g.insumo("MAT-CEM")
     cien_a_250 = _fila("cantidad", "100")
 
     with pytest.raises(previas.ArchivoConErrores):
@@ -301,19 +300,20 @@ def test_una_fila_que_redondea_a_cero_no_baja_el_precio_de_las_compras_previas(g
         )
 
     assert not previas.de(g.obra).exists()
-    assert previas.precio_por_insumo(g.obra) == {}
+    assert previas.por_obra_y_clave([g.obra]) == {}
 
     previas.cargar(g.compras, g.obra, _archivo(g, cien_a_250))
-    assert previas.precio_por_insumo(g.obra) == {cemento.pk: D("250")}
+    # 100 bulto por $25,000: a $250.00.
+    assert previas.por_obra_y_clave([g.obra]) == {(g.obra.pk, "MAT-CEM"): (100, 25000)}
 
 
 def test_con_la_segunda_fila_a_100_entran_las_dos_y_el_precio_de_las_compras_previas_es_200(g):
-    cemento = g.insumo("MAT-CEM")
     filas = (_fila("cantidad", "100"), _fila("precio", "100", cantidad=50))
 
     assert len(previas.cargar(g.compras, g.obra, _archivo(g, *filas))) == 2
 
-    assert previas.precio_por_insumo(g.obra) == {cemento.pk: D("200")}
+    # 150 bulto por $25,000 más $5,000: a $200.00.
+    assert previas.por_obra_y_clave([g.obra]) == {(g.obra.pk, "MAT-CEM"): (150, 30000)}
 
 
 def test_el_minimo_se_cambia_en_un_solo_lugar_y_el_mensaje_lo_escribe_con_sus_ceros(

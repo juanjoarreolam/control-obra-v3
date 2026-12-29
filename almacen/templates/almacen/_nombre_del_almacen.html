@@ -1,0 +1,1 @@
+{% comment %}El almacén de `obra`, por su nombre si surte también a otra (`almacen_comun`, el de `almacenes.comun`) y si no, por la obra. Con las obras que surte, `almacenes.como_se_llama`.{% endcomment %}{% if almacen_comun %}Almacén {{ almacen_comun.nombre }}{% else %}Almacén de {{ obra.nombre }}{% endif %}
