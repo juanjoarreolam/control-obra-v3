@@ -306,21 +306,28 @@ def test_lo_que_no_se_lee_de_los_destinos_no_es_un_error(client, c, destinos):
     assert _error_del_destino(respuesta) == "Elige el almacén de destino."
 
 
-def test_el_numero_del_almacen_con_un_cero_delante_pide_elegir_otra_vez(client, c):
-    """El selector lo lee como el mismo pk; la página nunca lo manda así."""
-    cemento, fresnos = c.etapa_1.insumo(CEMENTO), c.fresnos.obra
-    suyo = almacenes.de(fresnos).pk
+@pytest.mark.parametrize("con_el_cero", [{"destino"}, {"destinos"}, {"destino", "destinos"}])
+def test_el_numero_del_almacen_con_un_cero_delante_es_el_mismo_almacen(client, c, con_el_cero):
+    """La página nunca lo manda así. Leído como otro, el envío daba un error al buscar qué obras
+    surtía."""
+    suyo = almacenes.de(c.fresnos.obra)
+    escrito = {
+        campo: f"{'0' * (campo in con_el_cero)}{suyo.pk}" for campo in ("destino", "destinos")
+    }
     client.force_login(c.etapa_1.almacenista)
 
     respuesta = _manda(
-        client, c.etapa_1, cemento, "5", f"0{suyo}", destinos=f"0{suyo}:{fresnos.pk}"
+        client,
+        c.etapa_1,
+        c.etapa_1.insumo(CEMENTO),
+        "5",
+        escrito["destino"],
+        destinos=f"{escrito['destinos']}:{c.fresnos.obra.pk}",
     )
 
-    assert _error_del_destino(respuesta) == "Elige el almacén de destino."
-    assert not Traspaso.objects.exists()
-    # Control: sin el cero, sale.
-    _manda(client, c.etapa_1, cemento, "5", suyo, destinos=f"{suyo}:{fresnos.pk}")
-    assert Traspaso.objects.get().destino_id == suyo
+    traspaso = Traspaso.objects.get()
+    assert mensajes(respuesta.text) == [f"{traspaso} enviado a Los Fresnos."]
+    assert traspaso.destino == suyo
 
 
 # ───── Quién envía, recibe y ve ─────
