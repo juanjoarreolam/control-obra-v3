@@ -18,7 +18,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from almacen import almacenes, libro, traspasos
+from almacen import almacenes, libro, traspasos, unidades
 from almacen.models import Almacen, Traspaso
 from almacen.tests.almacen_comun import compartir, cumbres
 from almacen.tests.test_libro import _insumo
@@ -325,6 +325,25 @@ def test_tomas_envia_desde_etapa_2_lo_que_compro_etapa_1_y_desde_etapa_1_no(clie
     }
     assert libro.existencia(cal) == D("7")
     assert _saldo(c.etapa_1) == (D("20"), D("205"))
+
+
+def test_desde_etapa_2_se_envia_en_la_unidad_de_compra_del_insumo_de_etapa_1(client, c, tomas):
+    cal = _insumo(c.etapa_1.obra, "MAT-CAL", "ton")
+    _entra(cal, "9", "2000", c.etapa_1.almacenista)
+    saco = unidades.definir(c.etapa_1.almacenista, cal, "saco", D("0.025"))
+    client.force_login(tomas)
+    pagina = client.get(_enviar_url(c.etapa_2)).text
+    assert (str(saco.pk), "1 saco = 0.025 ton") in opciones(
+        elemento(pagina, "[data-enviar-una-vez]")
+    )
+
+    suyo = almacenes.de(c.fresnos.obra)
+    _manda(client, c.etapa_2, cal, "40", suyo.pk, **{f"unidad-{cal.pk}": str(saco.pk)})
+
+    renglon = Traspaso.objects.get().renglones.get()
+    assert (renglon.enviada, renglon.nombre_de_unidad) == (D("40"), "saco")
+    assert libro.existencia(cal) == D("8")
+    assert Insumo.objects.filter(obra=c.etapa_2.obra, clave="MAT-CAL").count() == 0
 
 
 def test_la_lista_y_el_envio_se_rotulan_con_el_almacen_comun(client, c):
