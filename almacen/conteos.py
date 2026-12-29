@@ -86,9 +86,10 @@ antes de abrirla. Lo que el libro rechaza al aplicarlos llega tal cual
 (`libro.MovimientoRechazado`). Quién captura lo dice su familia en `almacen.acceso` (`del_conteo`);
 autorizar y rechazar se revisan aquí (`le_toca_autorizar`: `AUTORIZAR_AJUSTES` en alguna de las
 obras del almacén): nadie que lo haya abierto, contado o enviado lo autoriza ni lo rechaza, salvo
-con dirección en alguna de ellas (ADR 0002). Contar es agregar, quitar, contar o vaciar un renglón:
-se anota en `intervinieron` con el conteo ya bloqueado y solo si algo cambió (guardar sin cambios, o
-cambiar solo la unidad, no cuenta); descartar el conteo se lleva su rastro.
+con dirección en alguna de ellas (ADR 0002, enmienda del 2026-12-28). Contar es agregar, quitar,
+contar o vaciar un renglón: se anota en `intervinieron` con el conteo ya bloqueado y solo si algo
+cambió (guardar sin cambios, o cambiar solo la unidad, no cuenta); descartar el conteo se lleva su
+rastro.
 
 **Inventario inicial** (#49): el conteo con el que las obras en curso de un almacén fijan sus
 existencias en una fecha; las obras nuevas arrancan en cero y no lo necesitan. Se captura y se envía

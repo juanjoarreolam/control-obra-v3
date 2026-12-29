@@ -59,10 +59,12 @@ distinguir mayúsculas ni espacios de más, como el de una empresa.
 **Conectar y separar.** Quien administra obras conecta una al almacén de otra, o la separa y le
 vuelve a tocar el suyo. Se mueve solo la obra sin historia (`con_historia`), así que ningún
 movimiento cambia de almacén; el que la recibe sí puede tenerlos. Con un conteo abierto en el que
-deja o en el que la recibe, nadie entra ni sale: contaría unas obras y se autorizaría con otras. La
-misma clave tiene que estar en la misma unidad de Opus en todas las obras del almacén
-(`presupuesto.unidad_de_opus`); si trae otra descripción, el administrador la ve y confirma. Las dos
-cosas, solo de lo que se almacena (`_que_se_almacenan`). El almacén que se queda sin obras se borra.
+deja o en el que la recibe, nadie entra ni sale: contaría unas obras y se autorizaría con otras.
+Tampoco sale la obra de quien pidió un ajuste que sigue por autorizar y solo tiene rol en ella: el
+aviso de cómo se resolvió no tendría dónde llegarle. La misma clave tiene que estar en la misma
+unidad de Opus en todas las obras del almacén (`presupuesto.unidad_de_opus`); si trae otra
+descripción, el administrador la ve y confirma. Las dos cosas, solo de lo que se almacena
+(`_que_se_almacenan`). El almacén que se queda sin obras se borra.
 
 Todo se revisa **con los candados tomados** (ADR 0010, enmienda del 2026-12-28): la liga de la obra
 que se mueve y luego los almacenes que participan, por pk, `FOR UPDATE`. Quien mueve material, pide
@@ -90,6 +92,7 @@ from almacen.models import (
     Ajuste,
     Almacen,
     Conteo,
+    EstadoDeAjuste,
     EstadoDeConteo,
     Existencia,
     Movimiento,
@@ -98,7 +101,8 @@ from almacen.models import (
     RenglonDeConteo,
     RenglonDeTraspaso,
 )
-from cuentas import historial
+from cuentas import historial, permisos
+from cuentas.acciones import Accion
 from cuentas.listas import en_lista
 from cuentas.lo_mostrado import lo_que_queda
 from obras.models import Obra
@@ -268,9 +272,9 @@ def representante(obra, clave: str, ultimo: str) -> Coalesce:
 
 
 def insumos(obra) -> QuerySet[Insumo]:
-    """Los insumos que se ven desde la obra: los suyos y, de cada clave que ella no tiene y otra
-    obra de su almacén sí, el que la representa (arriba). En un almacén de una sola obra, los de
-    ella."""
+    """Los insumos que se ven desde la obra: los suyos, aunque todavía no tenga almacén, y, de cada
+    clave que ella no tiene y otra obra de su almacén sí, el que la representa (arriba). En un
+    almacén de una sola obra, los de ella."""
     suya = getattr(obra, "pk", obra)
     del_almacen = Insumo.objects.filter(obra__in=obras_de_los_que_surten([suya]))
     la_tiene = Insumo.objects.filter(obra=suya, clave=OuterRef("clave"))
@@ -281,7 +285,8 @@ def insumos(obra) -> QuerySet[Insumo]:
     la_representa = Coalesce(
         Subquery(ultimo.values("insumo")[:1]), Subquery(primero.values("pk")[:1])
     )
-    return del_almacen.filter(Q(obra=suya) | (~Exists(la_tiene) & Q(pk=la_representa)))
+    de_otra = Q(obra__in=obras_de_los_que_surten([suya])) & ~Exists(la_tiene)
+    return Insumo.objects.filter(Q(obra=suya) | (de_otra & Q(pk=la_representa)))
 
 
 def el_de(obra, insumo: Insumo) -> Insumo | None:
@@ -459,7 +464,8 @@ def con_historia(obras) -> set[int]:
     - un inventario inicial hecho en el que entró, también si otra lo abrió: puede llevar una parte
       de su diferencia (`models.ParteDeAjuste`) y ya no entra en otro;
     - un ajuste de un insumo suyo, en cualquier estado. Uno pedido desde ella de una clave que no
-      tiene es del insumo de otra obra: no la detiene.
+      tiene es del insumo de otra obra: no es historia suya, y mientras espera la detiene solo si
+      quien lo pidió no tiene rol en otra (`_que_esperan_su_ajuste`).
 
     Cuenta los traspasos como están hoy, cada uno de una obra. **Qué ajustar aquí** cuando pasen a
     ser del almacén: #217, el traspaso cuyo renglón apunta al insumo de otra obra del almacén no es
@@ -517,6 +523,7 @@ def _impedimentos(obras: list[Obra], destino: Almacen | None = None) -> dict[int
     vacío si se puede. La usan la pantalla y, con los candados tomados, conectar y separar."""
     pks = [obra.pk for obra in obras]
     suyos, historia = ligas(pks), con_historia(pks)
+    esperan = _que_esperan_su_ajuste(set(suyos.values()))
     conteos = _conteos_abiertos({*suyos.values(), *([destino.pk] if destino else [])})
     nombres = dict(Almacen.objects.filter(pk__in=conteos).values_list("pk", "nombre"))
     de_unidad: dict[int, dict[str, str]] = {}
@@ -535,6 +542,8 @@ def _impedimentos(obras: list[Obra], destino: Almacen | None = None) -> dict[int
             motivos = [f"{obra} ya tiene movimientos de almacén: no puede cambiar de almacén."]
         elif detenidos := [pk for pk in participan if pk in conteos]:
             motivos = [_por_el_conteo(nombres[pk], conteos[pk]) for pk in detenidos]
+        elif obra.pk in esperan:
+            motivos = [esperan[obra.pk]]
         else:
             motivos = list(de_unidad.get(obra.pk, {}).values())
         impedimentos[obra.pk] = motivos
@@ -545,6 +554,38 @@ def _conteos_abiertos(almacenes: Iterable[int]) -> dict[int, Conteo]:
     """El conteo abierto de cada uno de `almacenes` (pks) que lo tiene."""
     abiertos = Conteo.objects.filter(estado__in=CONTEOS_ABIERTOS, almacen__in=almacenes)
     return {conteo.almacen_id: conteo for conteo in abiertos}
+
+
+def _que_esperan_su_ajuste(almacenes: Iterable[int]) -> dict[int, str]:
+    """Las obras (pk) de esos almacenes (pks), si surten a varias, donde está el único rol en su
+    almacén de quien pidió un ajuste suelto que sigue por autorizar, con lo que se le dice al
+    administrador. El ajuste es del almacén: si esa obra saliera, el aviso de la resolución
+    quedaría en una obra donde esa persona no tiene rol, y no lo vería. El que se pide a la vez con
+    el insumo de otra obra no se espera: comparte la liga de esa, no la de la que sale."""
+    de_cada_una = ObraDelAlmacen.objects.filter(almacen__in=almacenes).select_related("almacen")
+    surte: dict[int, list[int]] = {}
+    nombres, su_almacen = {}, {}
+    for liga in de_cada_una:
+        surte.setdefault(liga.almacen_id, []).append(liga.obra_id)
+        nombres[liga.almacen_id], su_almacen[liga.obra_id] = liga.almacen.nombre, liga.almacen_id
+    de_comunes = [pk for suyas in surte.values() if len(suyas) > 1 for pk in suyas]
+    if not de_comunes:
+        return {}
+    por_autorizar = Ajuste.objects.filter(
+        estado=EstadoDeAjuste.POR_AUTORIZAR, conteo=None, insumo__obra__in=de_comunes
+    ).select_related("solicitado_por", "insumo")
+    piden = {(su_almacen[a.insumo.obra_id], a.solicitado_por) for a in por_autorizar}
+    esperan = {}
+    for almacen, quien in sorted(piden, key=lambda par: (par[0], par[1].pk)):
+        del_almacen = Obra.objects.filter(pk__in=surte[almacen])
+        con_rol = list(permisos.filtrar(quien, Accion.VER_OBRA, del_almacen, "pk"))
+        if len(con_rol) == 1:
+            esperan[con_rol[0].pk] = (
+                f"«{nombres[almacen]}» tiene por autorizar un ajuste que pidió {quien}, que solo "
+                f"tiene rol en {con_rol[0]}: esa obra no cambia de almacén hasta que se autorice o "
+                "se rechace."
+            )
+    return esperan
 
 
 def _por_el_conteo(almacen: str, conteo: Conteo) -> str:

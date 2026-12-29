@@ -14,8 +14,8 @@ from almacen.tests.almacen_comun import cumbres
 from almacen.tests.test_libro import _insumo
 from config import pendientes
 from cuentas.acciones import Accion
-from obras.tests.utiles import asignar, con_rol
-from tests.elementos import elemento, texto
+from obras.tests.utiles import asignar, con_rol, crear_obra
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -99,6 +99,49 @@ def test_sale_en_la_casa_de_cada_obra_donde_puede(c):
     assert _en_la_casa(c.raul, c.fresnos) == []
     assert _en_la_casa(c.rosa, c.etapa_1) == []  # ahí no puede
     assert len(_en_la_casa(c.rosa, c.etapa_2)) == 2
+
+
+def test_mis_obras_cuenta_en_cada_obra_lo_mismo_que_ensena_su_casa(client, c):
+    """Lo que es del almacén sale una vez en la lista y en el total, y cuenta en cada obra que lo
+    enseña en su casa."""
+    _enviado(c)
+    cal = _insumo(c.etapa_2.obra, "MAT-CAL", "ton")
+    ajustes.solicitar(c.etapa_2.almacenista, cal, D("3"), en_mas=True, motivo="merma")
+    c.fresnos.entra("MAT-CEM", "15")
+    _pide(c.fresnos.almacenista, c.fresnos)
+    con_rol(c.admin, c.raul, c.fresnos.obra, Accion.AUTORIZAR_AJUSTES)
+    vecina = crear_obra("Torre Arce")
+    con_rol(c.admin, c.raul, vecina, Accion.AUTORIZAR_AJUSTES)
+    client.force_login(c.raul)
+
+    inicio = client.get(reverse("inicio")).text
+
+    assert texto(elemento(inicio, "[data-total-de-pendientes]")) == "3"
+    assert len(elementos(inicio, "[data-pendiente]")) == 3
+    dicen = {}
+    for obra in (c.etapa_1.obra, c.etapa_2.obra, c.fresnos.obra, vecina):
+        renglon = elemento(inicio, f'[data-mi-obra="{obra.pk}"]')
+        dicen[obra.nombre] = texto(renglon).removeprefix(f"{obra.nombre} ")
+        en_la_casa = len(pendientes.de_la_obra(c.raul, obra))
+        assert dicen[obra.nombre].startswith(f"{en_la_casa} " if en_la_casa else "Al corriente")
+    assert dicen == {
+        "Cumbres Etapa 1": "2 pendientes",
+        "Cumbres Etapa 2": "2 pendientes",
+        "Los Fresnos": "1 pendiente",
+        "Torre Arce": "Al corriente",
+    }
+
+
+def test_mis_obras_no_cuenta_lo_del_almacen_donde_la_casa_no_lo_ensena(client, c):
+    """Rosa autoriza solo en Etapa 2: en Etapa 1, donde solo ve, no le espera nada."""
+    con_rol(c.admin, c.rosa, c.etapa_1.obra, Accion.VER_AJUSTES)
+    _enviado(c)
+    client.force_login(c.rosa)
+
+    inicio = client.get(reverse("inicio")).text
+
+    for obra, dice in ((c.etapa_1.obra, "Al corriente"), (c.etapa_2.obra, "1 pendiente")):
+        assert dice in texto(elemento(inicio, f'[data-mi-obra="{obra.pk}"]'))
 
 
 def test_quien_autoriza_en_todas_lo_ve_una_vez_en_la_obra_en_que_se_pidio(c):

@@ -1006,8 +1006,9 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   solo a ella (`almacen.almacenes`, avisado por la señal del alta y por `obras.parametros.renombrada`:
   `obras` no conoce el almacén). En **Administración › Almacenes**, quien administra obras le cambia
   el nombre, conecta una obra al almacén de otra o la separa: solo la que no tiene historia en su
-  almacén (`almacenes.con_historia`), sin un conteo abierto en los que participan y con cada clave
-  en la misma unidad de Opus. Todo se revisa con la liga de la obra y los almacenes tomados
+  almacén (`almacenes.con_historia`), sin un conteo abierto en los que participan, sin un ajuste por
+  autorizar en el que deja, de alguien que solo tiene rol en ella, y con cada clave en la misma
+  unidad de Opus. Todo se revisa con la liga de la obra y los almacenes tomados
   (ADR 0010). El almacén que se queda sin obras se borra. Una obra creada con `bulk_create`, que no
   manda señales, pide el suyo con `almacenes.nace_con`; la que se quede sin él lo recibe al mover
   material por primera vez.
