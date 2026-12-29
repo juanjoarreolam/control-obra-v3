@@ -1,7 +1,9 @@
-"""Los insumos del libro los bloquea solo la unidad de trabajo del almacén
-(`almacen.libro.unidad_de_trabajo`, ADR 0010): de entrada, todos y por pk. Un `select_for_update`
-de insumos en otro lado, o un movimiento con el atajo de un insumo (que abre su propia unidad si
-no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien llama.
+"""Las existencias del almacén las bloquea solo la unidad de trabajo del almacén
+(`almacen.libro.unidad_de_trabajo`, ADR 0010): de entrada, todas y por pk (`SU_MODULE`). Un
+movimiento con el atajo de un insumo (que abre su propia unidad si no hay una) vuelve a bloquear una
+por una, en el orden en que le toca a quien llama. Los insumos no los bloquea nadie con
+`select_for_update`, tampoco el libro: la unidad toma su ficha compartida, con la liga de su obra,
+en `almacen.almacenes`, el único module que escribe `FOR SHARE` (enmienda del 2026-12-29).
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
@@ -37,7 +39,6 @@ from tests.arquitectura import CAPAS
 
 RAIZ = Path(__file__).resolve().parent.parent
 APPS = CAPAS
-EL_LIBRO = "almacen/libro.py"
 EL_CONTRATO = "cobro/contratos.py"
 EL_PROVEEDOR = "compras/proveedores.py"
 # Lo que se corrige con su candado para que el historial diga lo que de verdad había: {modelo: (su
@@ -46,7 +47,9 @@ SU_MODULE = {
     "CompraPrevia": ("compras/previas.py", "la compra previa"),
     "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
     "Maistro": ("obras/maistros.py", "el maistro"),
+    "Existencia": ("almacen/libro.py", "la existencia"),
 }
+LOS_COMPARTIDOS = "almacen/almacenes.py"
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
 DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
 LA_OBRA = [
@@ -112,9 +115,8 @@ def _cadena(nodo: ast.AST) -> list[str]:
 
 def candados_de_insumos(relativo: str, codigo: str) -> list[str]:
     """Lo que bloquea insumos fuera de la unidad de trabajo: un `select_for_update` sobre
-    `Insumo` o un atajo de un insumo del libro (en código que no es de pruebas)."""
-    if relativo == EL_LIBRO:
-        return []
+    `Insumo`, que ya no hace ni el libro, o un atajo de un insumo del libro (en código que no es de
+    pruebas)."""
     encontrados = []
     for nodo in ast.walk(ast.parse(codigo)):
         if not isinstance(nodo, ast.Call):
@@ -128,6 +130,32 @@ def candados_de_insumos(relativo: str, codigo: str) -> list[str]:
                 f"{relativo}:{nodo.lineno}: libro.{cadena[0]} fuera de la unidad de trabajo"
             )
     return sorted(encontrados, key=lambda encontrado: int(encontrado.split(":")[1]))
+
+
+def candados_compartidos(relativo: str, codigo: str) -> list[str]:
+    """Los `FOR SHARE` dentro de un `.execute(…)` fuera de `almacen.almacenes` (Django no los sabe
+    pedir), en código que no es de pruebas. No ve el SQL que llega en una variable: ese lo ve la
+    revisión."""
+    if relativo == LOS_COMPARTIDOS or _de_pruebas(relativo):
+        return []
+    return _los_for_share(relativo, codigo)
+
+
+def _los_for_share(relativo: str, codigo: str) -> list[str]:
+    return [
+        f"{relativo}:{nodo.lineno}: toma un candado compartido (usa almacen.almacenes)"
+        for nodo in ast.walk(ast.parse(codigo))
+        if isinstance(nodo, ast.Call)
+        and isinstance(nodo.func, ast.Attribute)
+        and nodo.func.attr == "execute"
+        and any(
+            isinstance(dentro, ast.Constant)
+            and isinstance(dentro.value, str)
+            and "FOR SHARE" in " ".join(dentro.value.upper().split())
+            for argumento in nodo.args
+            for dentro in ast.walk(argumento)
+        )
+    ]
 
 
 def _nombres_de(modelo: str, arbol: ast.AST) -> set[str]:
@@ -180,9 +208,9 @@ def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
 
 
 def candados_de_lo_que_se_corrige(relativo: str, codigo: str) -> list[str]:
-    """Los `select_for_update` de `CompraPrevia`, de `Cotizacion` y de `Maistro` (`_candados_de`)
-    fuera de su module (`SU_MODULE`, enmiendas del 2026-12-18 y del 2026-12-21 al ADR 0010), en
-    código que no es de pruebas."""
+    """Los `select_for_update` de `CompraPrevia`, de `Cotizacion`, de `Maistro` y de `Existencia`
+    (`_candados_de`) fuera de su module (`SU_MODULE`, enmiendas del 2026-12-18, del 2026-12-21 y del
+    2026-12-29 al ADR 0010), en código que no es de pruebas."""
     if _de_pruebas(relativo):
         return []
     encontrados = []
@@ -301,6 +329,15 @@ def test_solo_la_unidad_de_trabajo_bloquea_insumos():
     assert not hasattr(libro, "bloquear")
 
 
+def test_solo_almacenes_toma_candados_compartidos():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_compartidos(r, c)]
+
+    assert encontrados == []
+    # Control: él sí, en una sola consulta.
+    suyo = (RAIZ / LOS_COMPARTIDOS).read_text(encoding="utf-8")
+    assert len(_los_for_share(LOS_COMPARTIDOS, suyo)) == 1
+
+
 def test_solo_cobro_contratos_bloquea_el_contrato():
     encontrados = [e for r, c in _modulos(*APPS) for e in candados_del_contrato(r, c)]
 
@@ -313,7 +350,7 @@ def test_solo_compras_proveedores_bloquea_al_proveedor():
     assert encontrados == []
 
 
-def test_solo_su_module_bloquea_la_compra_previa_la_cotizacion_y_el_maistro():
+def test_solo_su_module_bloquea_la_compra_previa_la_cotizacion_el_maistro_y_la_existencia():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_lo_que_se_corrige(r, c)]
 
     assert encontrados == []
@@ -392,6 +429,27 @@ def salir(insumo):
     assert candados_de_insumos("almacen/tests/test_ejemplo.py", codigo) == [
         "almacen/tests/test_ejemplo.py:6: bloquea insumos (usa la unidad)"
     ]
+    # El libro tampoco los bloquea ya: toma la existencia.
+    assert "almacen/libro.py:6: bloquea insumos (usa la unidad)" in candados_de_insumos(
+        "almacen/libro.py", codigo
+    )
+    de_la_existencia = (
+        'Existencia.objects.select_for_update(no_key=True, of=("self",)).filter(pk=1)\n'
+    )
+    assert candados_de_lo_que_se_corrige("almacen/ajustes.py", de_la_existencia) == [
+        "almacen/ajustes.py:1: bloquea la existencia (usa almacen.libro)"
+    ]
+    assert candados_de_lo_que_se_corrige("almacen/libro.py", de_la_existencia) == []
+    compartido = """
+def fijar(cursor, pks):
+    cursor.execute("SELECT 1 FROM obras_obra WHERE id = %s", pks)
+    cursor.execute(f"SELECT id FROM {tabla} ORDER BY id for  share OF s", pks)
+"""
+    assert candados_compartidos("almacen/libro.py", compartido) == [
+        "almacen/libro.py:4: toma un candado compartido (usa almacen.almacenes)"
+    ]
+    assert candados_compartidos(LOS_COMPARTIDOS, compartido) == []
+    assert candados_compartidos("almacen/tests/test_ejemplo.py", compartido) == []
     assert candados_sin_of("compras/ejemplo.py", codigo) == [
         'compras/ejemplo.py:6: select_for_update sin of=("self",) (bloquea solo su fila)'
     ]

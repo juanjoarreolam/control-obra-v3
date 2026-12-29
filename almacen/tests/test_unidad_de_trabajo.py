@@ -1,6 +1,6 @@
 """La unidad de trabajo del almacén (`libro.unidad_de_trabajo`): se abre con los insumos que va
-a tocar, los bloquea de entrada y por pk, y dentro se mueven con el saldo leído ya bloqueado.
-Es reentrante: dentro de otra que ya los cubre, se une sin volver a bloquear."""
+a tocar, bloquea sus existencias de entrada y por pk, y dentro se mueven con el saldo leído ya
+bloqueado. Es reentrante: dentro de otra que ya los cubre, se une sin volver a bloquear."""
 
 import re
 from decimal import Decimal as D
@@ -54,7 +54,7 @@ def test_dentro_de_la_unidad_varios_movimientos_parten_cada_uno_del_anterior(alm
 
 
 @pytest.mark.django_db
-def test_la_unidad_bloquea_sus_insumos_en_una_sola_consulta_por_pk(almacenista):
+def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenista):
     arboleda = crear_obra()
     cemento, arena = _con_existencia(arboleda, almacenista, "MAT-CEM", "MAT-ARE")
 
@@ -62,12 +62,42 @@ def test_la_unidad_bloquea_sus_insumos_en_una_sola_consulta_por_pk(almacenista):
         pass
 
     (candado,) = _candados(consultas)
-    # Por pk: trae solo el id y ordena por él, por nombre o por posición («ORDER BY 1»).
-    assert candado.startswith('SELECT "presupuesto_insumo"."id" ')
-    assert re.search(r'ORDER BY (?:1|"presupuesto_insumo"\."id") ASC FOR NO KEY UPDATE', candado)
-    pks = re.search(r'"presupuesto_insumo"\."id" IN \(([\d, ]+)\)', candado)[1]
-    assert {int(pk) for pk in pks.split(",")} == {cemento.pk, arena.pk}
-    assert "obras_obra" not in candado  # sin arrastrar la obra
+    # Por pk: ordena por él, por nombre o por posición («ORDER BY 1»), y solo sus filas.
+    assert candado.startswith('SELECT "almacen_existencia"."id" ')
+    assert re.search(
+        r'ORDER BY (?:1|"almacen_existencia"\."id") ASC'
+        r' FOR NO KEY UPDATE OF "almacen_existencia"$',
+        candado,
+    )
+    claves = re.search(r'"clave" IN \(([^)]+)\)', candado)[1]
+    assert claves == "'MAT-ARE', 'MAT-CEM'"
+    assert "JOIN" not in candado  # sin arrastrar el almacén ni la obra
+    # Antes, y una sola vez, la liga de su obra y su ficha, compartidas.
+    sql = [c["sql"] for c in consultas.captured_queries]
+    (compartido,) = [i for i, texto in enumerate(sql) if "FOR SHARE" in texto]
+    assert compartido < sql.index(candado)
+    assert "FOR SHARE OF s, i" in sql[compartido]
+
+
+@pytest.mark.django_db
+def test_abrir_la_unidad_no_consulta_mas_con_mas_insumos(almacenista):
+    arboleda = crear_obra()
+    insumos = _con_existencia(arboleda, almacenista, *(f"MAT-{n}" for n in range(5)))
+
+    def al_abrir(*suyos) -> int:
+        with CaptureQueriesContext(connection) as consultas, libro.unidad_de_trabajo(suyos):
+            pass
+        return len([c for c in consultas.captured_queries if "SAVEPOINT" not in c["sql"]])
+
+    assert al_abrir(insumos[0]) == al_abrir(*insumos) == 3  # fijar, dar de alta y bloquear
+
+
+@pytest.mark.django_db
+def test_una_unidad_sin_insumos_no_toma_nada(almacenista):
+    with CaptureQueriesContext(connection) as consultas, libro.unidad_de_trabajo([None]):
+        pass
+
+    assert [c for c in consultas.captured_queries if "SAVEPOINT" not in c["sql"]] == []
 
 
 @pytest.mark.django_db
