@@ -44,7 +44,7 @@ def almacen(request, pk):
             form.rechazar(cambiaron)
         except almacenes.AlmacenRechazado as error:
             if not Almacen.objects.filter(pk=pk).exists():
-                return _rechazado(request, pk, error)
+                return _a_la_lista(request, error)
             form.add_error("nombre", str(error))
         else:
             messages.success(request, f"«{elegido}» guardado.")
@@ -139,7 +139,12 @@ def _por_confirmar(request, elegido: Almacen, se_conectan: list[Obra]) -> dict:
 
 def _rechazado(request, pk, error: almacenes.AlmacenRechazado):
     """Dice por qué, en la pantalla del almacén o, si mientras tanto desapareció, en la lista."""
+    if not Almacen.objects.filter(pk=pk).exists():
+        return _a_la_lista(request, error)
     messages.error(request, str(error))
-    if Almacen.objects.filter(pk=pk).exists():
-        return redirect("almacen:almacen", pk)
+    return redirect("almacen:almacen", pk)
+
+
+def _a_la_lista(request, error: almacenes.AlmacenRechazado):
+    messages.error(request, str(error))
     return redirect("almacen:almacenes")

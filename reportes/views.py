@@ -36,7 +36,7 @@ partida con notas que no la nombran.
 
 En una obra que comparte almacén, la vista de la obra lleva el cuadre de todo el almacén solo a
 quien ve costos en todas las que surte, y Material entre obras, de las obras donde los ve
-(`acceso.ve_costos_en`).
+(`acceso.donde_ve_costos`).
 """
 
 import datetime
@@ -90,7 +90,7 @@ def _de_la_obra(request, obra, al) -> costo.DeLaObra:
         obra,
         al,
         con_bolsa=acceso.ve_la_bolsa(request.user, obra),
-        ve_costos_en=acceso.ve_costos_en(request.user),
+        ve_costos_en=acceso.donde_ve_costos(request.user),
     )
 
 
