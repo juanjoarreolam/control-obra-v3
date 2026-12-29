@@ -36,8 +36,8 @@ from obras import asignaciones, avisos, ficha
 from obras.models import Obra
 
 # Se envía dentro de la transacción de `cambiar`, con la obra todavía tomada, cuando cambió su
-# nombre: `obra`, `antes` y `ahora` (los nombres). Quien la recibe no toma otro candado aquí: lo
-# suyo lo hace al confirmarse el cambio (ADR 0010).
+# nombre: `obra`, ya con el nuevo, y `antes`, el que llevaba. Quien la recibe no toma otro candado
+# aquí: lo suyo lo hace al confirmarse el cambio (ADR 0010).
 renombrada = Signal()
 
 
@@ -72,7 +72,7 @@ def cambiar(
         quien, f"Cambió la obra «{tomada}»", antes, despues, detalle={"obra": obra.pk}
     )
     if obra.nombre != tomada.nombre:
-        renombrada.send(sender=cambiar, obra=obra, antes=tomada.nombre, ahora=obra.nombre)
+        renombrada.send(sender=cambiar, obra=obra, antes=tomada.nombre)
     if obra.umbral_de_autorizacion != tomada.umbral_de_autorizacion:
         avisos.avisar(
             obra,
