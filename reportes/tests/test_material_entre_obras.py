@@ -315,6 +315,45 @@ def test_lo_devuelto_a_proveedor_no_entro_y_lo_devuelto_al_almacen_no_se_uso(arc
     _cuadre_comun(una, otra)
 
 
+@pytest.mark.parametrize(
+    ("de_una", "de_otra", "devuelve", "entro"),
+    [("230", "200", "18", (2, 400)), ("200", "230", "19", (1, 230)), ("230", "200", "20", None)],
+)
+def test_lo_que_entro_vale_lo_que_costo_aunque_se_devuelva_a_otro_promedio(
+    de_una, de_otra, devuelve, entro, archivos_en_memoria
+):
+    una, otra = cumbres()
+    una.recibe("100", de_una, CEMENTO, bucket=archivos_en_memoria)
+    recepcion = otra.recibe("20", de_otra, CEMENTO, bucket=archivos_en_memoria)
+    (renglon,) = recepcion.renglones.all()
+    devoluciones.devolver(otra.almacenista, recepcion, {renglon: D(devuelve)}, motivo="Rotos")
+
+    (cemento,) = reporte(una).entre_obras
+
+    entraron = {r.obra.nombre: (r.entro, r.importe_de_lo_que_entro) for r in cemento.renglones}
+    assert entraron == {UNA: (100, 100 * D(de_una))} | ({OTRA: entro} if entro else {})
+    _cuadre_comun(una, otra)
+
+
+def test_el_sobrante_inicial_conserva_su_importe_aunque_se_devuelva_a_proveedor(
+    archivos_en_memoria,
+):
+    una, otra = cumbres()
+    una.compro(300, 190)
+    otra.compro(100, 210)
+    hacer(una, {CEMENTO: "40"})  # 10 de Etapa 2, a $195.00
+    primera = otra.recibe("20", "230", CEMENTO, bucket=archivos_en_memoria)
+    otra.recibe("20", "250", CEMENTO, bucket=archivos_en_memoria)
+    (renglon,) = primera.renglones.all()
+    devoluciones.devolver(otra.almacenista, primera, {renglon: D("10")}, motivo="Rotos")
+
+    (cemento,) = reporte(una).entre_obras
+
+    de_otra = cemento.renglones[1]
+    # De los 40 recibidos, a $240.00 en promedio, se quedaron 30.
+    assert (de_otra.entro, de_otra.importe_de_lo_que_entro) == (40, 30 * 240 + 1950)
+
+
 def test_devolver_todo_lo_usado_a_otro_costo_no_deja_nada_tomado_ni_divide_entre_cero(
     archivos_en_memoria, time_machine
 ):
@@ -347,6 +386,26 @@ def test_todo_se_corta_a_la_fecha_del_reporte(archivos_en_memoria, time_machine)
     assert movido(reporte(una, HOY)) == {UNA: (100, 60, 0, 0), OTRA: (20, 50, 30, D("6150.00"))}
     assert _cuadre_comun(una, otra, al=al_19).consumido == D("12300.00")
     assert _cuadre_comun(una, otra).consumido == D("22550.00")
+
+
+def test_las_partes_del_inventario_inicial_cuentan_desde_que_se_autoriza(
+    archivos_en_memoria, time_machine
+):
+    time_machine.move_to("2026-10-19 15:00", tick=False)
+    una, otra = cumbres()
+    una.compro(300, 190)
+    otra.compro(100, 210)
+    una.recibe("12", "300", bucket=archivos_en_memoria)
+    otra.recibe("4", "300", bucket=archivos_en_memoria)
+    time_machine.move_to("2026-10-20 15:00", tick=False)
+    hacer(una, {CEMENTO: "40", ARENA: "8"})
+
+    antes, ya = reporte(una, datetime.date(2026, 10, 19)), reporte(una, HOY)
+
+    assert movido(antes) == {}
+    assert movido(ya) == {UNA: (30, 0, 0, 0), OTRA: (10, 0, 0, 0)}
+    assert movido(antes, ARENA) == {UNA: (12, 0, 0, 0), OTRA: (4, 0, 0, 0)}
+    assert movido(ya, ARENA) == {UNA: (12, 6, 0, 0), OTRA: (4, 2, 0, 0)}
 
 
 def test_con_tres_obras_la_que_no_compro_tomo_todo_lo_que_uso(archivos_en_memoria):

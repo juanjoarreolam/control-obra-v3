@@ -27,6 +27,7 @@ pytestmark = pytest.mark.django_db
 
 VE = (Accion.VER_REPORTES, Accion.VER_COSTOS)
 CUADRE, ENTRE_OBRAS = "[data-cuadre]", "[data-material-entre-obras]"
+ENTRO_ES = "Entró es lo recibido en el almacén de los pedidos de la obra"  # la nota al pie
 
 
 @pytest.fixture(autouse=True)
@@ -150,6 +151,23 @@ def test_quien_los_ve_en_las_dos_lee_lo_mismo_en_el_excel(client, etapas, admin)
     ]
 
 
+def test_el_excel_lleva_las_cantidades_con_sus_cuatro_decimales(
+    client, etapas, admin, archivos_en_memoria
+):
+    una, otra = etapas
+    una.recibe("2.3456", "301.17", ARENA, bucket=archivos_en_memoria)
+    usa(otra, "5.4321")
+
+    _, filas = excel(client, quien_ve(admin, una, otra), una)
+
+    cantidades = [(f[0], f[3], f[4], f[6], f[8]) for f in _bloque(filas, "Clave", "Insumo")]
+    assert cantidades == [
+        (ARENA, "Cumbres Etapa 1", 5.3456, 0, 0),
+        (CEMENTO, "Cumbres Etapa 1", 100, 60, 0),
+        (CEMENTO, "Cumbres Etapa 2", 20, 55.4321, 35.4321),
+    ]
+
+
 def test_quien_no_ve_costos_en_la_obra_no_abre_su_reporte(client, etapas, admin):
     una, otra = etapas
     usuario = quien_ve(admin, una)
@@ -159,6 +177,36 @@ def test_quien_no_ve_costos_en_la_obra_no_abre_su_reporte(client, etapas, admin)
     for vista in ("reportes:obra", "reportes:obra_excel"):
         assert client.get(reverse(vista, args=[otra.obra.pk])).status_code == 403
         assert client.get(reverse(vista, args=[una.obra.pk])).status_code == 200
+
+
+def test_ver_los_reportes_de_la_otra_sin_sus_costos_no_ensena_sus_importes(client, etapas, admin):
+    una, otra = etapas
+    usuario = quien_ve(admin, otra)
+    con_rol(admin, usuario, una.obra, Accion.VER_REPORTES)
+
+    html = pantalla(client, usuario, otra)
+    hoja, filas = excel(client, usuario, otra)
+
+    assert list(renglones(html)) == ["Cumbres Etapa 2"]
+    assert elementos(html, CUADRE) == []
+    # El menú sí nombra a Etapa 1: ahí ve reportes.
+    _no_dice_nada_de_la_otra(elemento(html, "#contenido"))
+    assert [fila[3] for fila in _bloque(filas, "Clave", "Insumo")] == ["Cumbres Etapa 2"]
+    todo = " ".join(str(celda) for fila in filas for celda in fila if celda is not None)
+    _no_dice_nada_de_la_otra(f"{hoja.title} {todo}")
+
+
+def test_ver_los_costos_de_la_otra_basta_aunque_no_vea_sus_reportes(client, etapas, admin):
+    una, otra = etapas
+    usuario = quien_ve(admin, otra)
+    con_rol(admin, usuario, una.obra, Accion.VER_COSTOS)
+
+    html = pantalla(client, usuario, otra)
+    _, filas = excel(client, usuario, otra)
+
+    assert muestra_monto(elemento(html, CUADRE), D("25503.51"))
+    assert list(renglones(html)) == ["Cumbres Etapa 1", "Cumbres Etapa 2"]
+    assert "Cuadre del almacén" in [fila[0] for fila in filas]
 
 
 def test_los_fresnos_no_lleva_tabla_y_su_cuadre_es_el_de_siempre(
@@ -185,9 +233,18 @@ def test_los_fresnos_no_lleva_tabla_y_su_cuadre_es_el_de_siempre(
     assert elementos(html, "[data-almacen-del-cuadre]") == []
     assert "Material entre obras" not in html
     assert "Material entre obras" not in [fila[0] for fila in filas]
+    assert ENTRO_ES not in html
+    assert not any(ENTRO_ES in nota for nota in _notas(filas))
     # La misma pantalla y el mismo Excel sí la llevan en una que comparte.
     assert "Material entre obras" in elemento(pantalla(client, usuario, una), ENTRE_OBRAS)
-    assert "Material entre obras" in [fila[0] for fila in excel(client, usuario, una)[1]]
+    de_una = excel(client, usuario, una)[1]
+    assert "Material entre obras" in [fila[0] for fila in de_una]
+    assert ENTRO_ES in texto(elemento(pantalla(client, usuario, una), ENTRE_OBRAS))
+    assert any(ENTRO_ES in nota for nota in _notas(de_una))
+
+
+def _notas(filas) -> list[str]:
+    return [fila[1] for fila in filas if fila[0] == "Nota"]
 
 
 def test_lo_pagado_dice_de_quien_es(client, etapas, admin):

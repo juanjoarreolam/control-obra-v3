@@ -147,9 +147,12 @@ de esconderse.
 **Lo que entró y lo que usó cada obra** (`entro_y_uso`, para Material entre obras:
 `almacen.entre_obras`), por clave, en cantidad y en importe. **Entró**: lo recibido de sus pedidos
 menos lo que devolvió a proveedor (`recibido_neto`), más su parte del sobrante del inventario
-inicial. **Usó**: sus salidas menos sus devoluciones al almacén, más su parte del faltante. La
-entrega directa, que es una entrada y una salida del mismo origen, no está en ninguna de las dos: no
-pasó por la bodega. Tampoco los traspasos ni los ajustes sin partes, que no son de ninguna obra.
+inicial. Lo que se quedó de lo recibido vale lo que costó: el precio medio de lo que ella recibió, y
+no el promedio del almacén, con que sale lo devuelto y que mezcla los precios de las demás; el
+cuadre sí lo resta a ese promedio. **Usó**: sus salidas menos sus devoluciones al almacén, más su
+parte del faltante. La entrega directa, que es una entrada y una salida del mismo origen, no está en
+ninguna de las dos: no pasó por la bodega. Tampoco los traspasos ni los ajustes sin partes, que no
+son de ninguna obra.
 
 Quien llama no traduce `MovimientoRechazado` a su propio error: le llega a la vista, que lo
 atrapa junto con el suyo y muestra `str(error)`: el mismo texto (insumo y causa) en todas las
@@ -684,28 +687,39 @@ def entro_y_uso(obras, *, al: datetime.date) -> dict[tuple[str, int], EntroYUso]
     """De cada clave, lo que entró por cada una de `obras` y lo que usó («Lo que entró y lo que usó
     cada obra», arriba), hasta `al` inclusive, por (clave, obra pk). Solo los pares con algo que
     contar, aunque sume cero. Tres consultas, con pocos insumos y obras o con muchos."""
+    importe = F("cantidad") * F("costo_unitario")
+    entrada, salida = Q(sentido=Sentido.ENTRADA), Q(sentido=Sentido.SALIDA)
     suyos = _hasta(Movimiento.objects.filter(obra__in=obras), al)
     tipo = ContentType.objects.get_for_model
     usados = suyos.filter(origen_tipo__in=[tipo(Salida), tipo(DevolucionAlAlmacen)])
-
-    def neto(movimientos, *, resta: str) -> QuerySet:
-        importe = F("cantidad") * F("costo_unitario")
-        return (
-            movimientos.order_by()
-            .values_list("existencia__clave", "obra")
-            .annotate(
-                de_cantidad=Sum(_neto(F("cantidad"), _CANTIDAD, resta=resta)),
-                de_importe=Sum(_neto(importe, IMPORTE, resta=resta)),
-            )
+    recibidos = (
+        _recibidos(suyos)
+        .order_by()
+        .values_list("existencia__clave", "obra")
+        .annotate(
+            recibido=Sum("cantidad", filter=entrada),
+            costo=Sum(importe, filter=entrada, output_field=IMPORTE),
+            devuelto=Sum("cantidad", filter=salida, default=CERO),
         )
-
+    )
     partes = (
         _partes(obras, al=al)
         .values_list("ajuste__en_mas", "ajuste__insumo__clave", "obra")
         .annotate(Sum("cantidad"), Sum("importe"))
     )
-    entraron = [*neto(_recibidos(suyos), resta=Sentido.SALIDA)]
-    usaron = [*neto(usados, resta=Sentido.ENTRADA)]
+    # Solo se devuelve a proveedor lo que antes se recibió: `recibido` nunca es cero.
+    entraron = [
+        (clave, obra, recibido - devuelto, costo * ((recibido - devuelto) / recibido))
+        for clave, obra, recibido, costo, devuelto in recibidos
+    ]
+    usaron = [
+        *usados.order_by()
+        .values_list("existencia__clave", "obra")
+        .annotate(
+            de_cantidad=Sum(_neto(F("cantidad"), _CANTIDAD, resta=Sentido.ENTRADA)),
+            de_importe=Sum(_neto(importe, IMPORTE, resta=Sentido.ENTRADA)),
+        )
+    ]
     for en_mas, *de_la_obra in partes:
         (entraron if en_mas else usaron).append(de_la_obra)
     todo: dict[tuple[str, int], EntroYUso] = {}

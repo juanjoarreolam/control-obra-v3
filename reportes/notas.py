@@ -163,10 +163,11 @@ def _entre_obras(reporte) -> EntreObras | None:
         ),
         nota=(
             "Entró es lo recibido en el almacén de los pedidos de la obra, menos lo devuelto a "
-            "proveedor, más su parte del sobrante del inventario inicial. Usó, sus salidas menos "
-            "sus devoluciones al almacén, más su parte del faltante del inventario inicial. Tomó, "
-            "lo que usó de más sobre lo que entró por ella, al costo promedio de lo que usó. Lo "
-            "que llega directo al frente no pasa por el almacén y no cuenta aquí. Importes sin IVA."
+            "proveedor, al precio medio de lo que ella recibió, más su parte del sobrante del "
+            "inventario inicial. Usó, sus salidas menos sus devoluciones al almacén, más su parte "
+            "del faltante del inventario inicial. Tomó, lo que usó de más sobre lo que entró por "
+            "ella, al costo promedio de lo que usó. Lo que llega directo al frente no pasa por el "
+            "almacén y no cuenta aquí. Importes sin IVA."
         ),
     )
 
