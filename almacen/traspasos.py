@@ -60,7 +60,7 @@ from django.db.models import Exists, F, OuterRef, Q, QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
-from almacen import libro, unidades
+from almacen import claves, libro, unidades
 from almacen.acceso import ALMACEN
 from almacen.cifras import exacta
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso, UnidadDeCompra
@@ -103,8 +103,8 @@ def enviar(
     rechazo deshace lo apartado. Sin token no aparta nada."""
     doble_envio.apartar(token, formulario_del_envio(origen), quien)
     _validar_envio(origen, destino, renglones)
-    claves = [renglon.insumo.clave for renglon in renglones]
-    ya_estan = list(Insumo.objects.filter(obra=destino, clave__in=claves))
+    enviadas = [renglon.insumo.clave for renglon in renglones]
+    ya_estan = list(Insumo.objects.filter(obra=destino, clave__in=enviadas))
     enviados = [renglon.insumo for renglon in renglones]
     with libro.unidad_de_trabajo(
         enviados + ya_estan, obras=[origen], altas_en=[destino]
@@ -283,8 +283,8 @@ def _validar_envio(origen, destino, renglones: list[PorEnviar]) -> None:
         raise TraspasoRechazado("Un traspaso va a otra obra: elige el almacén de destino.")
     if not renglones:
         raise TraspasoRechazado("No se envía ningún insumo.")
-    claves = [renglon.insumo.clave for renglon in renglones]
-    if len(set(claves)) < len(claves):
+    repetibles = [renglon.insumo.clave for renglon in renglones]
+    if len(set(repetibles)) < len(repetibles):
         raise TraspasoRechazado("Cada insumo va una sola vez en el traspaso.")
     for renglon in renglones:
         if renglon.insumo.obra_id != origen.pk:
@@ -294,20 +294,9 @@ def _validar_envio(origen, destino, renglones: list[PorEnviar]) -> None:
 
 
 def _alta_en(obra, insumo: Insumo) -> Insumo:
-    """Da de alta en `obra` el insumo de la misma clave (los insumos son por obra y clave), como
-    el del origen, aunque no esté en sus presupuestos. Si otro lo dio de alta mientras tanto, es
-    ese (y se compara su unidad)."""
-    copia, _ = Insumo.objects.get_or_create(
-        obra=obra,
-        clave=insumo.clave,
-        defaults={
-            "descripcion": insumo.descripcion,
-            "unidad": insumo.unidad,
-            "tipo": insumo.tipo,
-            "naturaleza": insumo.naturaleza,
-            "costo": insumo.costo,
-        },
-    )
+    """Da de alta en `obra` el insumo de la misma clave (`claves.dar_de_alta`). Si otro lo dio de
+    alta mientras tanto, es ese (y se compara su unidad)."""
+    copia = claves.dar_de_alta(obra, insumo)
     _exigir_misma_unidad(insumo, copia, obra)
     return copia
 

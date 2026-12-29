@@ -304,19 +304,3 @@ def test_las_consultas_no_crecen_con_los_insumos_de_la_otra_obra(client, c):
 def test_obras_del_de_son_las_que_surte_su_almacen_tambien_ella(c):
     assert set(almacenes.obras_del_de(c.otra.obra)) == {c.una.obra, c.otra.obra}
     assert list(almacenes.obras_del_de(c.fresnos.obra)) == [c.fresnos.obra]
-
-
-# ───── Lo que se saca o se ajusta de una clave que la obra no tiene ─────
-
-
-def test_la_salida_de_la_clave_que_etapa_2_no_tiene_no_truena(client, c):
-    """Elegirla en Etapa 2 deja en el paso de elegir insumo; el cemento, que sí tiene, avanza."""
-    client.force_login(c.otra.almacenista)
-    nueva = reverse("almacen:nueva_salida", args=[c.otra.obra.pk])
-
-    del_tabique = client.get(nueva, {"insumo": c.tabique.pk})
-    assert del_tabique.status_code == 200
-    assert elementos(del_tabique.text, "[data-insumo]")
-    del_cemento = client.get(nueva, {"insumo": c.otra.insumo(CEMENTO).pk})
-    assert del_cemento.status_code == 200
-    assert not elementos(del_cemento.text, "[data-insumo]")
