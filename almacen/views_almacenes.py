@@ -22,7 +22,7 @@ from obras.models import Obra
 
 def catalogo(request):
     exigir(request.user, Accion.ADMINISTRAR_OBRAS)
-    return render(request, "almacen/almacenes.html", {"almacenes": conexiones.lista()})
+    return render(request, "almacen/almacenes.html", {"almacenes": almacenes.todos()})
 
 
 def almacen(request, pk):

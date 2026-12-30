@@ -1,5 +1,7 @@
 """Los parámetros de control de la obra: su nombre, su fecha de corte y su umbral de autorización.
 
+    dar_de_alta(quien, obra) -> None                # la guarda con lo que nace con ella
+    registrar_al_dar_de_alta(nombre, despues)       # otra app anota lo suyo de la obra nueva
     cambiar(quien, obra, *, nombre, fecha_de_corte, umbral_de_autorizacion, mostrado=None) -> None
     registrar_al_renombrar(nombre, antes, despues)   # otra app sigue el nombre de la obra
 
@@ -34,18 +36,37 @@ from cuentas.lo_mostrado import lo_que_queda
 from obras import asignaciones, avisos, ficha
 from obras.models import Obra
 
+_al_dar_de_alta: dict[str, Callable[[object, Obra], None]] = {}
 _al_renombrar: dict[str, tuple[Callable, Callable]] = {}
 
 
+def registrar_al_dar_de_alta(nombre: str, despues: Callable[[object, Obra], None]) -> None:
+    """Lo que otra app (de arriba: `obras` no la conoce) hace con la obra recién dada de alta y con
+    quien la dio: `despues(quien, obra)`, en la transacción de `dar_de_alta`. Lo llama el almacén al
+    arrancar, para dejar en el historial quién creó el que nació con ella."""
+    _al_dar_de_alta[nombre] = despues
+
+
+@transaction.atomic
+def dar_de_alta(quien, obra: Obra) -> None:
+    """Guarda la obra nueva, que llega sin guardar, con su almacén, o no queda ninguno de los dos:
+    nace al guardarla, en una señal que Django manda cuando la transacción de `save()` ya cerró."""
+    obra.save()
+    for despues in _al_dar_de_alta.values():
+        despues(quien, obra)
+
+
 def registrar_al_renombrar[Tomado](
-    nombre: str, antes: Callable[[Obra], Tomado], despues: Callable[[Tomado, str, str], None]
+    nombre: str,
+    antes: Callable[[Obra], Tomado],
+    despues: Callable[[object, Tomado, str, str], None],
 ) -> None:
     """Lo que otra app (de arriba: `obras` no la conoce) guarda con el nombre de la obra y que
     `cambiar` lleva al nuevo, en su transacción. `antes(obra)` corre siempre y antes de tomar la
     obra: toma lo suyo, que en el orden de candados va primero, y lo devuelve. No puede leer el
-    nombre de esa obra, que ya trae lo que se envió. `despues(tomado, anterior, nuevo)` corre con la
-    obra ya guardada, solo si el nombre cambió. Lo llama el almacén al arrancar, por el que surte a
-    la obra."""
+    nombre de esa obra, que ya trae lo que se envió. `despues(quien, tomado, anterior, nuevo)` corre
+    con la obra ya guardada, solo si el nombre cambió. Lo llama el almacén al arrancar, por el que
+    surte a la obra."""
     _al_renombrar[nombre] = antes, despues
 
 
@@ -79,7 +100,7 @@ def cambiar(
     obra.save(update_fields=list(despues))
     if obra.nombre != tomada.nombre:
         for quien_sigue, (_, sigue) in _al_renombrar.items():
-            sigue(tomado[quien_sigue], tomada.nombre, obra.nombre)
+            sigue(quien, tomado[quien_sigue], tomada.nombre, obra.nombre)
     historial.registrar_cambio(
         quien, f"Cambió la obra «{tomada}»", antes, despues, detalle={"obra": obra.pk}
     )

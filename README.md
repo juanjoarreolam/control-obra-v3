@@ -491,7 +491,8 @@ obras que surte; ahí también le cambia el nombre y separa la que conectó por 
 separa solo una obra sin movimientos de almacén, traspasos, conteos ni ajustes, y ninguna entra ni
 sale con un conteo abierto; el presupuesto, los pedidos sin recibir y las compras previas no lo
 impiden. Una clave en otra unidad de Opus impide conectar, y si trae otra descripción se enseñan las
-dos para confirmar. Cada cambio queda en el historial.
+dos para confirmar. Cada cambio queda en el historial, también el almacén que se crea al dar de alta
+una obra y el que toma el nombre nuevo de la suya.
 
 Al publicar un presupuesto en una obra que comparte almacén, la revisión compara las claves de lo
 que se almacena con las de las demás obras que surte (`presupuesto.publicacion`): otra unidad de

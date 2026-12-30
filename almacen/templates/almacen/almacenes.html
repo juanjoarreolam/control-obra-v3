@@ -34,7 +34,7 @@
             {% for almacen in almacenes %}
               <tr data-almacen="{{ almacen.pk }}">
                 <td class="celda--titulo"><a class="folio" data-nombre href="{% url 'almacen:almacen' almacen.pk %}">{{ almacen.nombre }}</a></td>
-                <td data-etiqueta="Surte a"><span>{% for obra in almacen.sus_obras %}<span data-surte-a>{{ obra.nombre }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</span></td>
+                <td data-etiqueta="Surte a"><span>{% for liga in almacen.sus_ligas %}<span data-surte-a>{{ liga.obra.nombre }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</span></td>
               </tr>
             {% endfor %}
           </tbody>

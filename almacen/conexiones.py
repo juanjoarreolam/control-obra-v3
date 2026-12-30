@@ -1,16 +1,18 @@
 """Las obras que surte cada almacén, para el catálogo de Administración (ADR 0039): conectar una
 obra al almacén de otra, separarla y cambiarle el nombre al almacén.
 
-    lista() -> [Almacen]                        # por nombre, con `sus_obras`
     conectar(quien, obra, almacen, *, confirmadas="") -> Almacen
     separar(quien, obra, *, de=None) -> Almacen  # el suyo, nuevo y vacío
     renombrar(quien, almacen, nombre, *, mostrado=None)
+    al_dar_de_alta_la_obra(quien, obra)         # quién creó el almacén que nació con ella
+    al_renombrar_la_obra(quien, almacen, anterior, nuevo)  # su almacén la sigue
     revisar(obra, almacen) -> Revision          # las claves que no dicen lo mismo en los dos lados
     ConexionRechazada                           # `.mensajes`, para quien lo intentó
         FaltaConfirmar                          # hay otras descripciones por confirmar: `.revision`
 
 Las usa quien administra obras; el permiso lo pide la vista. Cada cambio deja su renglón en el
-historial; un intento rechazado, ninguno. No se protegen contra el doble envío (ADR 0032): conectar
+historial, también el almacén que nace con una obra y el que toma el nombre nuevo de la suya; un
+intento rechazado, ninguno. No se protegen contra el doble envío (ADR 0032): conectar
 a donde ya está no hace nada, y separar la que ya se separó se rechaza sin cambiar nada.
 
 **Se mueve la obra sin historia** (`almacenes.con_historia`); el almacén que la recibe sí puede
@@ -32,10 +34,9 @@ import hashlib
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch
 
 from almacen import almacenes
-from almacen.models import CONTEOS_ABIERTOS, Almacen, Conteo, Movimiento, ObraDelAlmacen
+from almacen.models import CONTEOS_ABIERTOS, Almacen, Conteo, Movimiento
 from cuentas import historial
 from cuentas.historial import Dato
 from cuentas.listas import en_lista
@@ -92,17 +93,6 @@ class Revision:
             return ""
         dicen = [(d.clave, _texto(d.del_almacen), _texto(d.de_la_obra)) for d in self.descripciones]
         return hashlib.sha256(repr(dicen).encode()).hexdigest()
-
-
-def lista() -> list[Almacen]:
-    """Los almacenes, por nombre, cada uno con `sus_obras`. A la obra que aún no tiene almacén se lo
-    da: toda obra sale en el catálogo."""
-    almacenes.dar_a(Obra.objects.filter(en_su_almacen=None))
-    ligas = ObraDelAlmacen.objects.select_related("obra").order_by("obra__nombre")
-    todos = list(Almacen.objects.prefetch_related(Prefetch("surte", ligas)))
-    for almacen in todos:
-        almacen.sus_obras = [liga.obra for liga in almacen.surte.all()]
-    return todos
 
 
 @transaction.atomic
@@ -187,6 +177,33 @@ def renombrar(quien, almacen: Almacen, nombre: str, *, mostrado: dict | None = N
             almacen.save(update_fields=["nombre"])
     except IntegrityError as error:  # otro lo tomó mientras tanto
         raise ya_existe from error
+    _anotar_el_nombre(quien, almacen, tomado.nombre)
+
+
+def al_dar_de_alta_la_obra(quien, obra: Obra) -> None:
+    """Deja en el historial quién creó el almacén que nació con la obra. La señal que se lo da
+    (`almacenes.al_nacer_una_obra`) no sabe quién la dio de alta: esto lo llama
+    `obras.parametros.dar_de_alta`, en su transacción."""
+    almacen = almacenes.de(obra)
+    historial.registrar(
+        quien,
+        f"Creó el almacén «{almacen}» al dar de alta la obra «{obra}».",
+        detalle={"almacen": almacen.pk, "obra": obra.pk},
+    )
+
+
+def al_renombrar_la_obra(quien, almacen: Almacen, anterior: str, nuevo: str) -> None:
+    """La obra que se llamaba `anterior` ahora se llama `nuevo`: si su almacén la sigue
+    (`almacenes.seguir_a_su_obra`), deja su propio renglón, como si lo renombraran a mano. La
+    llama `obras.parametros.cambiar`, con el almacén ya tomado."""
+    antes = almacen.nombre
+    almacenes.seguir_a_su_obra(almacen, anterior, nuevo)
+    _anotar_el_nombre(quien, almacen, antes)
+
+
+def _anotar_el_nombre(quien, almacen: Almacen, antes: str) -> None:
+    """El renglón del almacén, ya con su nombre nuevo, que se llamaba `antes`; ninguno si es el
+    mismo."""
     sus_obras = almacenes.obras(almacen)
     de_quien = (
         {"obra": sus_obras[0].pk}
@@ -195,9 +212,9 @@ def renombrar(quien, almacen: Almacen, nombre: str, *, mostrado: dict | None = N
     )
     historial.registrar_cambio(
         quien,
-        f"Cambió el almacén «{tomado}», que surte a {en_lista([str(o) for o in sus_obras])}",
-        {"nombre": Dato("nombre", tomado.nombre)},
-        {"nombre": Dato("nombre", nombre)},
+        f"Cambió el almacén «{antes}», que surte a {en_lista([str(o) for o in sus_obras])}",
+        {"nombre": Dato("nombre", antes)},
+        {"nombre": Dato("nombre", almacen.nombre)},
         detalle={"almacen": almacen.pk, **de_quien},
     )
 
