@@ -33,6 +33,7 @@ exigir_ver_almacen(usuario, obra) -> bool  # ALMACEN.exigir: 403 si no lo ve; ¿
 del_conteo(conteo) -> Familia              # la de su clase: INVENTARIO_INICIAL o AJUSTES
 conteos_que_captura(usuario, *, en=None) -> Q  # los `Conteo` de cada clase en los almacenes
                                            # donde el usuario edita su familia (Pendientes)
+por_la_obra(obra, la_que_guarda) -> str    # el `?obra=` de una liga a eso, para llegar por ella
 puede_en_alguna(usuario, accion, obras, *, autor=None) -> bool  # `cuentas.permisos.puede` en una
                                            # de ellas: lo que es de todo el almacén
 su_obra(usuario, regla, obras, *, pedida=None) -> Obra | None  # por cuál de las obras de un
@@ -162,3 +163,10 @@ def su_obra(usuario, regla: Regla, obras, *, pedida: int | None = None) -> Obra 
     `pedida` (un pk, el `?obra=` de la dirección): esa, si está entre ellas y ahí vale."""
     valen = [obra for obra in obras if regla.en(usuario, obra)]
     return next((obra for obra in valen if obra.pk == pedida), valen[0] if valen else None)
+
+
+def por_la_obra(obra, la_que_guarda: int) -> str:
+    """Lo que se le agrega a la dirección de algo que es de todo el almacén para llegar por `obra`:
+    `?obra=5`, la `pedida` de `su_obra`. Vacío si es `la_que_guarda`, el pk de la obra que dice el
+    documento: por ella se llega sin decirla."""
+    return "" if obra.pk == la_que_guarda else f"?obra={obra.pk}"

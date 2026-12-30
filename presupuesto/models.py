@@ -652,7 +652,12 @@ _TIPOS_QUE_SE_COMPRAN = frozenset(
 
 def se_compra(insumo: Insumo) -> bool:
     """Si el insumo se compra con requisición, y por eso se almacena."""
-    return insumo.tipo in _TIPOS_QUE_SE_COMPRAN and not insumo.es_porcentaje
+    return se_compraria(insumo.tipo, insumo.unidad)
+
+
+def se_compraria(tipo: str, unidad: str) -> bool:
+    """`se_compra` de un insumo con ese tipo y esa unidad, aunque la obra aún no lo tenga."""
+    return tipo in _TIPOS_QUE_SE_COMPRAN and not formato_opus.es_porcentaje(unidad)
 
 
 def que_se_compran(insumos: models.QuerySet[Insumo]) -> models.QuerySet[Insumo]:

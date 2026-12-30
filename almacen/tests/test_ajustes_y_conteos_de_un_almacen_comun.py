@@ -87,10 +87,10 @@ def test_el_conteo_resuelto_sale_en_los_anteriores_de_las_dos_y_no_en_los_de_otr
     conteos.autorizar(m.raul, conteo)
     m.le_dan(m.raul, m.fresnos, Accion.VER_AJUSTES)
 
-    for g in (m.uno, m.dos):
-        assert reverse("almacen:conteo", args=[conteo.pk]) in elemento(
-            _bandeja(m, m.raul, g), f'[data-conteo="{conteo.pk}"]'
-        )
+    for g, por in ((m.uno, ""), (m.dos, f"?obra={m.dos.obra.pk}")):
+        liga = reverse("almacen:conteo", args=[conteo.pk]) + por
+        fila = elemento(_bandeja(m, m.raul, g), f'[data-conteo="{conteo.pk}"]')
+        assert f'href="{liga}"' in fila
     assert "data-conteo=" not in _bandeja(m, m.raul, m.fresnos)
 
 
@@ -305,6 +305,21 @@ def test_el_conteo_se_queda_en_la_obra_desde_la_que_se_abrio_la_pantalla(m):
     # Sin decir cuál, por la primera suya: Rosa solo tiene Etapa 2.
     de_rosa = _lo_contado(m, m.rosa, conteo)
     assert reverse("almacen:ajustes", args=[m.dos.obra.pk]) in elemento(de_rosa, "[data-volver]")
+
+
+def test_al_agregar_un_insumo_al_conteo_se_sigue_en_la_obra_de_la_que_se_viene(m):
+    """Beto captura en las dos: sin decir cuál, entraría por Etapa 1, la que abrió el conteo."""
+    beto = m.quien("beto", None, Accion.SOLICITAR_AJUSTES, en=[m.uno, m.dos])
+    conteo = m.abre_conteo(m.ana, m.uno, algunos="1")
+    de_dos = f"?obra={m.dos.obra.pk}"
+    agregar = reverse("almacen:agregar_al_conteo", args=[conteo.pk])
+
+    assert m.manda(beto, "conteo", conteo.pk, por=de_dos, accion="agregar").url == agregar + de_dos
+    buscador = elemento(m.sigue(beto, agregar + de_dos).text, "[data-buscador]")
+    assert f'name="obra" value="{m.dos.obra.pk}"' in buscador
+    # Control: por la que lo abrió, la dirección no la dice.
+    de_uno = f"?obra={m.uno.obra.pk}"
+    assert m.manda(beto, "conteo", conteo.pk, por=de_uno, accion="agregar").url == agregar
 
 
 # --- No es costo de ninguna obra -----------------------------------------------------------------
