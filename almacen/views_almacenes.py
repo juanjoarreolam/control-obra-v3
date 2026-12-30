@@ -26,7 +26,7 @@ def catalogo(request):
 
 
 def almacen(request, pk):
-    elegido = _elegido(request, pk)
+    elegido = _almacen_que_administra(request, pk)
     form = _formulario_del_nombre(elegido, request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
@@ -45,7 +45,7 @@ def almacen(request, pk):
 
 @require_POST
 def conectar_obra(request, pk):
-    elegido = _elegido(request, pk)
+    elegido = _almacen_que_administra(request, pk)
     form = FormularioDeConexion(request.POST, almacen=elegido)
     por_confirmar = None
     if form.is_valid():
@@ -66,7 +66,7 @@ def conectar_obra(request, pk):
 
 @require_POST
 def separar_obra(request, pk, obra_pk):
-    elegido = _elegido(request, pk)
+    elegido = _almacen_que_administra(request, pk)
     obra = get_object_or_404(Obra, pk=obra_pk)
     try:
         suyo = conexiones.separar(request.user, obra, de=elegido)
@@ -77,7 +77,8 @@ def separar_obra(request, pk, obra_pk):
     return redirect("almacen:almacen", elegido.pk)
 
 
-def _elegido(request, pk) -> Almacen:
+def _almacen_que_administra(request, pk) -> Almacen:
+    """403 a quien no administra las obras, exista o no el almacén."""
     exigir(request.user, Accion.ADMINISTRAR_OBRAS)
     return get_object_or_404(Almacen, pk=pk)
 

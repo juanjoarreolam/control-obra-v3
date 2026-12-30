@@ -31,13 +31,16 @@ donde_agrega_nombres(usuario) -> Obra | None  # desde qué obra agrega un nombre
 convierte_unidades(usuario, obra) -> bool  # CONVIERTEN_UNIDADES en la obra del insumo
 exigir_ver_almacen(usuario, obra) -> bool  # ALMACEN.exigir: 403 si no lo ve; ¿lo edita?
 del_conteo(conteo) -> Familia              # la de su clase: INVENTARIO_INICIAL o AJUSTES
-conteos_que_captura(usuario, *, en=None) -> Q  # los `Conteo` de cada clase en los almacenes
-                                           # donde el usuario edita su familia (Pendientes)
+almacenes_que_surten(obras, *, en=None) -> QuerySet  # los pk de los almacenes de esas obras; con
+                                           # `en`, solo el de esa, si es una de ellas
+conteos_que_captura(almacenes) -> Q        # los `Conteo` de cada clase en los almacenes donde se
+                                           # edita su familia: `almacenes(regla)` (Pendientes)
 por_la_obra(obra, la_que_guarda) -> str    # el `?obra=` de una liga a eso, para llegar por ella
 puede_en_alguna(usuario, accion, obras, *, autor=None) -> bool  # `cuentas.permisos.puede` en una
                                            # de ellas: lo que es de todo el almacén
 su_obra(usuario, regla, obras, *, pedida=None) -> Obra | None  # por cuál de las obras de un
                                            # almacén llega el usuario a lo que es de todas
+la_preferida(valen, pedida) -> Obra | None # la elección de `su_obra`, ya sabiendo en cuáles vale
 
 **Lo que es de todo el almacén** (un conteo, un ajuste) no es de una obra: basta el permiso en una
 de las que surte (`almacenes.las_de_su_almacen`; `Familia.exigir_en_una`, `puede_en_alguna`).
@@ -50,6 +53,7 @@ y solo aquí, se pregunta la clase del conteo para decidir quién entra. Autoriz
 son de la familia: `conteos`, con `puede(..., autor=...)`.
 """
 
+from collections.abc import Callable
 from functools import reduce
 from operator import or_
 
@@ -128,22 +132,24 @@ def del_conteo(conteo) -> Familia:
     return _DE_LA_CLASE[conteo.inicial]
 
 
-def conteos_que_captura(usuario, *, en=None) -> Q:
-    """Filtro de `Conteo`: cada clase, en los almacenes que surten a alguna obra donde `usuario`
-    edita su familia; con `en`, solo si la edita en esa obra."""
+def conteos_que_captura(almacenes: Callable[[Regla], QuerySet]) -> Q:
+    """Filtro de `Conteo`: cada clase, en los almacenes donde se edita su familia. `almacenes` da,
+    de una regla, los pk de los que surten a una obra donde vale (`almacenes_que_surten`): el
+    usuario, y si es en una sola obra, los pone quien pregunta."""
     return reduce(
         or_,
         (
-            Q(inicial=inicial, almacen__in=_almacenes_donde(familia.quien_edita, usuario, en=en))
+            Q(inicial=inicial, almacen__in=almacenes(familia.quien_edita))
             for inicial, familia in _DE_LA_CLASE.items()
         ),
     )
 
 
-def _almacenes_donde(regla: Regla, usuario, *, en=None) -> QuerySet:
-    """Los pk de los almacenes que surten a alguna obra donde vale `regla` para `usuario`; con
-    `en`, solo el de esa obra, y si ahí vale. Para filtrar en la base, como subconsulta."""
-    ligas = ObraDelAlmacen.objects.filter(obra__in=regla.obras(usuario))
+def almacenes_que_surten(obras: QuerySet[Obra], *, en=None) -> QuerySet:
+    """Los pk de los almacenes que surten a alguna de `obras` (las de una regla:
+    `Regla.obras(usuario)`); con `en`, solo el de esa obra, si es una de ellas. Para filtrar en la
+    base, como subconsulta."""
+    ligas = ObraDelAlmacen.objects.filter(obra__in=obras)
     if en is not None:
         ligas = ligas.filter(obra=en)
     return ligas.values("almacen")
@@ -161,7 +167,12 @@ def su_obra(usuario, regla: Regla, obras, *, pedida: int | None = None) -> Obra 
     almacén, un traspaso): la primera donde vale `regla`; None si en ninguna. `obras` va en el
     orden de preferencia: la del documento y luego por nombre (`almacenes.las_de_su_almacen`).
     `pedida` (un pk, el `?obra=` de la dirección): esa, si está entre ellas y ahí vale."""
-    valen = [obra for obra in obras if regla.en(usuario, obra)]
+    return la_preferida([obra for obra in obras if regla.en(usuario, obra)], pedida)
+
+
+def la_preferida(valen: list[Obra], pedida: int | None) -> Obra | None:
+    """De las obras donde vale una regla, por cuál se llega: la `pedida` (su pk), si es una de
+    ellas, o la primera; None si no hay ninguna."""
     return next((obra for obra in valen if obra.pk == pedida), valen[0] if valen else None)
 
 

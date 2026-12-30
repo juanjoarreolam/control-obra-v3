@@ -31,7 +31,7 @@
         <thead>
           <tr>
             <th scope="col">Obra</th>
-            {% if comparte %}<th scope="col">Separarla</th>{% endif %}
+            {% if comparte %}<th scope="col"><span class="solo-lector">Acción</span></th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -39,7 +39,7 @@
             <tr data-obra-del-almacen="{{ obra.pk }}">
               <td class="celda--titulo">{{ obra.nombre }}</td>
               {% if comparte %}
-                <td>
+                <td class="celda--accion">
                   {% if se_separa %}
                     <form method="post" action="{% url 'almacen:separar_obra' almacen.pk obra.pk %}" data-separar>
                       {% csrf_token %}

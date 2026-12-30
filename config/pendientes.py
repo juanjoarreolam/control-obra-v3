@@ -92,8 +92,10 @@ from almacen.acceso import (
     ADMINISTRAN_UNIDADES,
     ALMACEN,
     AUTORIZAN_AJUSTES,
+    almacenes_que_surten,
     conteos_que_captura,
     del_conteo,
+    la_preferida,
 )
 from almacen.cifras import cifra, exacta
 from almacen.models import (
@@ -188,7 +190,7 @@ def contar(usuario) -> int:
     """Una sola consulta con las filas de todas las fuentes, más una pregunta de permisos por
     acción (y, en las autorizaciones, una por obra con algo suyo pendiente)."""
     quien = _Quien(usuario)
-    filas = [f.consulta(quien, None).order_by().values_list("pk") for f in _FUENTES]
+    filas = [f.consulta(quien).order_by().values_list("pk") for f in _FUENTES]
     return filas[0].union(*filas[1:], all=True).count()
 
 
@@ -227,23 +229,25 @@ class _Quien:
         return consulta.filter(**{f"{campo}__in": self._abre[familia]})
 
     def donde_vale(self, regla: Regla, consulta: QuerySet, campo: str = "obra") -> QuerySet:
-        """`consulta` en las obras donde vale `regla` para el usuario (una facultad del
-        administrador vale en todas o en ninguna), con la pregunta hecha una sola vez."""
+        """`consulta` en las obras donde vale `regla` para el usuario (`donde`)."""
+        return consulta.filter(**{f"{campo}__in": self.donde(regla)})
+
+    def donde(self, regla: Regla) -> QuerySet[Obra]:
+        """Las obras donde vale `regla` para el usuario (una facultad del administrador vale en
+        todas o en ninguna), sin evaluar, con la pregunta hecha una sola vez."""
         if regla not in self._vale:
             self._vale[regla] = regla.obras(self.usuario)
-        return consulta.filter(**{f"{campo}__in": self._vale[regla]})
+        return self._vale[regla]
 
     def almacenes(self, regla: Regla) -> QuerySet:
         """Los pk de los almacenes que surten a una obra donde vale `regla` (a la que se está
         viendo, si es una), como subconsulta."""
-        return _en(self.donde_vale(regla, ObraDelAlmacen.objects.all()), self.obra).values(
-            "almacen"
-        )
+        return almacenes_que_surten(self.donde(regla), en=self.obra)
 
     def por_su_obra(self, regla: Regla, de_la: Obra) -> Obra:
         """Por cuál obra le sale algo de todo el almacén de `de_la` (la de su registro), donde vale
-        `regla` en alguna: la que se está viendo; si no, `de_la` o la primera por nombre, como
-        `almacen.acceso.su_obra`. Una consulta por regla para todos los pendientes."""
+        `regla` en alguna: la que se está viendo; si no, `de_la` o la primera por nombre
+        (`almacen.acceso.la_preferida`). Una consulta por regla para todos los pendientes."""
         if self.obra is not None:
             return self.obra
         if regla not in self._por_almacen:
@@ -251,8 +255,7 @@ class _Quien:
             suyas = self._por_almacen[regla] = defaultdict(list)
             for liga in ligas.select_related("obra").order_by("obra__nombre"):
                 suyas[liga.almacen_id].append(liga.obra)
-        suyas = self._por_almacen[regla][de_la.en_su_almacen.almacen_id]
-        return de_la if de_la in suyas else suyas[0]
+        return la_preferida(self._por_almacen[regla][de_la.en_su_almacen.almacen_id], de_la.pk)
 
     @cached_property
     def _con_costos(self) -> set[int]:
@@ -264,13 +267,13 @@ class _Quien:
 
 @dataclass(frozen=True)
 class _Fuente:
-    consulta: Callable[[_Quien, Obra | None], QuerySet]  # una fila por pendiente
+    consulta: Callable[[_Quien], QuerySet]  # una fila por pendiente
     armar: Callable[[QuerySet, _Quien], list[Pendiente]]
 
 
 def _pendientes(usuario, obra) -> list[Pendiente]:
     quien = _Quien(usuario, obra)
-    todos = [p for f in _FUENTES for p in f.armar(f.consulta(quien, obra), quien)]
+    todos = [p for f in _FUENTES for p in f.armar(f.consulta(quien), quien)]
     return sorted(todos, key=_orden)
 
 
@@ -285,10 +288,10 @@ def _orden(p: Pendiente) -> tuple:
 # Pedidos por autorizar.
 
 
-def _pedidos_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
+def _pedidos_por_autorizar(quien: _Quien) -> QuerySet[Pedido]:
     accion = Accion.AUTORIZAR_PEDIDOS
     por_autorizar = Pedido.objects.filter(estado=EstadoDePedido.POR_AUTORIZAR)
-    consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
+    consulta = _en(quien.donde_puede(accion, por_autorizar), quien.obra)
     return _sin_lo_propio(quien, accion, consulta, Q(creado_por=quien.usuario.pk))
 
 
@@ -325,13 +328,13 @@ def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
 # Lo facturado de más por autorizar.
 
 
-def _facturado_de_mas_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
+def _facturado_de_mas_por_autorizar(quien: _Quien) -> QuerySet[Pedido]:
     """Los pedidos con facturado de más que espera autorización (`compras.facturado_de_mas`), en
     las obras donde `quien` autoriza pedidos, sin los que creó o a los que ligó cualquiera de sus
     facturas ligadas, cuente o no (dirección sí): la base marca a los candidatos y la lectura decide
     (`compras.por_pagar.de_los_que_esperan`). La lectura de cada uno queda en
     `quien.de_mas_que_le_toca`, para armarlo sin leerla otra vez."""
-    consulta = _en(quien.donde_puede(Accion.AUTORIZAR_PEDIDOS, Pedido.objects.all()), obra)
+    consulta = _en(quien.donde_puede(Accion.AUTORIZAR_PEDIDOS, Pedido.objects.all()), quien.obra)
     lecturas = por_pagar.de_los_que_esperan(consulta.select_related("obra", "proveedor", "empresa"))
     suyos = {
         pk: lectura
@@ -379,9 +382,9 @@ def _armar_facturado_de_mas(consulta, quien: _Quien) -> list[Pendiente]:
 # Pedidos por recibir.
 
 
-def _pedidos_por_recibir(quien: _Quien, obra) -> QuerySet[Pedido]:
+def _pedidos_por_recibir(quien: _Quien) -> QuerySet[Pedido]:
     emitidos = Pedido.objects.filter(estado=EstadoDePedido.EMITIDO)
-    return _en(quien.donde_vale(ALMACEN.quien_edita, emitidos), obra)
+    return _en(quien.donde_vale(ALMACEN.quien_edita, emitidos), quien.obra)
 
 
 def _armar_pedidos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
@@ -475,7 +478,7 @@ def _medidor(insumos, falta):
 # Traspasos por recibir.
 
 
-def _traspasos_por_recibir(quien: _Quien, obra) -> QuerySet[Traspaso]:
+def _traspasos_por_recibir(quien: _Quien) -> QuerySet[Traspaso]:
     return Traspaso.objects.filter(
         recibido_en__isnull=True,
         destino__en_su_almacen__almacen__in=quien.almacenes(ALMACEN.quien_edita),
@@ -521,7 +524,7 @@ def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
 # Ajustes y conteos físicos por autorizar.
 
 
-def _ajustes_por_autorizar(quien: _Quien, obra) -> QuerySet[Ajuste]:
+def _ajustes_por_autorizar(quien: _Quien) -> QuerySet[Ajuste]:
     sueltos = Ajuste.objects.filter(estado=EstadoDeAjuste.POR_AUTORIZAR, conteo=None)
     suyo = Q(solicitado_por=quien.usuario.pk)
     return _por_autorizar_en_el_almacen(
@@ -555,7 +558,7 @@ def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
     ]
 
 
-def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
+def _conteos_por_autorizar(quien: _Quien) -> QuerySet[Conteo]:
     enviados = Conteo.objects.filter(estado=EstadoDeConteo.POR_AUTORIZAR)
     suyo = conteos.donde_es_autor(quien.usuario)
     return _por_autorizar_en_el_almacen(quien, enviados, suyo, almacen="almacen")
@@ -626,12 +629,12 @@ def _articulos_por_pedir() -> QuerySet[ArticuloDeLaBolsa]:
     return ArticuloDeLaBolsa.objects.filter(estado=EstadoDeRenglon.POR_PEDIR)
 
 
-def _obras_con_por_pedir(quien: _Quien, obra) -> QuerySet[Obra]:
+def _obras_con_por_pedir(quien: _Quien) -> QuerySet[Obra]:
     con_algo = Obra.objects.filter(
         Exists(_renglones_por_pedir().filter(requisicion__obra=OuterRef("pk")))
         | Exists(_articulos_por_pedir().filter(obra=OuterRef("pk")))
     )
-    return _en(quien.donde_puede(Accion.EDITAR_PEDIDOS, con_algo, "pk"), obra, "pk")
+    return _en(quien.donde_puede(Accion.EDITAR_PEDIDOS, con_algo, "pk"), quien.obra, "pk")
 
 
 def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
@@ -709,11 +712,11 @@ def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
 # Su requisición en borrador.
 
 
-def _borradores(quien: _Quien, obra) -> QuerySet[Requisicion]:
+def _borradores(quien: _Quien) -> QuerySet[Requisicion]:
     propios = Requisicion.objects.filter(
         estado=EstadoDeRequisicion.BORRADOR, pedida_por=quien.usuario.pk
     )
-    return _en(quien.donde_puede(Accion.EDITAR_REQUISICIONES, propios), obra)
+    return _en(quien.donde_puede(Accion.EDITAR_REQUISICIONES, propios), quien.obra)
 
 
 def _armar_borradores(consulta, quien: _Quien) -> list[Pendiente]:
@@ -745,11 +748,11 @@ def _armar_borradores(consulta, quien: _Quien) -> list[Pendiente]:
 # El conteo que abrió y sigue en captura.
 
 
-def _conteos_en_captura(quien: _Quien, obra) -> QuerySet[Conteo]:
+def _conteos_en_captura(quien: _Quien) -> QuerySet[Conteo]:
     """Los que abrió y aún puede capturar: los de cada clase, en los almacenes que surten a una obra
     donde edita su familia (`almacen.acceso.conteos_que_captura`)."""
     propios = Conteo.objects.filter(estado=EstadoDeConteo.CAPTURANDO, creado_por=quien.usuario.pk)
-    return propios.filter(conteos_que_captura(quien.usuario, en=obra))
+    return propios.filter(conteos_que_captura(quien.almacenes))
 
 
 def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
@@ -786,21 +789,21 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
 # Lo por pagar, uno por obra.
 
 
-def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
+def _obras_con_saldo(quien: _Quien) -> QuerySet[Obra]:
     """Las obras donde `quien` registra pagos y ve costos con algún documento con saldo: un pedido
     con algo que se puede pagar ya (`compras.por_pagar.con_algo_pagable`: con saldo, que lo decide
     en la base salvo al pedido cuyo saldo depende de sus egresos, y a ese lo lee, y sin el que
     espera completo la autorización de lo facturado de más), una estimación o un anticipo con
     saldo."""
     en_la_obra = OuterRef("pk")
-    sus_pedidos = _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, Pedido.objects.all()), obra)
+    sus_pedidos = _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, Pedido.objects.all()), quien.obra)
     con_saldo = Obra.objects.filter(
         Exists(por_pagar.con_algo_pagable(sus_pedidos).filter(obra=en_la_obra))
         | Exists(pagos_de_contratos.estimaciones_por_pagar().filter(contrato__obra=en_la_obra))
         | Exists(pagos_de_contratos.anticipos_por_pagar().filter(obra=en_la_obra))
     )
     donde_registra = quien.donde_puede(Accion.REGISTRAR_PAGOS, con_saldo, "pk")
-    return _en(quien.donde_puede(Accion.VER_COSTOS, donde_registra, "pk"), obra, "pk")
+    return _en(quien.donde_puede(Accion.VER_COSTOS, donde_registra, "pk"), quien.obra, "pk")
 
 
 @dataclass(frozen=True)
@@ -894,10 +897,10 @@ def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
 # Contratos con contratistas y cambios al contrato por autorizar.
 
 
-def _contratos_por_autorizar(quien: _Quien, obra) -> QuerySet[ContratoConContratista]:
+def _contratos_por_autorizar(quien: _Quien) -> QuerySet[ContratoConContratista]:
     accion = Accion.AUTORIZAR_SUBCONTRATOS
     por_autorizar = ContratoConContratista.objects.filter(estado=EstadoDeContrato.POR_AUTORIZAR)
-    consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
+    consulta = _en(quien.donde_puede(accion, por_autorizar), quien.obra)
     suyo = contratos_con_contratista.donde_es_autor(quien.usuario)
     return _sin_lo_propio(quien, accion, consulta, suyo)
 
@@ -940,11 +943,11 @@ def _armar_contratos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
     return pendientes
 
 
-def _cambios_por_autorizar(quien: _Quien, obra) -> QuerySet[CambioAlContrato]:
+def _cambios_por_autorizar(quien: _Quien) -> QuerySet[CambioAlContrato]:
     accion = Accion.AUTORIZAR_SUBCONTRATOS
     por_autorizar = CambioAlContrato.objects.filter(estado=EstadoDeCambio.POR_AUTORIZAR)
     consulta = _en(
-        quien.donde_puede(accion, por_autorizar, "contrato__obra"), obra, "contrato__obra"
+        quien.donde_puede(accion, por_autorizar, "contrato__obra"), quien.obra, "contrato__obra"
     )
     suyo = Q(propuesto_por=quien.usuario.pk)
     return _sin_lo_propio(quien, accion, consulta, suyo, obra="contrato__obra")
@@ -979,12 +982,14 @@ def _armar_cambios_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
 # Estimaciones de subcontrato por autorizar.
 
 
-def _estimaciones_por_autorizar(quien: _Quien, obra) -> QuerySet[EstimacionDeSubcontrato]:
+def _estimaciones_por_autorizar(quien: _Quien) -> QuerySet[EstimacionDeSubcontrato]:
     accion = Accion.AUTORIZAR_SUBCONTRATOS
     por_autorizar = EstimacionDeSubcontrato.objects.filter(estado=EstadoDeEstimacion.POR_AUTORIZAR)
     # Solo donde se abre: la estimación es toda montos y pide además «ver costos».
     que_abre = quien.donde_abre(de_subcontratos.ESTIMACIONES, por_autorizar, "contrato__obra")
-    consulta = _en(quien.donde_puede(accion, que_abre, "contrato__obra"), obra, "contrato__obra")
+    consulta = _en(
+        quien.donde_puede(accion, que_abre, "contrato__obra"), quien.obra, "contrato__obra"
+    )
     suyo = estimaciones_de_subcontrato.donde_es_autor(quien.usuario)
     return _sin_lo_propio(quien, accion, consulta, suyo, obra="contrato__obra")
 
@@ -1023,9 +1028,9 @@ def _armar_estimaciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente
 # administrador.
 
 
-def _unidades_por_revisar(quien: _Quien, obra) -> QuerySet[UnidadDeCompra]:
+def _unidades_por_revisar(quien: _Quien) -> QuerySet[UnidadDeCompra]:
     por_revisar = UnidadDeCompra.objects.filter(revisada=False)
-    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_revisar), obra)
+    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_revisar), quien.obra)
 
 
 def _armar_unidades_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -1063,9 +1068,9 @@ def _armar_unidades_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
     return pendientes
 
 
-def _correcciones_por_autorizar(quien: _Quien, obra) -> QuerySet[CorreccionDeFactor]:
+def _correcciones_por_autorizar(quien: _Quien) -> QuerySet[CorreccionDeFactor]:
     por_autorizar = CorreccionDeFactor.objects.filter(estado=EstadoDeCorreccion.PENDIENTE)
-    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_autorizar), obra)
+    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_autorizar), quien.obra)
 
 
 def _armar_correcciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -1101,11 +1106,11 @@ def _armar_correcciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente
     return pendientes
 
 
-def _nombres_por_revisar(quien: _Quien, obra) -> QuerySet[NombreDeUnidad]:
+def _nombres_por_revisar(quien: _Quien) -> QuerySet[NombreDeUnidad]:
     con_unidad = UnidadDeCompra.objects.filter(del_catalogo=OuterRef("pk"))
     por_revisar = NombreDeUnidad.objects.filter(revisado=False).exclude(Exists(con_unidad))
     desde = "agregado_desde"
-    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_revisar, desde), obra, desde)
+    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_revisar, desde), quien.obra, desde)
 
 
 def _armar_nombres_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -1136,8 +1141,8 @@ def _armar_nombres_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
 # Proveedores por validar: los únicos pendientes que no son de ninguna obra.
 
 
-def _proveedores_por_validar(quien: _Quien, obra) -> QuerySet[Proveedor]:
-    if obra is not None or not SUBEN_FACTURAS.en_alguna(quien.usuario):
+def _proveedores_por_validar(quien: _Quien) -> QuerySet[Proveedor]:
+    if quien.obra is not None or not SUBEN_FACTURAS.en_alguna(quien.usuario):
         return Proveedor.objects.none()
     return proveedores.por_validar()
 

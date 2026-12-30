@@ -286,11 +286,14 @@ def test_el_aviso_junta_las_obras_que_dicen_lo_mismo(m):
         "Cemento gris": ["Cumbres Etapa 1", "Cumbres Etapa 3"],
         "Cemento 30R": ["Cumbres Etapa 4"],
     }
-    # Los espacios de más no la hacen otra: contra Etapa 4 no avisa, contra las demás sí.
-    [aviso] = revisar(
-        m.sube(m.dos, {"MAT-CEM": {"Descripcion": "Cemento 30R"}})
-    ).otras_descripciones
-    assert aviso.en_el_almacen == {"Cemento gris": ["Cumbres Etapa 1", "Cumbres Etapa 3"]}
+    # Los espacios de más no la hacen otra, ni los del almacén ni los del archivo: contra Etapa 4 no
+    # avisa, contra las demás sí.
+    for descripcion in ("Cemento 30R", " Cemento   30R"):
+        [aviso] = revisar(
+            m.sube(m.dos, {"MAT-CEM": {"Descripcion": descripcion}})
+        ).otras_descripciones
+        assert aviso.descripcion == "Cemento 30R"
+        assert aviso.en_el_almacen == {"Cemento gris": ["Cumbres Etapa 1", "Cumbres Etapa 3"]}
 
 
 # --- La obra que ya estaba, y el choque dentro de la obra ---------------------------------------
@@ -310,6 +313,20 @@ def test_la_version_nueva_de_la_obra_que_ya_estaba_choca_igual(m, manda, pantall
     assert manda(archivo, MAT_CEM=EN_BULTO).status_code == 302
     assert _ficha(m.uno).unidad == "bulto"
     assert Version.objects.filter(presupuesto__obra=m.uno).count() == 2
+
+
+def test_sin_choque_dentro_de_la_obra_la_descripcion_sale_del_archivo(m, manda, pantalla):
+    """Etapa 1 cambia en Opus la unidad y la descripción, y ningún otro presupuesto suyo usa la
+    clave: solo la unidad la manda el almacén."""
+    m.publica(m.dos)
+    cambios = {"MAT-CEM": {"UnidadMedida": "saco", "Descripcion": "Cemento blanco"}}
+    archivo = m.sube(m.uno, cambios)
+
+    fila = elemento(pantalla(archivo), "[data-conflicto=MAT-CEM]")
+    assert elementos(fila, "[data-conserva-su-descripcion]") == []
+    assert manda(archivo, MAT_CEM=EN_BULTO).status_code == 302
+
+    assert (_ficha(m.uno).unidad, _ficha(m.uno).descripcion) == ("bulto", "Cemento blanco")
 
 
 def test_si_choca_tambien_dentro_de_la_obra_manda_el_almacen(m, pantalla):

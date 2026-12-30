@@ -31,6 +31,7 @@ from typing import NamedTuple
 from avance.porcentajes import QUE_NO_ENTRA
 from compras import bolsa
 from cuentas.fechas import fecha
+from cuentas.listas import en_lista
 from cuentas.pesos import pesos as en_pesos
 from presupuesto import partidas as de_partidas
 from presupuesto.hoja_de_excel import al_decimo
@@ -135,7 +136,7 @@ class EntreObras:
     titulo: str
     del_almacen: str | None  # qué obras surte; None a quien no ve costos en todas
     sin_el_cuadre: str | None  # a quien no los ve en todas: por qué no está el cuadre
-    vacio: str | None  # si no hay ningún renglón
+    vacio: str | None  # si no hay ningún renglón: de las obras que ve quien pregunta, por nombre
     nota: str
 
 
@@ -143,6 +144,7 @@ def _entre_obras(reporte) -> EntreObras | None:
     material = reporte.material_entre_obras
     if material is None:
         return None
+    de_cuales = en_lista([obra.nombre for obra in material.obras])
     return EntreObras(
         titulo="Material entre obras",
         del_almacen=material.a_quien_surte and f"{material.a_quien_surte}.",
@@ -154,7 +156,10 @@ def _entre_obras(reporte) -> EntreObras | None:
         ),
         vacio=None
         if material.renglones
-        else f"Al {fecha(reporte.al)} no ha entrado ni salido material del almacén.",
+        else (
+            f"Al {fecha(reporte.al)}, de los pedidos de {de_cuales} no hay nada recibido en el "
+            "almacén, y en sus partidas no hay nada usado de él."
+        ),
         nota=(
             "Entró: lo recibido de sus pedidos en el almacén, menos lo devuelto a proveedor, más "
             "su parte del sobrante del inventario inicial. Usó: sus salidas menos sus devoluciones "
