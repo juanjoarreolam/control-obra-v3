@@ -65,6 +65,7 @@ class AlmacenConfig(AppConfig):
         from almacen import almacenes
         from presupuesto.publicacion import registrar_fichas_del_almacen
 
+        # Se busca al llamarla: las pruebas detienen `almacenes.tomar_el_de` a media publicación.
         def tomar(obra):
             almacenes.tomar_el_de(obra)
 
@@ -73,13 +74,14 @@ class AlmacenConfig(AppConfig):
         # `obras` tampoco lo conoce: la obra nueva nace con su almacén.
         from django.db.models.signals import post_save
 
-        from almacen.almacenes import al_nacer_una_obra, tomar_el_de
         from almacen.conexiones import al_dar_de_alta_la_obra, al_renombrar_la_obra
         from obras.models import Obra
         from obras.parametros import registrar_al_dar_de_alta, registrar_al_renombrar
 
-        post_save.connect(al_nacer_una_obra, sender=Obra, dispatch_uid="almacen_al_nacer_una_obra")
+        post_save.connect(
+            almacenes.al_nacer_una_obra, sender=Obra, dispatch_uid="almacen_al_nacer_una_obra"
+        )
         # …queda en el historial quién lo creó…
         registrar_al_dar_de_alta("almacén", al_dar_de_alta_la_obra)
         # …y mientras la surte solo a ella, se llama como ella.
-        registrar_al_renombrar("almacén", tomar_el_de, al_renombrar_la_obra)
+        registrar_al_renombrar("almacén", almacenes.tomar_el_de, al_renombrar_la_obra)
