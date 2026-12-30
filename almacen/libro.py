@@ -34,8 +34,10 @@
                                                    # del inventario inicial, aparte
     cuadre(obra, al) -> Cuadre                     # comprado, traspasos, ajustes y en almacén,
                                                    # del almacén de la obra
-    recibido(obras, claves) -> {(obra_pk, clave): Decimal}  # lo que cada obra metió al almacén
-                                                   # menos lo que devolvió a proveedor
+    recibido(obras, claves=None, *, al=None) -> {(obra_pk, clave): Decimal}  # lo que cada obra
+                                                   # metió al almacén menos lo devuelto a proveedor
+    entre_obras(obras, al) -> {(obra_pk, clave): EntreObras}  # de cada obra, cuánto entró por
+                                                   # ella, cuánto usó y cuánto tomó de las demás
     IMPORTE                                        # el campo de cantidad × costo sin redondear,
                                                    # para sumar importes en una consulta
 
@@ -119,8 +121,9 @@ compras abren la suya; los atajos de un insumo son para preparar pruebas.
 
 **Cuadre** (el reporte de costo, ADR 0016): las cifras del almacén que surte a la obra con
 lo registrado hasta el día `al` inclusive, valuado con la cantidad y el costo de cada movimiento,
-sin IVA. Lo consumido no es una de ellas: es el **consumo** a la misma fecha (`consumo(obra,
-al=al)`, todas sus imputaciones y el faltante del inventario inicial). **Comprado** es lo que entró
+sin IVA. Lo consumido no es una de ellas: es el **consumo** a la misma fecha de todas las obras que
+surte (`consumo(obra, al=al)` de cada una, todas sus imputaciones y el faltante del inventario
+inicial). **Comprado** es lo que entró
 de fuera del almacén (las recepciones) menos lo que salió hacia fuera sin imputación (las
 devoluciones a proveedor); lo que llegó directo al frente entra a comprado y su salida es consumo.
 **Traspasos**, recibidos menos enviados; **ajustes**, en más menos en menos, sin el faltante del
@@ -131,6 +134,15 @@ fuera de los dos, o en los dos, lo descuadra. En almacén difiere de la existenc
 promedio solo por el residuo de salir a un promedio redondeado (diez decimales), que queda a la
 vista en vez de esconderse.
 
+**Material entre obras** (`entre_obras`, ADR 0016): por clave, cuánto entró al almacén por cada
+obra, cuánto usó y cuánto tomó de las demás. **Entró** lo recibido menos lo devuelto a proveedor
+(`recibido`) y su parte del sobrante del inventario inicial; **usó** lo que salió a sus partidas
+menos lo que volvió, y su parte del faltante; **tomó** lo que usó de más sobre lo que entró, al
+costo promedio de lo que usó, y nunca es negativo. Cada clave va por su cuenta: lo que sobra de una
+no tapa lo tomado de otra. Lo que llegó directo al frente no pasó por la bodega y no cuenta en
+ninguna de las tres; los traspasos y los ajustes no son de ninguna obra. No dice de cuál se tomó:
+con tres obras no se sabe.
+
 Quien llama no traduce `MovimientoRechazado` a su propio error: le llega a la vista, que lo
 atrapa junto con el suyo y muestra `str(error)`: el mismo texto (insumo y causa) en todas las
 pantallas (historia 21).
@@ -138,6 +150,7 @@ pantallas (historia 21).
 
 import datetime
 import threading
+from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -608,21 +621,94 @@ def consumo_por_dia(obra, *, al: datetime.date) -> ConsumoPorDia:
     return ConsumoPorDia(dict(sorted(por_dia.items())), faltante_inicial)
 
 
-def recibido(obras, claves) -> dict[tuple[int, str], Decimal]:
-    """Lo que cada una de `obras` metió de esas claves al almacén, menos lo que devolvió a
-    proveedor, en unidad de Opus: sus entradas menos sus salidas, sin las de sus partidas (salidas y
-    devoluciones al almacén). Lo que llegó directo al frente se cancela, porque entra y sale por lo
-    mismo; lo de traspasos y ajustes no es de ninguna obra. Solo los pares con movimientos. Una
-    consulta."""
+def recibido(obras, claves=None, *, al=None) -> dict[tuple[int, str], Decimal]:
+    """Lo que cada una de `obras` metió de esas claves (sin ellas, de todas) al almacén hasta `al`,
+    fecha local inclusiva, menos lo que devolvió a proveedor, en unidad de Opus: sus entradas menos
+    sus salidas, sin las de sus partidas (salidas y devoluciones al almacén). Lo que llegó directo
+    al frente se cancela, porque entra y sale por lo mismo; lo de traspasos y ajustes no es de
+    ninguna obra. Solo los pares con movimientos. Una consulta."""
     tipo = ContentType.objects.get_for_model
+    movimientos = _hasta(al, Movimiento.objects.filter(obra__in=obras))
+    if claves is not None:
+        movimientos = movimientos.filter(existencia__clave__in=claves)
     filas = (
-        Movimiento.objects.filter(obra__in=obras, existencia__clave__in=claves)
-        .exclude(origen_tipo__in=[tipo(Salida), tipo(DevolucionAlAlmacen)])
+        movimientos.exclude(origen_tipo__in=[tipo(Salida), tipo(DevolucionAlAlmacen)])
         .order_by()
         .values_list("obra", "existencia__clave")
         .annotate(neto=Sum(_con_signo(F("cantidad"))))
     )
     return {(obra, clave): neto for obra, clave, neto in filas}
+
+
+@dataclass
+class EntreObras:
+    """Lo de una clave en una obra (ver «Material entre obras» arriba), en unidad de Opus."""
+
+    entro: Decimal = CERO
+    uso: Decimal = CERO
+    importe_de_lo_que_uso: Decimal = CERO  # al costo con que salió, sin IVA
+
+    @property
+    def tomo(self) -> Decimal:
+        """De las demás obras. El residuo de convertir la salida a la unidad de Opus no es material:
+        no se tomó nada."""
+        de_mas = self.uso - self.entro
+        if self.uso <= 0 or de_mas <= 0 or unidades.es_residuo(de_mas, self.uso):
+            return CERO
+        return de_mas
+
+    @property
+    def importe_de_lo_que_tomo(self) -> Decimal:
+        """Al costo promedio de lo que usó."""
+        return self.tomo * self.importe_de_lo_que_uso / self.uso if self.tomo else CERO
+
+
+def entre_obras(obras, al: datetime.date) -> dict[tuple[int, str], EntreObras]:
+    """Por (pk de la obra, clave), lo que entró por cada una de `obras`, lo que usó y lo que tomó
+    hasta `al`, fecha local inclusiva (ver «Material entre obras» arriba). Solo lee lo de `obras`:
+    las demás del almacén ni se consultan. Sin los pares en que no entró ni se usó nada. Tres
+    consultas."""
+    tipo = ContentType.objects.get_for_model
+    importe = F("cantidad") * F("costo_unitario")
+    por_par: defaultdict[tuple[int, str], EntreObras] = defaultdict(EntreObras)
+    for par, neto in recibido(obras, al=al).items():
+        por_par[par].entro += neto
+    del_frente = [tipo(Salida), tipo(DevolucionAlAlmacen)]
+    usado = (
+        _hasta(al, Movimiento.objects.filter(obra__in=obras, origen_tipo__in=del_frente))
+        .order_by()
+        .values_list("obra", "existencia__clave")
+        .annotate(
+            uso=Sum(_con_signo(F("cantidad"), resta=Sentido.ENTRADA)),
+            importe=Sum(
+                Case(
+                    When(sentido=Sentido.ENTRADA, then=-importe),
+                    default=importe,
+                    output_field=IMPORTE,
+                )
+            ),
+        )
+    )
+    for obra, clave, uso, del_uso in usado:
+        por_par[obra, clave].uso += uso
+        por_par[obra, clave].importe_de_lo_que_uso += del_uso
+    partes = ParteDelInventarioInicial.objects.filter(
+        obra__in=obras, movimiento__registrado_en__date__lte=al
+    ).values_list(
+        "obra",
+        "movimiento__existencia__clave",
+        "movimiento__sentido",
+        "cantidad",
+        "movimiento__costo_unitario",
+    )
+    for obra, clave, sentido, cantidad, costo in partes:
+        suyo = por_par[obra, clave]
+        if sentido == Sentido.ENTRADA:
+            suyo.entro += cantidad
+        else:
+            suyo.uso += cantidad
+            suyo.importe_de_lo_que_uso += cantidad * costo
+    return {par: suyo for par, suyo in por_par.items() if suyo.entro or suyo.uso}
 
 
 def _consumido():
@@ -645,7 +731,8 @@ class Cuadre:
 
 def cuadre(obra, al: datetime.date) -> Cuadre:
     """Las cifras del cuadre del almacén de la obra con lo registrado hasta `al` inclusive; lo
-    consumido es `consumo(obra, al=al)`, que no se lee aquí. Una consulta."""
+    consumido es `consumo(obra, al=al)` de cada obra que surte, que no se lee aquí. Una
+    consulta."""
     tipo = ContentType.objects.get_for_model
     traspaso, ajuste = tipo(Traspaso), tipo(Ajuste)
     propios = [traspaso, ajuste, tipo(Salida), tipo(DevolucionAlAlmacen)]

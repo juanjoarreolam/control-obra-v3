@@ -21,7 +21,7 @@ IVA salvo lo que dice «con IVA». Se arma en memoria; nada se guarda. La hoja e
 from almacen import cifras
 from presupuesto import partidas as de_partidas
 from presupuesto import vigente
-from presupuesto.hoja_de_excel import Hoja, PorCiento
+from presupuesto.hoja_de_excel import Cantidad, Hoja, PorCiento
 from reportes import ahorro_de_compra, costo, notas
 from reportes.de_la_bolsa import DeLaBolsa
 
@@ -41,8 +41,11 @@ def de_la_obra(reporte: costo.DeLaObra) -> bytes:
         hoja.fila(*_del_renglon(del_costo))
 
     de_la_obra = notas.de_la_obra(reporte)
-    _bloque(hoja, de_la_obra.cuadre)
-    hoja.fila(*de_la_obra.pagado)
+    if de_la_obra.cuadre:
+        _bloque(hoja, de_la_obra.cuadre)
+        hoja.fila(*de_la_obra.pagado)
+    if de_la_obra.entre_obras:
+        _material_entre_obras(hoja, reporte.material_entre_obras, de_la_obra.entre_obras)
     if de_la_obra.bolsa:
         _bloque(hoja, de_la_obra.bolsa)
 
@@ -74,8 +77,39 @@ def de_la_obra(reporte: costo.DeLaObra) -> bytes:
     hoja.fila("Total", nomina.total)
     hoja.fila("Hasta la semana del", nomina.hasta_la_semana.inicio)
 
+    if textos := de_la_obra.entre_obras:
+        al_pie += [textos.del_almacen, textos.sin_el_cuadre, textos.nota]
     _datos_del_reporte(hoja, reporte, "Obra", al_pie=[*al_pie, de_la_obra.redondeo_de_opus])
     return hoja.bytes()
+
+
+def _material_entre_obras(
+    hoja: Hoja, material: costo.MaterialEntreObras, textos: notas.EntreObras
+) -> None:
+    hoja.vacia()
+    hoja.fila(
+        textos.titulo,
+        "Clave",
+        "Unidad",
+        "Obra",
+        "Entró",
+        "Usó",
+        "Tomó de las demás",
+        "Importe de lo que tomó",
+    )
+    for renglon in material.renglones:
+        hoja.fila(
+            renglon.insumo.descripcion,
+            renglon.insumo.clave,
+            renglon.insumo.unidad,
+            renglon.obra.nombre,
+            Cantidad(renglon.entro),
+            Cantidad(renglon.uso),
+            Cantidad(renglon.tomo),
+            renglon.importe,
+        )
+    if textos.vacio:
+        hoja.fila(textos.vacio)
 
 
 def por_partida(reporte: costo.PorPartida) -> bytes:
