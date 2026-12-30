@@ -573,26 +573,26 @@ def importes(obra, al: datetime.date) -> Importes:
     previas se capturaron después del cierre, se descuenta lo que valió su sobrante, que entró a su
     costo de Opus. Hasta tres consultas; una sin compras previas."""
     compras = CompraPrevia.objects.filter(obra=obra, fecha__lte=al).order_by("insumo", "pk")
-    de_cada_insumo: dict[str, list[tuple[tuple[int, int | None] | None, Decimal]]] = {}
-    for insumo, partida, lote, cantidad, precio in compras.values_list(
+    de_cada_clave: dict[str, list[tuple[tuple[int, int | None] | None, Decimal]]] = {}
+    for clave, partida, lote, cantidad, precio in compras.values_list(
         "insumo__clave", "partida", "lote", "cantidad", "precio"
     ):
         imputacion = None if partida is None else (partida, lote)
-        de_cada_insumo.setdefault(insumo, []).append((imputacion, cantidad * precio))
+        de_cada_clave.setdefault(clave, []).append((imputacion, cantidad * precio))
     sobrantes = {
         clave: sobrante
-        for clave, sobrante in (reparto.sobrantes(obra) if de_cada_insumo else {}).items()
+        for clave, sobrante in (reparto.sobrantes(obra) if de_cada_clave else {}).items()
         if sobrante.registrado <= al
     }
     de_las_demas = _comprado_en_las_demas(obra, sobrantes, al)
     por_partida: dict[tuple[int, int | None], Decimal] = {}
     sin_partida = comprado = descontado = Decimal(0)
-    for insumo, suyas in de_cada_insumo.items():
+    for clave, suyas in de_cada_clave.items():
         del_insumo = sum((importe for _, importe in suyas), Decimal(0))
         descuento = Decimal(0)
-        if sobrante := sobrantes.get(insumo):
+        if sobrante := sobrantes.get(clave):
             topes = {
-                otra: de_las_demas.get((otra, insumo), Decimal(0)) for otra in sobrante.por_obra
+                otra: de_las_demas.get((otra, clave), Decimal(0)) for otra in sobrante.por_obra
             }
             topes[obra.pk] = del_insumo
             descuento = _descuento(sobrante.por_obra, topes)[obra.pk]

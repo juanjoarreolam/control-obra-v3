@@ -85,7 +85,7 @@ def test_el_armado_arma_solo_los_pedidos_que_recibe(a):
     otro = a.de_11600()
     a.factura(otro, 2, "69600.00")
     quien = pendientes._Quien(a.g.direccion)
-    consulta = pendientes._facturado_de_mas_por_autorizar(quien, None)
+    consulta = pendientes._facturado_de_mas_por_autorizar(quien)
     assert set(consulta) == {uno, otro}  # control: la fuente leyó a los dos
 
     armados = pendientes._armar_facturado_de_mas(consulta.filter(pk=otro.pk), quien)

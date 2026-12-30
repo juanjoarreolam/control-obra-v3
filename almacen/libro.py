@@ -1,6 +1,6 @@
 """Libro de movimientos del almacén: el único lugar que escribe y calcula existencias y costos.
 
-    with unidad_de_trabajo(insumos) as trabajo:    # los bloquea de entrada y por pk
+    with unidad_de_trabajo(insumos) as trabajo:    # bloquea sus existencias de entrada y por pk
         trabajo.entrada(insumo, cantidad, *, costo_unitario, origen, quien, partida=None, lote=…)
         trabajo.salida(insumo, cantidad, *, origen, quien, partida=None, lote=…)  # al promedio
         trabajo.entrega_directa(insumo, cantidad, *, costo_unitario, partida, lote=…, origen, quien)
@@ -189,6 +189,7 @@ from presupuesto.models import Insumo
 CERO = Decimal(0)
 _DIEZ_DECIMALES = Decimal("1E-10")  # del costo y el promedio; las cantidades, el valor
 _SIN_LOTE = object()  # centinela: el llamador no escribió `lote=`
+_CANTIDAD = DecimalField(max_digits=24, decimal_places=10)
 # Cantidad × costo sin redondear.
 IMPORTE = DecimalField(max_digits=52, decimal_places=20)
 
@@ -236,12 +237,12 @@ class UnidadDeTrabajo:
         return self.en_fila(insumo).lo_que_sale(cantidad)
 
     def cargado(self, partida, insumo) -> Decimal:
-        """Lo cargado del insumo a la partida (`cargado`), con el insumo ya bloqueado."""
+        """Lo cargado del insumo a la partida (`cargado`), con su existencia ya bloqueada."""
         return self.cargado_a([partida], insumo)[partida.pk]
 
     def cargado_a(self, partidas, insumo) -> dict[int, Decimal]:
         """Lo cargado del insumo a cada una de `partidas` (`cargado`): {partida_pk: Decimal},
-        cero en las que no tienen nada, con el insumo ya bloqueado. Una consulta."""
+        cero en las que no tienen nada, con su existencia ya bloqueada. Una consulta."""
         self.exigir([insumo])
         cargados = cargado(partidas, [insumo])
         return {p.pk: cargados.get((p.pk, insumo.pk), CERO) for p in partidas}
@@ -680,13 +681,7 @@ def entre_obras(obras, al: datetime.date) -> dict[tuple[int, str], EntreObras]:
         .values_list("obra", "existencia__clave")
         .annotate(
             uso=Sum(_con_signo(F("cantidad"), resta=Sentido.ENTRADA)),
-            importe=Sum(
-                Case(
-                    When(sentido=Sentido.ENTRADA, then=-importe),
-                    default=importe,
-                    output_field=IMPORTE,
-                )
-            ),
+            importe=Sum(_con_signo(importe, resta=Sentido.ENTRADA, campo=IMPORTE)),
         )
     )
     for obra, clave, uso, del_uso in usado:
@@ -715,7 +710,7 @@ def _consumido():
     """El importe de un movimiento de `_del_consumo`: la salida suma y la entrada (la devolución al
     almacén) resta; del faltante del inventario inicial, solo la parte de la obra."""
     importe = Coalesce(F("su_parte__cantidad"), F("cantidad")) * F("costo_unitario")
-    return Case(When(sentido=Sentido.ENTRADA, then=-importe), default=importe, output_field=IMPORTE)
+    return _con_signo(importe, resta=Sentido.ENTRADA, campo=IMPORTE)
 
 
 @dataclass(frozen=True)
@@ -736,10 +731,7 @@ def cuadre(obra, al: datetime.date) -> Cuadre:
     tipo = ContentType.objects.get_for_model
     traspaso, ajuste = tipo(Traspaso), tipo(Ajuste)
     propios = [traspaso, ajuste, tipo(Salida), tipo(DevolucionAlAlmacen)]
-    importe = F("cantidad") * F("costo_unitario")
-    con_signo = Case(
-        When(sentido=Sentido.SALIDA, then=-importe), default=importe, output_field=IMPORTE
-    )
+    con_signo = _con_signo(F("cantidad") * F("costo_unitario"), campo=IMPORTE)
     sin_imputacion = Q(partida__isnull=True)
     del_almacen = Movimiento.objects.filter(existencia__almacen__surte__obra=obra)
     cifras = _hasta(al, del_almacen).aggregate(
@@ -789,13 +781,12 @@ def _del_almacen_de(obra) -> QuerySet[Existencia]:
     )
 
 
-def _con_signo(cantidad, *, sentido: str = "sentido", resta: str = Sentido.SALIDA):
-    """`cantidad` de un movimiento, en negativo si es de las que restan."""
-    return Case(
-        When(**{sentido: resta}, then=-cantidad),
-        default=cantidad,
-        output_field=DecimalField(max_digits=24, decimal_places=10),
-    )
+def _con_signo(
+    valor, *, sentido: str = "sentido", resta: str = Sentido.SALIDA, campo: DecimalField = _CANTIDAD
+):
+    """`valor` de un movimiento (su cantidad o, con `campo=IMPORTE`, su importe), en negativo si es
+    de los que restan."""
+    return Case(When(**{sentido: resta}, then=-valor), default=valor, output_field=campo)
 
 
 def _sin_residuo(saldo: Decimal) -> Decimal:
