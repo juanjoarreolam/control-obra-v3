@@ -48,14 +48,17 @@ class Mundo:
             asignar(self.tomas, "almacenista", g.obra)
             asignar(self.carla, "compras", g.obra)
 
-    def pide(self, g, bultos: str, precio: str):
-        """El pedido emitido de `bultos` de cemento a `precio`, sin recibir."""
+    def pide(self, g, bultos: str, precio: str, partida=None):
+        """El pedido emitido de `bultos` de cemento a `precio`, sin recibir, requisitado para
+        `partida` (sin ella, Muros del Edificio 1)."""
         cemento, cemex = (
             g.insumo("MAT-CEM"),
             proveedores.obtener_o_dar_de_alta(g.compras, "Cemex"),
         )
         requisicion = requisiciones.crear(g.residente, g.obra)
-        requisiciones.agregar(requisicion, [g.muros(1)], cemento, D(bultos), motivo="Prueba")
+        requisiciones.agregar(
+            requisicion, [partida or g.muros(1)], cemento, D(bultos), motivo="Prueba"
+        )
         requisiciones.enviar(g.residente, requisicion)
         cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(cemento, D(precio))])
         pedido = pedidos.crear(
@@ -72,9 +75,9 @@ class Mundo:
         self.bucket.subir(subida.url, FOTO, subida.cabeceras)
         return envio_al_abrir(cliente, url) | {campo: bultos, "foto": subida.ficha}
 
-    def recibe(self, g, bultos: str, precio: str):
+    def recibe(self, g, bultos: str, precio: str, partida=None):
         """Tomás recibe en la pantalla el pedido entero de la obra de `g`. La recepción."""
-        cliente, pedido = _cliente(self.tomas), self.pide(g, bultos, precio)
+        cliente, pedido = _cliente(self.tomas), self.pide(g, bultos, precio, partida)
         envio = self.envio(cliente, pedido, bultos)
         respuesta = cliente.post(reverse("compras:recibir", args=[pedido.pk]), envio)
         assert respuesta.status_code == 302

@@ -1105,6 +1105,12 @@ persona», con su nombre escrito; el selector abre en «Elige quién recibe» (`
 Con una cantidad ya escrita, «Agregar otra partida» pregunta antes de irse: lo escrito aún no se
 registra.
 
+- En un **almacén que surte a varias obras**, la nueva salida de cada obra ofrece todo lo que hay en
+  él y carga solo a las partidas de esa obra, con el permiso de esa obra; sale al costo promedio
+  común y cuenta en el consumo de la obra que lo usa, y entre todas no sacan más de lo que hay. De lo
+  que no está en los presupuestos de la obra lo dice en cada paso; si la obra no tiene la clave, la
+  salida la da de alta en ella como en la otra obra (`almacenes.ficha_en`) y queda «fuera de
+  explosión». Las partidas que propone son las de las requisiciones de esa obra.
 - Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
   campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
   También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.

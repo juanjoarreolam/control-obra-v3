@@ -73,6 +73,10 @@
 >
 > Lo vigila `almacen/tests/test_publicar_en_un_almacen_compartido_a_la_vez.py`: dos obras que publican; publicar y conectar, en los dos órdenes y con el almacén borrado mientras se espera; y publicar mientras otro da de alta la clave. Las enmiendas de arriba se conservan.
 
+> **Enmienda del 2026-12-29** (spec #210, ticket #214). **La salida del almacén de una clave que su obra no tiene** toma el almacén (`almacenes.tomar_el_de`, dentro de `almacenes.ficha_en`) para dar de alta la ficha: con él tomado vuelve a buscar la de la obra y lee la que copia. Va después de confirmar las fotos con el almacenamiento, porque con el almacén tomado no se llama a la red, y justo antes de la unidad de trabajo, en la misma transacción: si la salida se rechaza, el alta se deshace. Contra quien publica la clave en la otra obra, o la publicación espera y ve el choque, o la salida espera y copia la unidad nueva. Si la obra ya tiene la clave, como siempre en un almacén de una sola obra, no toma el almacén.
+>
+> Lo vigilan `almacen/tests/test_salidas_de_un_almacen_comun_a_la_vez.py` (dos primeras salidas de la clave; salida y publicación, en los dos órdenes) y `almacen/tests/test_salidas_con_fotos.py` (las fotos antes del almacén). Las enmiendas de arriba se conservan.
+
 Toda operación que bloquea filas lo hace en este orden, y cada tipo de fila lo bloquea solo el module que es su dueño:
 
 1. el **documento** de la operación (pedido, recepción, salida, traspaso, conteo, ajuste; el **presupuesto** al relotificar, cambiar sus partidas de control o sus viviendas; el **contrato** en todo lo del cobro al cliente), siempre solo su fila (`of=("self",)`);
