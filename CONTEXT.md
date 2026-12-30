@@ -473,6 +473,10 @@ _Avoid_: Aviso, alerta, discrepancia
 El inventario físico que surte a una o varias obras: los pedidos de ellas se entregan directo en él y abastece a todos sus presupuestos. Una obra nace con el suyo, con su nombre. Las existencias, el costo promedio, los traspasos, los ajustes y los conteos son del almacén; las recepciones, las devoluciones a proveedor, las salidas y las devoluciones al almacén dicen además de qué obra son.
 _Avoid_: Almacén central (no existe uno que reparta a los demás)
 
+**Ficha del insumo**:
+Lo que una clave de insumo dice en una obra: su descripción, su unidad de Opus y su costo de Opus. Cada obra tiene la suya aunque comparta almacén, y puede decir otra cosa en la descripción y el costo, no en la unidad; la existencia y el costo promedio son de la clave, no de la ficha. La obra que saca del almacén una clave que no tiene recibe la suya, copiada de la de otra obra.
+_Avoid_: Ficha (a secas) fuera del almacén, porque también hay ficha de la obra y ficha del lote
+
 **Existencia**:
 Cantidad de una clave de insumo en un almacén, la misma para todas las obras que surte, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que se movió en el almacén). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
 _Avoid_: Stock, inventario (a secas)
@@ -481,7 +485,7 @@ _Avoid_: Stock, inventario (a secas)
 Costo ponderado de una clave de insumo en un almacén, el mismo para todas las obras que surte, con el que se valúan sus existencias, salidas, traspasos y ajustes.
 
 **Imputación**:
-La partida de control y el lote a los que se carga un movimiento del almacén, fijados el día que se registra: no cambian si una versión mueve la partida a otro lote. Vacía, el movimiento es de la obra.
+La partida de control y el lote a los que se carga un movimiento del almacén, fijados el día que se registra: no cambian si una versión mueve la partida a otro lote. Vacía, el movimiento no se carga a ninguna partida: es de la obra o, el de un traspaso, un ajuste o un conteo, del almacén.
 _Avoid_: cargo (es si una partida admite cargos)
 
 **Salida**:
