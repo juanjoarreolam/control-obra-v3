@@ -16,7 +16,7 @@ from django.urls import reverse
 
 from almacen import almacenes, conexiones, libro, traspasos
 from almacen.models import RenglonDeTraspaso, Traspaso
-from almacen.tests.cumbres import Cumbres
+from almacen.tests.cumbres import Cumbres, Pantallas
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas_de_un_almacen_comun import con_tabique
 from almacen.unidades import Cantidad
@@ -124,6 +124,33 @@ def test_hacia_su_propio_almacen_se_rechaza(m):
     assert _cemento(m) == [(115, 205), (115, 205)]
 
 
+def test_el_envio_dice_de_que_almacen_sale(m):
+    def sale(usuario, g) -> str:
+        pagina = m.abre(usuario, "enviar_traspaso", g.obra.pk).text
+        return texto(elemento(pagina, "[data-de-que-almacen]"))
+
+    assert sale(m.tomas, m.dos).startswith("Sale del almacén Cumbres al enviarlo")
+    assert sale(m.fabian, m.fresnos).startswith("Sale del almacén de Los Fresnos al enviarlo")
+
+
+def test_la_misma_clave_no_va_dos_veces_aunque_sea_con_la_ficha_de_cada_obra(m):
+    """El cemento de Etapa 1 y el de Etapa 2 son la misma existencia. La pantalla ofrece uno; el
+    otro llega mandado a mano."""
+    de_uno, de_dos = m.uno.insumo("MAT-CEM"), m.dos.insumo("MAT-CEM")
+    arena = m.dos.insumo("MAT-ARE")
+
+    repetido = m.envia(m.tomas, m.dos, m.fresnos, de_dos, "5", **{f"cantidad-{de_uno.pk}": "3"})
+
+    dice = texto(elemento(repetido.text, "[data-errores-del-envio]"))
+    assert "Cada insumo va una sola vez en el traspaso." in dice
+    assert not Traspaso.objects.exists()
+    assert _cemento(m) == [(120, 205), (120, 205)]
+    # Control: con otra clave sí salen los dos renglones.
+    m.envia(m.tomas, m.dos, m.fresnos, de_dos, "5", **{f"cantidad-{arena.pk}": "3"})
+    assert Traspaso.objects.get().renglones.count() == 2
+    assert _cemento(m) == [(115, 205), (115, 205)]
+
+
 # --- Basta el permiso en una de las obras de cada lado -------------------------------------------
 
 
@@ -134,7 +161,9 @@ def test_tomas_recibe_lo_que_va_a_cumbres_y_quien_solo_edita_en_el_origen_no(m, 
     assert m.abre(m.fabian, "recibir_traspaso", traspaso.pk).status_code == 403
     assert m.recibe(m.fabian, traspaso, "8").status_code == 403
     detalle = m.abre(m.tomas, "traspaso", traspaso.pk)
-    assert "data-recibir" in detalle.text
+    assert reverse("almacen:recibir_traspaso", args=[traspaso.pk]) in elemento(
+        detalle.text, "[data-recibir]"
+    )
     assert "data-recibir" not in m.abre(m.fabian, "traspaso", traspaso.pk).text
     recibir = m.abre(m.tomas, "recibir_traspaso", traspaso.pk)
     assert recibir.context["obra"] == m.dos.obra
@@ -147,6 +176,21 @@ def test_tomas_recibe_lo_que_va_a_cumbres_y_quien_solo_edita_en_el_origen_no(m, 
     assert mensajes(despues.text) == [f"{traspaso} recibido en Cumbres."]
     traspaso.refresh_from_db()
     assert traspaso.recibido_por == m.tomas
+
+
+def test_quien_solo_ve_el_almacen_de_destino_no_recibe(m):
+    traspaso = m.manda_a(m.fresnos, m.dos, "8")
+    vera = m.quien("vera", m.dos, Accion.VER_ALMACEN)
+
+    detalle = m.abre(vera, "traspaso", traspaso.pk)
+
+    assert detalle.status_code == 200 and detalle.context["obra"] == m.dos.obra
+    assert "data-recibir" not in detalle.text
+    assert m.recibe(vera, traspaso, "8").status_code == 403
+    # Control: si lo edita, sí.
+    m.le_dan(vera, m.dos, Accion.EDITAR_ALMACEN)
+    elemento(m.abre(vera, "traspaso", traspaso.pk).text, "[data-recibir]")
+    assert m.recibe(vera, traspaso, "8").status_code == 302
 
 
 def test_tomas_envia_desde_su_obra_lo_que_compro_la_otra_y_desde_la_otra_no(m):
@@ -191,8 +235,10 @@ def test_lo_capturado_no_se_pierde_si_la_clave_ya_la_representa_otra_ficha(m):
 
     rechazado = m.client.post(url, datos)
 
-    assert "Sale más de la existencia: hay 500 pza" in texto(rechazado.text)
-    assert 'value="501"' in rechazado.text
+    dice = texto(elemento(rechazado.text, "[data-errores-del-envio]"))
+    assert "Sale más de la existencia: hay 500 pza" in dice
+    renglon = elemento(rechazado.text, f"[data-insumo={tabique.pk}]")
+    assert 'value="501"' in renglon
     (fila,) = [f for f in rechazado.context["filas"] if f.insumo == tabique]
     assert fila.en_unidades[0].tope == 500
     assert m.client.post(url, datos | {f"cantidad-{tabique.pk}": "40"}).status_code == 302
@@ -238,8 +284,9 @@ def test_el_traspaso_no_ata_a_la_obra_vacia_del_destino(vacia_primero):
     creadas = {n: crear_obra(n) for n in (nombres if vacia_primero else reversed(nombres))}
     uno, dos = (creadas[n] for n in nombres)
     fresnos = crear_obra("Los Fresnos")
-    suyo, de_fresnos = (_insumo(obra, "MAT-CEM", "bulto") for obra in (dos, fresnos))
-    _insumo(uno, "MAT-CEM", "bulto")
+    # Las fichas nacen en el orden de las obras: la de Etapa 1, también antes que la de Etapa 2.
+    fichas = {obra: _insumo(obra, "MAT-CEM", "bulto") for obra in (*creadas.values(), fresnos)}
+    suyo, de_fresnos = fichas[dos], fichas[fresnos]
     for insumo, cuanto in ((suyo, "20"), (de_fresnos, "15")):
         libro.registrar_entrada(
             insumo, Cantidad(D(cuanto)), costo_unitario=D("190"), origen=insumo.obra, quien=quien
@@ -335,10 +382,12 @@ def test_la_lista_dice_de_que_almacen_es_solo_si_comparte(m):
     assert texto(solo) == "Almacén de Los Fresnos"
 
 
-def test_las_ligas_del_traspaso_llevan_a_las_listas_que_abre_quien_lo_ve(m):
-    """Guardado con Etapa 1 como destino, a Tomás lo regresa a la lista de Etapa 2."""
-    traspaso = m.manda_a(m.fresnos, m.uno, "8")
-    assert traspaso.destino == m.uno.obra
+@pytest.mark.parametrize("de, a", [("fresnos", "uno"), ("uno", "fresnos")], ids=["llega", "sale"])
+def test_las_ligas_del_traspaso_llevan_a_las_listas_que_abre_quien_lo_ve(m, de, a):
+    """Guardado con Etapa 1 de cualquiera de los dos lados, a Tomás lo regresa a la lista de
+    Etapa 2."""
+    traspaso = m.manda_a(getattr(m, de), getattr(m, a), "8")
+    assert m.uno.obra in (traspaso.origen, traspaso.destino)
     nogales = _Otra(crear_obra("Nogales"))
     ajena = m.quien("ajena", nogales, Accion.EDITAR_ALMACEN)
 
@@ -422,7 +471,7 @@ def test_un_traspaso_de_antes_de_conectar_la_otra_etapa_se_ve_igual(client):
     conexiones.conectar(ines, dos, almacenes.de(uno))
 
     assert como_quedo() == antes
-    m = _Pantallas(client, ines)
+    m = Pantallas(client, ines)
     carla = m.quien("carla", _Otra(dos), Accion.EDITAR_ALMACEN, Accion.VER_COSTOS)
     lista = m.abre(carla, "traspasos", dos.pk).text
     assert "Con faltante" in texto(elemento(lista, f"[data-traspaso={traspaso.pk}]"))
@@ -432,10 +481,3 @@ def test_un_traspaso_de_antes_de_conectar_la_otra_etapa_se_ve_igual(client):
     assert muestra_monto(elemento(contenido, "[data-costo-promedio]"), D("190"))
     assert muestra_monto(elemento(contenido, "[data-importe]"), D("1900"))
     assert "Se cayeron 2" in contenido and "Recibió ines" in texto(contenido)
-
-
-class _Pantallas(Cumbres):
-    """Solo sus pantallas y su `quien`, sin el mundo."""
-
-    def __init__(self, client, admin):
-        self.client, self.admin = client, admin
