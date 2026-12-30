@@ -236,10 +236,7 @@ def _exigir_que_se_mueva(obra: Obra, los_almacenes: list[Almacen]) -> None:
         que = "movimientos de almacén" if con_movimientos else "traspasos, conteos o ajustes"
         raise ConexionRechazada(f"{obra} ya tiene {que}: no puede cambiar de almacén.")
     for almacen in los_almacenes:
-        abiertos = Conteo.objects.filter(
-            obra__en_su_almacen__almacen=almacen, estado__in=CONTEOS_ABIERTOS
-        )
-        if abiertos.exists():
+        if Conteo.objects.filter(almacen=almacen, estado__in=CONTEOS_ABIERTOS).exists():
             raise ConexionRechazada(
                 f"El almacén {almacen} tiene un conteo abierto: ninguna obra entra ni sale de él "
                 "hasta que se autorice, se rechace o se descarte."

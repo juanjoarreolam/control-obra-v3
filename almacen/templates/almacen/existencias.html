@@ -28,14 +28,14 @@
       <p class="titulo__meta" data-de-que-almacen><span>Almacén de {{ obra.nombre }}</span></p>
     {% endif %}
     {% if inicial_hecho %}
-      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
+      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{{ enlace_del_inicial }}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
       <p class="tenue">En unidad de Opus y en una unidad de compra. Solo cuenta lo recibido desde la fecha de corte.</p>
     {% endif %}
   </div>
 
   {% if inicial.estado == "por_autorizar" %}
-    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial espera autorización.</a></p>
+    <p class="tenue" data-inventario-inicial><a href="{{ enlace_del_inicial }}">El inventario inicial espera autorización.</a></p>
   {% elif not inicial_hecho %}
     {% if abre_inventario %}
       <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
@@ -48,7 +48,7 @@
         {% endif %}
       </form>
     {% elif inicial %}
-      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial se está capturando.</a></p>
+      <p class="tenue"><a href="{{ enlace_del_inicial }}">El inventario inicial se está capturando.</a></p>
     {% endif %}
   {% endif %}
 

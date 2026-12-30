@@ -21,7 +21,12 @@
 
   <div class="titulo">
     <h1>Ajustes de inventario</h1>
-    {% de_toda_la_obra obra %}
+    {% if almacen_comun %}
+      {% comment %}Son de todas sus obras: el rótulo «De toda la obra…» se quedaría corto.{% endcomment %}
+      <p class="titulo__meta" data-de-que-almacen><span>{{ almacen_comun }}</span></p>
+    {% else %}
+      {% de_toda_la_obra obra %}
+    {% endif %}
     <p class="tenue">Un ajuste no cambia las existencias hasta que se autoriza. Un conteo físico arma un ajuste por cada diferencia y se autoriza completo.</p>
   </div>
 
@@ -40,7 +45,7 @@
           </thead>
           <tbody>
             <tr>
-              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' abierto.pk %}">{{ abierto|capfirst }}</a></td>
+              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' abierto.pk %}{% if abierto.obra_id != obra.pk %}?obra={{ obra.pk }}{% endif %}">{{ abierto|capfirst }}</a></td>
               <td class="celda--estado"><span class="etiqueta etiqueta--{{ abierto.estado }}">{{ abierto.get_estado_display }}</span></td>
             </tr>
           </tbody>
@@ -130,7 +135,7 @@
           <tbody>
             {% for c in conteos %}
               <tr data-conteo="{{ c.pk }}">
-                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}">{{ c|capfirst }}</a></td>
+                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}{% if c.obra_id != obra.pk %}?obra={{ obra.pk }}{% endif %}">{{ c|capfirst }}</a></td>
                 <td class="celda--estado"><span class="etiqueta etiqueta--{{ c.estado }}">{{ c.get_estado_display }}</span></td>
               </tr>
             {% endfor %}

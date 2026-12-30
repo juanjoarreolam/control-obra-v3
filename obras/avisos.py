@@ -26,6 +26,9 @@ sin que `obras` la conozca. Para emitir uno:
   `enlace` sin `abre` es un error de programación (`ValueError`), aunque no quede a quién
   avisar; sin enlace no hace falta (`exigir_la_pregunta`, para el emisor que debe fallar antes de
   cambiar algo). `obras` no pregunta a ninguna app: la pregunta llega hecha.
+- **Lo que es de varias obras** (un conteo o un ajuste del almacén que las surte, un traspaso):
+  `avisar_en(obras, …)`, donde `enlace` es una función de la obra. A cada quien le llega una sola
+  vez y por una obra suya, con la liga de esa.
 - El texto no lleva montos: lo lee gente que quizá no ve costos.
 - Sin obra (`obra=None`): un aviso que no es de una obra, como los de dirección al restablecer
   una contraseña, al dar o quitar un rol en todas las obras, al dar de baja a quien tiene
@@ -100,6 +103,54 @@ def avisar(
             )
             emitidos.append(aviso)
     return emitidos[0]
+
+
+@transaction.atomic
+def avisar_en(
+    obras: Iterable[Obra],
+    texto: str,
+    *,
+    a: Iterable = (),
+    a_quienes_puedan: Iterable[Accion] = (),
+    enlace: Callable[[Obra], str] | None = None,
+    de=None,
+    abre: Callable[[object, Obra], bool] | None = None,
+) -> None:
+    """`avisar` de algo que es de varias obras: nadie lo recibe dos veces, y a cada quien le llega
+    por una de ellas, que es la que dice su bandeja y la de la liga (`enlace(obra)`).
+
+    `obras` (al menos una) va en el orden de preferencia: la del documento y luego las demás. A
+    quien puede alguna de `a_quienes_puedan`, le llega por la primera donde puede; a los de `a`,
+    por la primera donde ven la obra. Con `abre`, antes que esas, por la primera de ellas donde abre
+    la pantalla: la liga solo le sirve ahí. Quien no ve ninguna lo recibe por la primera, y como en
+    `avisar` no lo verá mientras no tenga rol en ella.
+
+    Un `enlace` sin `abre` es `ValueError`, como en `avisar`."""
+    exigir_la_pregunta("con enlace" if enlace else "", abre)
+    obras, a_quienes_puedan = list(obras), list(a_quienes_puedan)
+    with permisos.ambito():
+        quienes, suyas = {}, {}  # por su pk: la persona y las obras por las que le puede llegar
+        for usuario in a:
+            if de is None or usuario.pk != de.pk:
+                quienes[usuario.pk] = usuario
+                suyas[usuario.pk] = [
+                    o for o in obras if permisos.tiene(usuario, Accion.VER_OBRA, o)
+                ]
+        concretos = set(quienes)
+        for obra in obras if a_quienes_puedan else ():
+            for usuario in permisos.quienes_tienen(a_quienes_puedan, obra, excepto=de):
+                if usuario.pk not in concretos:
+                    quienes[usuario.pk] = usuario
+                    suyas.setdefault(usuario.pk, []).append(obra)
+        por_obra = {obra.pk: [] for obra in obras}
+        for pk, usuario in quienes.items():
+            donde = suyas[pk] or obras[:1]
+            abren = (o for o in donde if abre is not None and abre(usuario, o))
+            por_obra[next(abren, donde[0]).pk].append(usuario)
+        for obra in obras:
+            if por_obra[obra.pk]:
+                liga = enlace(obra) if enlace else ""
+                avisar(obra, texto, a=por_obra[obra.pk], enlace=liga, de=de, abre=abre)
 
 
 def exigir_la_pregunta(enlace: str, abre: Callable[[object, Obra], bool] | None) -> None:

@@ -19,7 +19,6 @@ from almacen.forms import VER_EN, FormularioDeVerEn
 from almacen.models import INVENTARIO_INICIAL_HECHO, UnidadDeCompra
 from cuentas import enviados
 from cuentas.acciones import Accion
-from cuentas.listas import en_lista
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
@@ -86,7 +85,7 @@ def existencias(request, obra_pk):
         filas.append(fila)
     contexto = {
         "obra": obra,
-        "almacen_comun": _almacen_comun(obra),
+        "almacen_comun": almacenes.a_quien_surte(obra),
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,
@@ -95,15 +94,8 @@ def existencias(request, obra_pk):
         "da_de_alta": any(enlaces.values()),
         "ve_costos": ve_costos,
         "inicial": inicial,
+        "enlace_del_inicial": conteos.enlace(inicial, obra) if inicial else "",
         "inicial_hecho": inicial is not None and inicial.estado in INVENTARIO_INICIAL_HECHO,
         "abre_inventario": INVENTARIO_INICIAL.edita(request.user, obra),
     }
     return render(request, "almacen/existencias.html", contexto)
-
-
-def _almacen_comun(obra) -> str:
-    """«Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres Etapa 2»; vacío si surte solo a esta."""
-    if not almacenes.comparte(obra):
-        return ""
-    almacen = almacenes.de(obra)
-    return f"Almacén {almacen}: surte a {en_lista([str(o) for o in almacenes.obras(almacen)])}"

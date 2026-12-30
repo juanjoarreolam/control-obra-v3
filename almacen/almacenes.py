@@ -2,11 +2,15 @@
 
     de(obra) -> Almacen                   # el que la surte; si no tiene, se lo da
     obras(almacen) -> [Obra]              # a las que surte, por nombre
+    las_de_su_almacen(obra) -> [Obra]     # ella primero y luego las demás que surte, por nombre
     comparte(obra) -> bool                # su almacén surte a más de una
+    a_quien_surte(obra) -> str            # «Almacén Cumbres: surte a …»; vacío si no comparte
     dar_a(obras)                          # uno propio a cada una que no tiene; repetirlo no
                                           # hace nada
     nombre_libre(nombre) -> str           # él, o «X (2)», «X (3)»… si otro almacén ya lo tiene
     representa(obra, insumo) -> Insumo | None  # la ficha de su clave ante la obra; solo lee
+    fichas(obra) -> QuerySet[Insumo]      # las de todo su almacén: una por clave, la que representa
+    las_mismas(insumos) -> QuerySet[Insumo]  # las de sus claves en todas las obras del almacén
     fichas_de_las_demas(obra, claves) -> [Insumo]  # las de esas claves en las otras obras que surte
     con_historia(obras) -> {obra_pk}      # las que ya no pueden cambiar de almacén
     nuevo(nombre) -> Almacen              # con ese nombre o el siguiente libre; aún sin obras
@@ -50,7 +54,7 @@ import re
 from collections.abc import Callable
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, Exists, OuterRef, Q, When
+from django.db.models import Case, Exists, OuterRef, Q, QuerySet, When
 
 from almacen.models import (
     Ajuste,
@@ -61,6 +65,7 @@ from almacen.models import (
     RenglonDeTraspaso,
     Traspaso,
 )
+from cuentas.listas import en_lista
 from obras.models import Obra
 from presupuesto.models import Insumo, que_se_compran
 
@@ -80,10 +85,27 @@ def obras(almacen) -> list[Obra]:
     return list(Obra.objects.filter(en_su_almacen__almacen=almacen).order_by("nombre"))
 
 
+def las_de_su_almacen(obra) -> list[Obra]:
+    """Las obras a las que surte el almacén de `obra`: ella primero y luego las demás, por nombre.
+    Es el orden en que se busca por cuál llega cada quien a lo que es de todo el almacén
+    (`almacen.acceso.su_obra`). Solo ella si aún no tiene almacén."""
+    suyas = Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra).order_by("nombre")
+    return [obra, *(otra for otra in suyas if otra != obra)]
+
+
 def comparte(obra) -> bool:
     """¿El almacén de la obra surte a alguna otra?"""
     las_demas = ObraDelAlmacen.objects.filter(almacen__surte__obra=obra).exclude(obra=obra)
     return las_demas.exists()
+
+
+def a_quien_surte(obra) -> str:
+    """«Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres Etapa 2», para las pantallas de lo que es
+    de todo el almacén; vacío si surte solo a esta obra."""
+    if not comparte(obra):
+        return ""
+    almacen = de(obra)
+    return f"Almacén {almacen}: surte a {en_lista([str(o) for o in obras(almacen)])}"
 
 
 def dar_a(obras) -> None:
@@ -180,6 +202,8 @@ def seguir_a_su_obra(almacen: Almacen, anterior: str, nuevo: str) -> None:
 def representa(obra, insumo) -> Insumo | None:
     """La ficha de la clave de `insumo` ante la obra: la suya o, si no la tiene, la de pk menor
     entre las obras de su almacén. None si ninguna la tiene. No da de alta nada."""
+    if insumo.obra_id == obra.pk:
+        return insumo
     las_del_almacen = Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra)
     fichas = Insumo.objects.filter(Q(obra=obra) | Q(obra__in=las_del_almacen), clave=insumo.clave)
     return fichas.order_by(*la_que_representa(obra)).first()
@@ -189,6 +213,27 @@ def la_que_representa(obra) -> tuple:
     """El orden en que las fichas de una clave la representan ante la obra: la suya y luego por
     pk. Para `order_by`; lo comparten `representa` y las lecturas del libro."""
     return Case(When(obra=obra, then=0), default=1), "pk"
+
+
+def fichas(obra) -> QuerySet[Insumo]:
+    """Las fichas de todo el almacén de la obra, una por clave: la que la representa ante ella
+    (`representa`), tenga o no existencia."""
+    del_almacen = Insumo.objects.filter(obra__en_su_almacen__almacen__surte__obra=obra)
+    una_por_clave = del_almacen.order_by("clave", *la_que_representa(obra)).distinct("clave")
+    return Insumo.objects.filter(pk__in=una_por_clave.values("pk"))
+
+
+def las_mismas(insumos) -> QuerySet[Insumo]:
+    """«El mismo insumo» en el almacén: las fichas de las claves de `insumos`, que son de un mismo
+    almacén, en todas las obras que surte; también las de ellos. Para preguntar por lo que una
+    clave tiene en el almacén (un ajuste por autorizar, un renglón de un conteo abierto), lo haya
+    pedido la obra que sea: `insumo__in=almacenes.las_mismas(insumos)`."""
+    las_del_almacen = ObraDelAlmacen.objects.filter(
+        almacen__surte__obra__in={insumo.obra_id for insumo in insumos}
+    )
+    return Insumo.objects.filter(
+        clave__in={insumo.clave for insumo in insumos}, obra__in=las_del_almacen.values("obra")
+    )
 
 
 def fichas_de_las_demas(obra, claves) -> list[Insumo]:

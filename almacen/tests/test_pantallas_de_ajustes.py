@@ -8,7 +8,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import ajustes, conteos, libro, unidades
+from almacen import ajustes, almacenes, conteos, libro, unidades
 from almacen.models import Ajuste, Conteo, EstadoDeAjuste, EstadoDeConteo
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
@@ -382,7 +382,10 @@ def test_los_conteos_anteriores_dicen_si_hay_mas_de_30(client, arboleda, almacen
     def cerrar(cuantos):
         for _ in range(cuantos):
             Conteo.objects.create(
-                obra=arboleda, creado_por=almacenista, estado=EstadoDeConteo.CERRADO
+                almacen=almacenes.de(arboleda),
+                obra=arboleda,
+                creado_por=almacenista,
+                estado=EstadoDeConteo.CERRADO,
             )
 
     client.force_login(almacenista)

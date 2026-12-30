@@ -8,6 +8,9 @@ la obra y Pendientes le preguntan a ella:
     familia.exigir(usuario, obra, *, envia=False) -> bool  # las vistas: 403 si no la abre, o si
                                                            # envía sin editarla; si la abre,
                                                            # ¿la edita?
+    familia.exigir_en_una(usuario, obras, *, envia=False) -> bool  # como `exigir`, con el permiso
+                                                           # en una de esas obras: lo que es de
+                                                           # todas (el conteo de un almacén)
     familia.obras_donde_abre(usuario) -> QuerySet[Obra]    # en qué obras: Pendientes y las
                                                            # pantallas de General
     familia.abre_en_alguna(usuario) -> bool                # las ligas de General
@@ -154,6 +157,13 @@ class Familia:
 
     def exigir(self, usuario, obra, *, envia: bool = False) -> bool:
         return _exigir(self.abre(usuario, obra), lambda: self.edita(usuario, obra), envia)
+
+    def exigir_en_una(self, usuario, obras, *, envia: bool = False) -> bool:
+        return _exigir(
+            any(self.abre(usuario, obra) for obra in obras),
+            lambda: any(self.edita(usuario, obra) for obra in obras),
+            envia,
+        )
 
     def obras_donde_abre(self, usuario) -> QuerySet[Obra]:
         return self.quien_abre.obras(usuario)

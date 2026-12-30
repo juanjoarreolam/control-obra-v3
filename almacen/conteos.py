@@ -1,13 +1,16 @@
-"""Conteos del almacén de una obra: la captura de lo que de verdad hay, de algunos o de todos
-los insumos, en una de dos clases (`Conteo.inicial`). Las dos vuelven cada diferencia contra la
-existencia un ajuste de inventario y se autorizan completas, una sola vez: el **conteo físico**
-corrige las existencias; el **inventario inicial** las fija en una obra en curso (abajo).
+"""Conteos de un almacén: la captura de lo que de verdad hay, de algunos o de todos los insumos, en
+una de dos clases (`Conteo.inicial`). Las dos vuelven cada diferencia contra la existencia un ajuste
+de inventario y se autorizan completas, una sola vez: el **conteo físico** corrige las existencias;
+el **inventario inicial** las fija en una obra en curso (abajo).
 
-    crear(quien, obra, *, todos=False) -> Conteo     # todos: los que tienen existencia
-    crear_inventario_inicial(quien, obra) -> Conteo  # todos los que tienen existencia; uno por obra
-    inventario_inicial(obra) -> Conteo | None        # el de la obra: en captura, por autorizar o
+    crear(quien, obra, *, todos=False) -> Conteo     # el del almacén de la obra; todos: los que
+                                                     # tienen existencia
+    crear_inventario_inicial(quien, obra) -> Conteo  # todos los que tienen existencia; uno por
+                                                     # almacén
+    inventario_inicial(obra) -> Conteo | None        # el de su almacén: en captura, por autorizar o
                                                      # hecho; nunca uno rechazado
-    abierto(obra) -> Conteo | None                   # el que se captura o espera autorización
+    abierto(obra) -> Conteo | None                   # el de su almacén que se captura o espera
+                                                     # autorización
     agregar(quien, conteo, insumo) -> RenglonDeConteo
     quitar(quien, renglon, *, mostrado=NO_SE_SABE) -> Juicio
     contar(quien, renglon, cantidad, *, unidad=None, mostrado=NO_SE_SABE) -> Juicio  # None vacía
@@ -27,21 +30,27 @@ corrige las existencias; el **inventario inicial** las fija en una obra en curso
     importes(conteo) -> Importes                     # por ajuste y neto, sin IVA
     sobrante_del_inventario_inicial(obra) -> {pk del insumo: Sobrante}  # .importe, .registrado
     descartar(conteo)
-    enlace(conteo) -> str                            # la pantalla del conteo
+    enlace(conteo, obra=None) -> str                 # la pantalla del conteo, entrando por esa obra
     registrar_precios_previos(fuente)                # `compras` da el precio de las compras previas
 
-Hay a lo más un conteo abierto por obra. La diferencia de cada insumo es contra la existencia en
-el momento de capturar lo contado (`RenglonDeConteo.registrado`), y el ajuste lleva solo esa
-diferencia: lo que se mueva mientras se autoriza no se borra. La diferencia va en unidad de Opus
-y al libro va exacta, así que aplicar el ajuste deja la existencia en lo contado; una de 0.00005 o
-menos (en la de Opus, no en la contada) se lee 0 en pantalla, casi siempre es el resto de
-convertir, y no da ajuste: la existencia queda en lo registrado. Se decide al terminar: lo ya
-enviado se resuelve como está. No se envía ni se cierra con renglones vacíos (0 si no hay), y no se
-cuenta un insumo con un ajuste por autorizar (lo contado ya lo refleja); mientras el conteo está
-abierto, sus insumos no reciben ajustes sueltos. Se agrega solo el insumo que se almacena o ya
-tiene existencia (`ajustes.pasa_por_el_almacen`); el que ya está en el conteo se queda. Contar,
-agregar, quitar, descartar y terminar bloquean el conteo y lo vuelven a leer antes de revisar su
-estado: lo que llega mientras otro lo termina o lo descarta se rechaza.
+**Es del almacén, no de la obra** (ADR 0039): hay a lo más un conteo abierto por almacén, el mismo
+desde cualquiera de las obras que surte, y trae todo lo que hay, lo haya comprado quien sea.
+`Conteo.obra` es la obra desde la que se abrió: cada renglón lleva la ficha que representa a su
+clave ante ella (`almacenes.representa`), con su descripción y su costo de Opus, y ninguna clave
+está dos veces aunque dos obras tengan ficha de ella. Sus ajustes conservan la ficha de su renglón.
+Basta el permiso en una de esas obras para capturarlo, enviarlo o autorizarlo.
+
+La diferencia de cada insumo es contra la existencia en el momento de capturar lo contado
+(`RenglonDeConteo.registrado`), y el ajuste lleva solo esa diferencia: lo que se mueva mientras se
+autoriza no se borra. La diferencia va en unidad de Opus y al libro va exacta, así que aplicar el
+ajuste deja la existencia en lo contado; una de 0.00005 o menos (en la de Opus, no en la contada) se
+lee 0 en pantalla, casi siempre es el resto de convertir, y no da ajuste: la existencia queda en lo
+registrado. Se decide al terminar: lo ya enviado se resuelve como está. No se envía ni se cierra con
+renglones vacíos (0 si no hay), y no se cuenta un insumo con un ajuste por autorizar (lo contado ya
+lo refleja); mientras el conteo está abierto, sus insumos no reciben ajustes sueltos. Se agrega solo
+el insumo que se almacena o ya tiene existencia (`ajustes.pasa_por_el_almacen`); el que ya está en
+el conteo se queda. Contar, agregar, quitar, descartar y terminar bloquean el conteo y lo vuelven a
+leer antes de revisar su estado: lo que llega mientras otro lo termina o lo descarta se rechaza.
 
 **Lo que mostraba la pantalla** (`mostrado`, spec #186): dos personas capturan el mismo conteo, cada
 una con su pantalla abierta desde antes. Contar relee el renglón con el conteo ya bloqueado y lo
@@ -76,8 +85,9 @@ una vez y por pk, y los ajustes se aplican dentro sin volver a bloquearlos. El p
 compras previas se lee antes de abrirla. Lo que el libro
 rechaza al aplicarlos llega tal cual (`libro.MovimientoRechazado`).
 Quién captura lo dice su familia en `almacen.acceso` (`del_conteo`); autorizar y rechazar se
-revisan aquí (`AUTORIZAR_AJUSTES`, `le_toca_autorizar`): nadie que lo haya abierto, contado o
-enviado lo autoriza ni lo rechaza, salvo dirección en su obra (ADR 0002). Contar es agregar,
+revisan aquí (`AUTORIZAR_AJUSTES` en alguna de las obras del almacén, `le_toca_autorizar`): nadie
+que lo haya abierto, contado o enviado lo autoriza ni lo rechaza, tampoco con el permiso de otra de
+esas obras, salvo dirección en alguna de ellas (ADR 0002). Contar es agregar,
 quitar, contar o vaciar un renglón: se anota en `intervinieron` con el conteo ya bloqueado y solo
 si algo cambió (guardar sin cambios, o cambiar solo la unidad, no cuenta); descartar el conteo se
 lleva su rastro.
@@ -108,6 +118,7 @@ Sin fuente, todo sobrante entra al costo de Opus.
 import datetime
 from collections.abc import Callable
 from decimal import Decimal
+from functools import partial
 from typing import NamedTuple
 
 from django.db import IntegrityError, transaction
@@ -119,6 +130,7 @@ from django.utils import timezone
 from almacen import acceso, ajustes, almacenes, libro, unidades
 from almacen.ajustes import AjusteRechazado
 from almacen.models import (
+    CONTEOS_ABIERTOS,
     INVENTARIO_INICIAL_HECHO,
     Ajuste,
     Conteo,
@@ -201,51 +213,56 @@ def registrar_precios_previos(fuente: FuenteDePrecios | None) -> FuenteDePrecios
 
 @transaction.atomic
 def crear(quien, obra, *, todos: bool = False) -> Conteo:
-    """Abre un conteo físico en la obra; con `todos`, un renglón por cada insumo con existencia."""
-    almacenes.fijar_obras([obra])
-    return _crear(quien, obra, todos=todos, inicial=False)
+    """Abre un conteo físico del almacén de la obra, desde ella; con `todos`, un renglón por cada
+    insumo con existencia."""
+    almacen = almacenes.fijar_obras([obra])[obra.pk]
+    return _crear(quien, obra, almacen, todos=todos, inicial=False)
 
 
 @transaction.atomic
 def crear_inventario_inicial(quien, obra) -> Conteo:
     """Abre el inventario inicial con todos los insumos que tienen existencia registrada."""
-    almacenes.fijar_obras([obra])
+    almacen = almacenes.fijar_obras([obra])[obra.pk]
     hecho = Conteo.objects.filter(
-        obra=obra, inicial=True, estado__in=INVENTARIO_INICIAL_HECHO
+        almacen=almacen, inicial=True, estado__in=INVENTARIO_INICIAL_HECHO
     ).first()
     if hecho:
         raise ConteoRechazado(
             f"La obra ya tiene su inventario inicial, del {fecha(hecho.resuelto_en)}: "
             "las diferencias de ahora se corrigen con un conteo físico."
         )
-    return _crear(quien, obra, todos=True, inicial=True)
+    return _crear(quien, obra, almacen, todos=True, inicial=True)
 
 
 def inventario_inicial(obra) -> Conteo | None:
-    """El de la obra: el que se captura, el que espera autorización o el hecho. Uno rechazado no
-    cuenta: tras él, la obra no tiene inventario inicial y se puede abrir otro."""
+    """El del almacén de la obra: el que se captura, el que espera autorización o el hecho. Uno
+    rechazado no cuenta: tras él, el almacén no tiene inventario inicial y se puede abrir otro."""
     return (
-        Conteo.objects.filter(obra=obra, inicial=True)
+        Conteo.objects.filter(almacen__surte__obra=obra, inicial=True)
         .exclude(estado=EstadoDeConteo.RECHAZADO)
         .first()
     )
 
 
-def _crear(quien, obra, *, todos: bool, inicial: bool) -> Conteo:
+def _crear(quien, obra, almacen: int, *, todos: bool, inicial: bool) -> Conteo:
+    """`almacen`: el pk del que surte a la obra, con sus ligas ya tomadas."""
     try:
         with transaction.atomic():
-            conteo = Conteo.objects.create(obra=obra, creado_por=quien, inicial=inicial)
+            conteo = Conteo.objects.create(
+                almacen_id=almacen, obra=obra, creado_por=quien, inicial=inicial
+            )
     except IntegrityError as error:
         ya = abierto(obra)
         nombre = "inventario inicial" if ya and ya.inicial else "conteo físico"
+        donde = f"el almacén {almacenes.de(obra)}" if almacenes.comparte(obra) else "la obra"
         if ya and ya.estado == EstadoDeConteo.POR_AUTORIZAR:
             # Enviado ya no se descarta: solo queda que se autorice o se rechace.
             raise ConteoRechazado(
-                f"Ya hay un {nombre} por autorizar en la obra: espera a que se autorice o se "
+                f"Ya hay un {nombre} por autorizar en {donde}: espera a que se autorice o se "
                 "rechace."
             ) from error
         raise ConteoRechazado(
-            f"Ya hay un {nombre} abierto en la obra: termínalo o descártalo antes."
+            f"Ya hay un {nombre} abierto en {donde}: termínalo o descártalo antes."
         ) from error
     if todos:
         insumos = Insumo.objects.filter(pk__in=libro.existencias(obra))
@@ -257,22 +274,22 @@ def _crear(quien, obra, *, todos: bool, inicial: bool) -> Conteo:
 
 
 def abierto(obra) -> Conteo | None:
-    return Conteo.objects.filter(
-        obra=obra, estado__in=[EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR]
-    ).first()
+    return Conteo.objects.filter(almacen__surte__obra=obra, estado__in=CONTEOS_ABIERTOS).first()
 
 
 @transaction.atomic
 def agregar(quien, conteo: Conteo, insumo) -> RenglonDeConteo:
-    """Agrega un insumo de la obra que pasa por el almacén (`ajustes.pasa_por_el_almacen`) al
-    conteo, con `quien` entre sus autores. Si ya estaba, devuelve su renglón, aunque el insumo
-    haya dejado de pasar, y no anota a nadie."""
+    """Agrega un insumo que pasa por el almacén (`ajustes.pasa_por_el_almacen`) al conteo, con
+    `quien` entre sus autores. `insumo` es una ficha de cualquiera de las obras del almacén; el
+    renglón lleva la que representa a su clave ante la obra del conteo. Si la clave ya estaba,
+    devuelve su renglón, aunque haya dejado de pasar, y no anota a nadie."""
     _bloquear_capturando(conteo)
-    if insumo.obra_id != conteo.obra_id:
-        raise ConteoRechazado("El insumo no es de la obra del conteo.")
-    ya_estaba = RenglonDeConteo.objects.filter(conteo=conteo, insumo=insumo).first()
+    if not conteo.almacen.surte.filter(obra=insumo.obra_id).exists():
+        raise ConteoRechazado("El insumo no es del almacén del conteo.")
+    ya_estaba = RenglonDeConteo.objects.filter(conteo=conteo, insumo__clave=insumo.clave).first()
     if ya_estaba is not None:
         return ya_estaba
+    insumo = almacenes.representa(conteo.obra, insumo)
     ajustes.exigir_que_pase_por_el_almacen(insumo, ConteoRechazado)
     renglon = RenglonDeConteo.objects.create(conteo=conteo, insumo=insumo, unidad=insumo.unidad)
     conteo.intervinieron.add(quien)
@@ -459,12 +476,12 @@ def terminar(quien, conteo: Conteo) -> Conteo:
     conteo.enviado_por = quien
     conteo.enviado_en = timezone.now()
     conteo.save(update_fields=["estado", "enviado_por", "enviado_en"])
-    avisos.avisar(
-        conteo.obra,
+    avisos.avisar_en(
+        almacenes.las_de_su_almacen(conteo.obra),
         f"{quien} envió un {conteo} con {_n_diferencias(len(diferencias))} por autorizar.",
         a_quienes_puedan=[Accion.AUTORIZAR_AJUSTES],
         de=quien,
-        enlace=enlace(conteo),
+        enlace=partial(enlace, conteo),
         abre=acceso.del_conteo(conteo).abre,
     )
     return conteo
@@ -487,12 +504,12 @@ def autorizar(quien, conteo: Conteo) -> None:
             ajustes.resolver(quien, ajuste, EstadoDeAjuste.AUTORIZADO)
     _resolver(quien, conteo, EstadoDeConteo.AUTORIZADO)
     _registrar_con_importe(quien, conteo, f"Autorizó el {conteo} de {conteo.obra}")
-    avisos.avisar(
-        conteo.obra,
+    avisos.avisar_en(
+        almacenes.las_de_su_almacen(conteo.obra),
         f"{quien} autorizó el {conteo}.",
         a=[conteo.enviado_por],
         de=quien,
-        enlace=enlace(conteo),
+        enlace=partial(enlace, conteo),
         abre=acceso.del_conteo(conteo).abre,
     )
 
@@ -512,12 +529,12 @@ def rechazar(quien, conteo: Conteo, motivo: str) -> None:
         f"Rechazó el {conteo} de {conteo.obra}: {motivo}",
         detalle={"conteo": conteo.pk, "obra": conteo.obra_id},
     )
-    avisos.avisar(
-        conteo.obra,
+    avisos.avisar_en(
+        almacenes.las_de_su_almacen(conteo.obra),
         f"{quien} rechazó el {conteo}: {motivo}",
         a=[conteo.enviado_por],
         de=quien,
-        enlace=enlace(conteo),
+        enlace=partial(enlace, conteo),
         abre=acceso.del_conteo(conteo).abre,
     )
 
@@ -568,8 +585,12 @@ def descartar(conteo: Conteo) -> None:
     conteo.delete()
 
 
-def enlace(conteo: Conteo) -> str:
-    return reverse("almacen:conteo", args=[conteo.pk])
+def enlace(conteo: Conteo, obra=None) -> str:
+    """La pantalla del conteo, entrando por `obra`, una de las que surte su almacén: es la de su
+    menú y a la que regresa. La dirección solo la dice si no es la del conteo; sin ella, la pantalla
+    va por la primera que abra quien la pide (`acceso.su_obra`)."""
+    liga = reverse("almacen:conteo", args=[conteo.pk])
+    return liga if obra is None or obra.pk == conteo.obra_id else f"{liga}?obra={obra.pk}"
 
 
 def _precio_de_sobrante(obra) -> Callable[[Insumo], Decimal]:
@@ -678,18 +699,25 @@ def _exigir_por_autorizar(quien, conteo: Conteo) -> None:
 
 def le_toca_autorizar(usuario, conteo: Conteo) -> bool:
     """¿Le toca a `usuario` autorizar (o rechazar) el conteo? Sin mirar su estado: ninguno de sus
-    autores (`autores`) lo autoriza, salvo dirección en su obra. La pregunta del dominio y de la
-    pantalla."""
-    return puede(usuario, Accion.AUTORIZAR_AJUSTES, conteo.obra_id, autor=autores(conteo))
+    autores (`autores`) lo autoriza, salvo dirección. Basta el permiso, o dirección, en una de las
+    obras que surte su almacén. La pregunta del dominio y de la pantalla."""
+    suyos = autores(conteo)
+    return any(
+        puede(usuario, Accion.AUTORIZAR_AJUSTES, obra, autor=suyos)
+        for obra in almacenes.obras(conteo.almacen)
+    )
 
 
 def no_autoriza_por_autor(usuario, conteo: Conteo) -> bool:
-    """¿Está por autorizar y `usuario`, que tiene el permiso de autorizarlo en su obra, no lo
+    """¿Está por autorizar y `usuario`, que tiene el permiso en una obra de su almacén, no lo
     autoriza por ser uno de sus autores? A él la pantalla le dice por qué; a quien no tiene el
     permiso, no."""
     return (
         conteo.estado == EstadoDeConteo.POR_AUTORIZAR
-        and tiene(usuario, Accion.AUTORIZAR_AJUSTES, conteo.obra_id)
+        and any(
+            tiene(usuario, Accion.AUTORIZAR_AJUSTES, obra)
+            for obra in almacenes.obras(conteo.almacen)
+        )
         and not le_toca_autorizar(usuario, conteo)
     )
 

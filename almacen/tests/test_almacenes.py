@@ -245,7 +245,10 @@ def _un_ajuste_rechazado(insumo) -> None:
         ),
         (
             lambda uno, dos, otra, ficha: Conteo.objects.create(
-                obra=dos, estado="rechazado", creado_por=crear_usuario("cuenta")
+                almacen=almacenes.de(dos),
+                obra=dos,
+                estado="rechazado",
+                creado_por=crear_usuario("cuenta"),
             ),
             "dos",
         ),

@@ -21,7 +21,7 @@
       <h1>{{ conteo|capfirst }}</h1>
       <span class="etiqueta etiqueta--{{ conteo.estado }}">{{ conteo.get_estado_display }}</span>
     </div>
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    <p class="titulo__meta" data-de-que-almacen><span>{% if almacen_comun %}{{ almacen_comun }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span></p>
   </div>
 
   {% if autoriza %}
@@ -34,11 +34,11 @@
         </div>
       </div>
       <div class="acciones">
-        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}" data-autorizar-conteo>
+        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}{{ por_la_obra }}" data-autorizar-conteo>
           {% csrf_token %}
           <button type="submit" class="boton">{% if conteo.inicial %}Autorizar el inventario inicial{% else %}Autorizar el conteo completo{% endif %}</button>
         </form>
-        {% url 'almacen:rechazar_conteo' conteo.pk as rechazar %}{% if conteo.inicial %}{% include "_rechazar.html" with id="rechazar-conteo" accion=rechazar que="Rechazar el inventario inicial" pista="Motivo (lo verá quien lo envió)" %}{% else %}{% include "_rechazar.html" with id="rechazar-conteo" accion=rechazar que="Rechazar el conteo" pista="Motivo (lo verá quien lo envió)" %}{% endif %}
+        {% url 'almacen:rechazar_conteo' conteo.pk as rechazar %}{% if conteo.inicial %}{% include "_rechazar.html" with id="rechazar-conteo" accion=rechazar|add:por_la_obra que="Rechazar el inventario inicial" pista="Motivo (lo verá quien lo envió)" %}{% else %}{% include "_rechazar.html" with id="rechazar-conteo" accion=rechazar|add:por_la_obra que="Rechazar el conteo" pista="Motivo (lo verá quien lo envió)" %}{% endif %}
       </div>
     </section>
   {% elif es_su_autor %}
@@ -116,7 +116,7 @@
           {% if renglones %}
             <button type="button" class="boton boton--peligro" popovertarget="descartar-conteo">Descartar el conteo</button>
             <div id="descartar-conteo" class="emergente" popover role="dialog" aria-labelledby="descartar-conteo-titulo">
-              <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}" class="formulario">
+              <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}{{ por_la_obra }}" class="formulario">
                 {% csrf_token %}
                 <h2 id="descartar-conteo-titulo">¿Descartar el conteo?</h2>
                 <p>Se borra lo contado y no se puede recuperar.</p>
@@ -127,7 +127,7 @@
               </form>
             </div>
           {% else %}
-            <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}">
+            <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}{{ por_la_obra }}">
               {% csrf_token %}
               <button type="submit" class="boton boton--peligro">Descartar el conteo</button>
             </form>
