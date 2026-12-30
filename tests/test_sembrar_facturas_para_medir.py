@@ -14,6 +14,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
+from almacen.models import Almacen
 from compras import cuadre
 from compras.models import Comprobante, Pedido
 from cuentas.models import Usuario
@@ -68,6 +69,14 @@ def test_cada_factura_lleva_cinco_conceptos_y_cada_pedido_cinco_renglones(script
         str(p.obra) for p in Pedido.objects.all()
     }
     assert all(re.search("de medir", nombre) for nombre in nombres)
+
+
+def test_cada_obra_sembrada_lleva_su_almacen(script):
+    script.sembrar(10)
+
+    obras = list(Obra.objects.all())
+    assert len(obras) == 4
+    assert [str(almacen) for almacen in Almacen.objects.all()] == [obra.nombre for obra in obras]
 
 
 def _enero(dia: int, hora: int, minuto: int = 0) -> datetime.datetime:

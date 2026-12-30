@@ -13,10 +13,9 @@ from django.test.utils import CaptureQueriesContext
 
 import archivos
 from almacen import libro, salidas
-from almacen.models import FotoDeSalida, Movimiento
+from almacen.models import Existencia, FotoDeSalida, Movimiento
 from almacen.tests.fotos_de_salidas import foto_de_salida
 from almacen.tests.test_salidas import obra_con_almacen
-from presupuesto.models import Insumo
 
 pytestmark = pytest.mark.django_db
 
@@ -244,12 +243,12 @@ def test_si_el_almacenamiento_no_responde_no_se_registra(g, archivos_en_memoria)
     assert libro.existencia(cemento) == D("10")
 
 
-# Con el insumo bloqueado no se llama a la red (ADR 0010): cada foto se confirma con el
+# Con la existencia bloqueada no se llama a la red (ADR 0010): cada foto se confirma con el
 # almacenamiento antes de tomar la unidad de trabajo.
 
 
 @pytest.mark.parametrize("como", ["salida", "envio"])
-def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo(
+def test_las_fotos_se_confirman_antes_de_bloquear_la_existencia(
     g, archivos_en_memoria, monkeypatch, como
 ):
     cemento = g.entra("MAT-CEM", "10")
@@ -281,9 +280,12 @@ def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo(
 
     sql = [consulta["sql"] for consulta in consultas]
     (candado,) = [i for i, texto in enumerate(sql) if "FOR NO KEY UPDATE" in texto]
-    assert f'"{Insumo._meta.db_table}"' in sql[candado]  # es el del insumo
+    assert f'"{Existencia._meta.db_table}"' in sql[candado]  # es el de la existencia
+    # El primer candado de la unidad es el compartido de la liga y la ficha.
+    primero = next(i for i, texto in enumerate(sql) if "FOR SHARE" in texto)
+    assert primero < candado
     assert len(confirmaciones) == 3
-    assert all(hechas <= candado for hechas in confirmaciones)
+    assert all(hechas <= primero for hechas in confirmaciones)
     # Control: cada salida guarda las 3.
     claves = list(archivos_en_memoria.objetos)
     assert [_claves_de(salida) for salida in registradas] == [claves] * len(registradas)

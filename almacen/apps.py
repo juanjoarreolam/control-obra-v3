@@ -59,3 +59,11 @@ class AlmacenConfig(AppConfig):
             }
 
         registrar_unidades_de_compra(unidades_que_dejan_de_aplicar)
+
+        # `obras` tampoco lo conoce: la obra nueva nace con su almacén.
+        from django.db.models.signals import post_save
+
+        from almacen.almacenes import al_nacer_una_obra
+        from obras.models import Obra
+
+        post_save.connect(al_nacer_una_obra, sender=Obra, dispatch_uid="almacen_al_nacer_una_obra")

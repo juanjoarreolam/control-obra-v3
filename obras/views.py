@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -76,7 +77,10 @@ def nueva(request):
     exigir(request.user, Accion.ADMINISTRAR_OBRAS)
     form = FormularioDeObra(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        creada = form.save()
+        # Con su almacén o ninguno: nace al guardarla, en una señal que Django manda cuando la
+        # transacción de `save()` ya cerró.
+        with transaction.atomic():
+            creada = form.save()
         messages.success(
             request,
             f"Obra {creada} dada de alta. Sigue: publicar su presupuesto y dar los roles.",

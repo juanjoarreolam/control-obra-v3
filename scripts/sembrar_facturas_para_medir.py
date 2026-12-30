@@ -118,6 +118,7 @@ def sembrar(facturas: int) -> None:
     """`facturas` facturas (un múltiplo de 10) y la mitad de pedidos, en la base de la conexión."""
     from django.contrib.auth import get_user_model
 
+    from almacen import almacenes
     from compras.models import Empresa, Proveedor
     from obras.models import Obra
 
@@ -133,6 +134,7 @@ def sembrar(facturas: int) -> None:
         )
         for n in range(OBRAS)
     )
+    almacenes.dar_a(obras)  # `bulk_create` no manda la señal con que una obra nace con el suyo
     proveedores = Proveedor.objects.bulk_create(
         Proveedor(
             nombre=f"Proveedor de medir {n + 1:02d}",
