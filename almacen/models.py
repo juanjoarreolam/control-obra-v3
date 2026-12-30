@@ -671,13 +671,19 @@ class DevolucionAlAlmacen(models.Model):
 
 
 class Conteo(models.Model):
-    """Conteo físico del almacén de una obra, de algunos o de todos los insumos. Al enviarlo,
+    """Conteo físico de un almacén, de algunos o de todos los insumos. Al enviarlo,
     cada diferencia contra la existencia que se alcanza a ver en pantalla se vuelve un ajuste de
     inventario (`ajustes`) y el conteo se autoriza completo; sin diferencias, se cierra solo. Hay a
-    lo más uno abierto por obra. Se maneja con `almacen.conteos`. El `inicial` (inventario inicial)
-    se envía y se autoriza igual; hay uno por obra, sin contar los rechazados."""
+    lo más uno abierto por almacén. Se maneja con `almacen.conteos`. El `inicial` (inventario
+    inicial) se envía y se autoriza igual; hay uno por almacén, sin contar los rechazados."""
 
-    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    almacen = models.ForeignKey(Almacen, on_delete=models.PROTECT, related_name="+")
+    obra = models.ForeignKey(
+        Obra,
+        on_delete=models.PROTECT,
+        related_name="+",
+        help_text="Desde la que se abrió: sus insumos nombran lo que se cuenta y dan su costo.",
+    )
     inicial = models.BooleanField(
         default=False,
         help_text="Inventario inicial: fija las existencias de la obra al autorizarse, una vez.",
@@ -720,14 +726,14 @@ class Conteo(models.Model):
         verbose_name_plural = "conteos físicos"
         constraints = [
             models.UniqueConstraint(
-                fields=["obra"],
+                fields=["almacen"],
                 condition=models.Q(estado__in=CONTEOS_ABIERTOS),
-                name="un_conteo_abierto_por_obra",
+                name="un_conteo_abierto_por_almacen",
             ),
             models.UniqueConstraint(
-                fields=["obra"],
+                fields=["almacen"],
                 condition=models.Q(inicial=True) & ~models.Q(estado="rechazado"),
-                name="un_inventario_inicial_por_obra",
+                name="un_inventario_inicial_por_almacen",
             ),
         ]
 

@@ -1150,6 +1150,13 @@ unidad, con motivo (merma, robo, error de captura) y detalle. **No mueve existen
 alguien con `AUTORIZAR_AJUSTES` lo autoriza desde la misma bandeja; nadie autoriza el suyo, salvo
 dirección (`almacen.ajustes`).
 
+Los ajustes y los conteos **son del almacén** ([ADR 0039](docs/adr/0039-un-almacen-surte-a-una-o-varias-obras.md)):
+si surte a varias obras, son los mismos desde el menú de cualquiera. Basta el permiso en una de esas
+obras para solicitarlos, capturarlos, enviarlos o autorizarlos, y ver costos en una para ver sus
+importes; el autor solo autoriza lo suyo con Dirección en alguna. El aviso y el pendiente salen una
+vez por persona, por una obra donde puede (`avisos.avisar_en`, `acceso.su_obra`), y las pantallas
+dicen por cuál obra se entró con `?obra=`.
+
 - Se ajusta y se cuenta el insumo que se almacena (el que se requisita,
   `presupuesto.models.se_compra`) o el que ya tiene existencia, aunque su tipo de recurso
   haya cambiado al publicar una versión (`almacen.ajustes.pasa_por_el_almacen`). Las
@@ -1157,16 +1164,16 @@ dirección (`almacen.ajustes`).
   y las operaciones lo exigen: solicitar un ajuste y agregar al conteo rechazan lo demás, y
   la URL tecleada con otro insumo responde 404.
 - Al autorizarse, el ajuste en menos sale al costo promedio y el ajuste en más entra al costo
-  promedio (o al costo de Opus si el insumo nunca ha entrado); ambos van a la obra, sin partida.
-  Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
-  existencia, y un insumo no tiene dos ajustes por autorizar a la vez.
+  promedio (o, si el insumo nunca ha entrado, al costo de Opus de la obra desde la que se pidió);
+  ambos mueven la existencia del almacén y no son costo de ninguna obra. Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
+  existencia, y un insumo del almacén no tiene dos ajustes por autorizar a la vez.
 - **Conteo físico** (`almacen.conteos`): de todo el almacén o de algunos insumos (se agregan
   buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste por
   cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga mientras
   se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en pantalla se
   lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza **completo**: si
   un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se
-  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta
+  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por almacén. No se cuenta
   un insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
   conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó o
   vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no lo
@@ -1201,7 +1208,7 @@ no lo hacen.
 El almacenista (`EDITAR_ALMACEN`) lo abre en **Existencias → Hacer el inventario inicial**: es
 un `Conteo` con `inicial`, que arranca con todos los insumos que tienen existencia registrada,
 admite otros y se captura en la misma pantalla que el conteo físico. No se envía con renglones
-vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por obra: al enviarlo,
+vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por almacén: al enviarlo,
 cada diferencia contra lo registrado al capturar cada insumo queda como un ajuste por autorizar,
 y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que abrió, contó o envió,
 salvo dirección: `conteos.le_toca_autorizar`) lo autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el

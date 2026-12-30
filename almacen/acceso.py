@@ -9,6 +9,9 @@ AJUSTES             # ajustes de inventario y conteos físicos: los abre quien l
 INVENTARIO_INICIAL  # el inventario inicial: lo ve quien abre el almacén o los ajustes (también
                     # quien solo los autoriza); lo abre desde Existencias, lo captura y lo envía
                     # a autorizar quien edita el almacén
+AUTORIZAN_AJUSTES   # la regla de quien autoriza ajustes y conteos, sin mirar de quién son: para
+                    # saber por cuál obra le llegan; autorizar lo decide `le_toca_autorizar` de
+                    # `ajustes` y de `conteos`
 DAN_DE_ALTA_UNIDADES  # la regla única para dar de alta una unidad de compra (o un nombre del
                       # catálogo), desde cualquier pantalla: quien edita requisiciones, pedidos
                       # o almacén en la obra del insumo
@@ -29,8 +32,15 @@ donde_agrega_nombres(usuario) -> Obra | None  # desde qué obra agrega un nombre
 convierte_unidades(usuario, obra) -> bool  # CONVIERTEN_UNIDADES en la obra del insumo
 exigir_ver_almacen(usuario, obra) -> bool  # ALMACEN.exigir: 403 si no lo ve; ¿lo edita?
 del_conteo(conteo) -> Familia              # la de su clase: INVENTARIO_INICIAL o AJUSTES
-conteos_que_captura(usuario) -> Q          # los `Conteo` de cada clase en las obras donde el
-                                           # usuario edita su familia (Pendientes)
+conteos_que_captura(usuario, *, en=None) -> Q  # los `Conteo` de cada clase en los almacenes
+                                           # donde el usuario edita su familia (Pendientes)
+su_obra(usuario, regla, obras, *, pedida=None) -> Obra | None  # por cuál de las obras de un
+                                           # almacén llega el usuario a lo que es de todas
+
+**Lo que es de todo el almacén** (un conteo, un ajuste) no es de una obra: basta el permiso en una
+de las que surte (`almacenes.las_de_su_almacen`; `Familia.exigir_en_una`). Pero cada pantalla,
+aviso y pendiente va por una, con su menú y su regreso, y tiene que ser una que esa persona abra:
+esa la da `su_obra`.
 
 La pantalla del conteo la ve quien abre su familia, la captura quien la edita y regresa a la
 pantalla de su familia (del inventario inicial, a Ajustes para quien no abre el almacén). Aquí,
@@ -41,10 +51,11 @@ son de la familia: `conteos`, con `puede(..., autor=...)`.
 from functools import reduce
 from operator import or_
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
+from almacen.models import ObraDelAlmacen
 from cuentas.acciones import Accion
-from obras.familias import Con, Facultad, Familia
+from obras.familias import Con, Facultad, Familia, Regla
 from obras.models import Obra
 
 ALMACEN = Familia(
@@ -79,6 +90,8 @@ CATALOGO_DE_UNIDADES = Familia(
     abre=DAN_DE_ALTA_UNIDADES | ADMINISTRAN_UNIDADES,
     edita=DAN_DE_ALTA_UNIDADES,
 )
+
+AUTORIZAN_AJUSTES = Con(Accion.AUTORIZAR_AJUSTES)
 
 # La familia de cada clase de conteo (`Conteo.inicial`), escrita una sola vez.
 _DE_LA_CLASE = {True: INVENTARIO_INICIAL, False: AJUSTES}
@@ -116,12 +129,31 @@ def del_conteo(conteo) -> Familia:
     return _DE_LA_CLASE[conteo.inicial]
 
 
-def conteos_que_captura(usuario) -> Q:
-    """Filtro de `Conteo`: cada clase, en las obras donde `usuario` edita su familia."""
+def conteos_que_captura(usuario, *, en=None) -> Q:
+    """Filtro de `Conteo`: cada clase, en los almacenes que surten a alguna obra donde `usuario`
+    edita su familia; con `en`, solo si la edita en esa obra."""
     return reduce(
         or_,
         (
-            Q(inicial=inicial, obra__in=familia.quien_edita.obras(usuario))
+            Q(inicial=inicial, almacen__in=_almacenes_donde(familia.quien_edita, usuario, en=en))
             for inicial, familia in _DE_LA_CLASE.items()
         ),
     )
+
+
+def _almacenes_donde(regla: Regla, usuario, *, en=None) -> QuerySet:
+    """Los pk de los almacenes que surten a alguna obra donde vale `regla` para `usuario`; con
+    `en`, solo el de esa obra, y si ahí vale. Para filtrar en la base, como subconsulta."""
+    ligas = ObraDelAlmacen.objects.filter(obra__in=regla.obras(usuario))
+    if en is not None:
+        ligas = ligas.filter(obra=en)
+    return ligas.values("almacen")
+
+
+def su_obra(usuario, regla: Regla, obras, *, pedida: int | None = None) -> Obra | None:
+    """Por cuál de `obras` llega `usuario` a algo que es de todas ellas (el conteo o el ajuste de un
+    almacén, un traspaso): la primera donde vale `regla`; None si en ninguna. `obras` va en el
+    orden de preferencia: la del documento y luego por nombre (`almacenes.las_de_su_almacen`).
+    `pedida` (un pk, el `?obra=` de la dirección): esa, si está entre ellas y ahí vale."""
+    valen = [obra for obra in obras if regla.en(usuario, obra)]
+    return next((obra for obra in valen if obra.pk == pedida), valen[0] if valen else None)
