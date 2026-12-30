@@ -90,6 +90,17 @@ class Cumbres(CumbresConCompras):
             self.tomas, g.insumo(clave), g.muros(1), D(cantidad), recibe=self.tomas
         )
 
+    def da_de_alta(self, g, clave: str, descripcion: str) -> None:
+        Insumo.objects.create(
+            obra=g.obra,
+            clave=clave,
+            descripcion=descripcion,
+            unidad="saco",
+            tipo=1,
+            naturaleza="Material",
+            costo=D("120"),
+        )
+
     # --- El reporte ---
 
     def paginas(self, quien, g, al=MARTES_20) -> tuple[str, list[tuple]]:
@@ -129,6 +140,15 @@ class Cumbres(CumbresConCompras):
         ]
         assert del_excel == en_pantalla
         return {(nombre, obra): tuple(cifras) for nombre, _, _, obra, *cifras in en_pantalla}
+
+    def sin_material(self, g, quien) -> str:
+        """Lo que dice «Material entre obras» sin ningún renglón, como lo ve `quien`."""
+        html, filas = self.paginas(quien, g)
+        seccion = elemento(html, "[data-material-entre-obras]")
+        assert elementos(seccion, "[data-material-de-la-obra]") == []
+        dice = _bloque(filas, "Material entre obras")[0][0]
+        assert dice in texto(seccion)
+        return dice
 
 
 def _celdas(html: str, etiqueta: str) -> list[str]:
@@ -253,15 +273,7 @@ def test_dice_cuanto_entro_uso_y_tomo_cada_obra(base):
 
 def test_los_insumos_van_por_su_nombre_y_no_por_su_clave(base):
     m = base
-    Insumo.objects.create(
-        obra=m.uno.obra,
-        clave="MAT-ADH",
-        descripcion="Pegazulejo",
-        unidad="saco",
-        tipo=1,
-        naturaleza="Material",
-        costo=D("120"),
-    )
+    m.da_de_alta(m.uno, "MAT-ADH", "Pegazulejo")
     m.recibe(m.uno, "MAT-ADH", 7, 130)
     m.recibe(m.dos, "MAT-ARE", 3, 300)
 
@@ -423,6 +435,17 @@ def test_lo_que_se_devuelve_al_proveedor_no_entro(base):
     assert m.material(m.dos)[CEMENTO, ETAPA_2] == (15, 50, 35, 7175)
 
 
+def test_lo_que_devolvio_de_lo_que_otra_recibio_no_es_haber_tomado(m):
+    """De Etapa 2 salió 1 al proveedor y no usó nada: tampoco tomó."""
+    m.recibe(m.uno, "MAT-CEM", 100, 200)
+    m.devuelve(m.dos, "MAT-CEM", 1)
+
+    assert m.material(m.dos) == {
+        (CEMENTO, ETAPA_2): (-1, 0, 0, 0),
+        (CEMENTO, ETAPA_1): (100, 0, 0, 0),
+    }
+
+
 def test_todo_corta_en_la_fecha_del_reporte(base):
     m = base
     m.recibe(m.dos, "MAT-CEM", 5, 205)  # el martes 20, como las salidas
@@ -448,16 +471,38 @@ def test_las_partes_del_inventario_inicial_cortan_en_la_fecha_de_su_autorizacion
     }
 
 
+def _no_hay_nada(obras: str) -> str:
+    return (
+        f"Al 20/10/2026, de los pedidos de {obras} no hay nada recibido en el almacén, y en sus "
+        "partidas no hay nada usado de él."
+    )
+
+
 def test_sin_material_a_esa_fecha_lo_dice(m):
     m.el(MARTES_20)
-    html, filas = m.paginas(m.dora, m.uno)
 
-    dice = (
-        "Al 20/10/2026, de los pedidos de Cumbres Etapa 1 y Cumbres Etapa 2 no hay nada recibido "
-        "en el almacén, y en sus partidas no hay nada usado de él."
-    )
-    assert dice in texto(elemento(html, "[data-material-entre-obras]"))
-    assert _bloque(filas, "Material entre obras")[0][0] == dice
+    assert m.sin_material(m.uno, m.dora) == _no_hay_nada(f"{ETAPA_1} y {ETAPA_2}")
+
+
+def test_lo_que_entro_por_la_obra_que_no_se_ve_no_se_calla_como_si_no_hubiera(m):
+    """Por Etapa 1 entraron 100: a quien solo ve costos en Etapa 2 se le habla de la suya."""
+    m.recibe(m.uno, "MAT-CEM", 100, 200)
+    m.el(MARTES_20)
+
+    assert m.sin_material(m.dos, m.dos.direccion) == _no_hay_nada(ETAPA_2)
+    # Control: Dora, que los ve en las dos, ve lo que entró.
+    assert m.material(m.dos) == {(CEMENTO, ETAPA_1): (100, 0, 0, 0)}
+
+
+def test_lo_que_solo_llego_por_traspaso_no_es_de_los_pedidos_de_ninguna(m):
+    """El almacén sí se movió, y el cuadre lo dice: 8 bulto a $190.00."""
+    fresnos = m.otra("Los Fresnos", conectada=False)
+    m.recibe(fresnos, "MAT-CEM", 15, 190)
+    m.trae(fresnos, "MAT-CEM", 8)
+    m.el(MARTES_20)
+
+    assert m.sin_material(m.uno, m.dora) == _no_hay_nada(f"{ETAPA_1} y {ETAPA_2}")
+    assert m.cuadre(m.uno) == [0, 0, 1520, 0, 1520, 0]
 
 
 # --- Compartir bodega no enseña los importes de otra obra -----------------------------------------
@@ -540,6 +585,34 @@ def test_con_tres_obras_dice_cuanto_tomo_y_no_de_cual(base):
     }
     html, _ = m.paginas(m.dos.direccion, tres)
     assert "data-cuadre" not in html and ETAPA_1 not in html
+
+
+def test_al_insumo_lo_nombra_la_ficha_de_una_obra_que_si_se_ve(m):
+    """Etapa 3 no tiene la clave, y Etapa 1 y Etapa 2 la describen distinto."""
+    m.da_de_alta(m.uno, "MAT-ADH", "Pegazulejo")
+    m.da_de_alta(m.dos, "MAT-ADH", "Adhesivo")
+    tres = m.otra("Cumbres Etapa 3", conectada=True)
+    asignar(m.dos.direccion, "direccion", tres.obra)
+    m.recibe(m.dos, "MAT-ADH", 7, 130)
+
+    assert m.material(tres, m.dos.direccion) == {("Adhesivo", ETAPA_2): (7, 0, 0, 0)}
+    assert "Pegazulejo" not in m.paginas(m.dos.direccion, tres)[0]
+    # Control: a Dora, que ve costos en las tres, la de siempre; y en Etapa 2, la suya.
+    assert m.material(tres) == {("Pegazulejo", ETAPA_2): (7, 0, 0, 0)}
+    assert m.material(m.dos) == {("Adhesivo", ETAPA_2): (7, 0, 0, 0)}
+
+
+def test_la_parte_del_faltante_de_lo_que_solo_tiene_otra_obra_no_se_pierde(m):
+    """El pegazulejo solo está en Etapa 1 y llegó de Los Fresnos: sin compras de nadie, de los 6 que
+    faltan a cada etapa le tocan 3. Se nombra como en Etapa 1: Etapa 2 no lo tiene."""
+    fresnos = m.otra("Los Fresnos", conectada=False)
+    for g in (m.uno, fresnos):
+        m.da_de_alta(g, "MAT-ADH", "Pegazulejo")
+    m.recibe(fresnos, "MAT-ADH", 10, 130)
+    m.trae(fresnos, "MAT-ADH", 10)
+    m.inventario({"MAT-ADH": "4"})
+
+    assert m.material(m.dos, m.dos.direccion) == {("Pegazulejo", ETAPA_2): (0, 3, 3, 390)}
 
 
 # --- Una obra que no comparte ---------------------------------------------------------------------
