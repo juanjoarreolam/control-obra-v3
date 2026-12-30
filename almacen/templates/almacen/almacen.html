@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block titulo %}Almacén {{ almacen.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'almacen:almacenes' %}">Almacenes</a></li>
+        <li><span aria-current="page">{{ almacen.nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ almacen.nombre }}</h1>
+    <p class="tenue">Las obras que surte comparten sus existencias, su costo promedio y sus conteos. Todo lo demás sigue siendo de cada obra.</p>
+  </div>
+
+  <section class="seccion formulario--angosto" aria-label="Nombre del almacén" data-nombre-del-almacen>
+    {% include "_formulario.html" with boton="Guardar" secundario=True %}
+  </section>
+
+  <section class="seccion" aria-labelledby="obras-que-surte">
+    <div class="seccion__cab">
+      <h2 id="obras-que-surte">Obras que surte <span class="seccion__cuenta">{{ obras|length }}</span></h2>
+    </div>
+    <div class="tabla tabla--apilada">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Obra</th>
+            {% if comparte %}<th scope="col">Separarla</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for obra, se_separa in obras %}
+            <tr data-obra-del-almacen="{{ obra.pk }}">
+              <td class="celda--titulo">{{ obra.nombre }}</td>
+              {% if comparte %}
+                <td>
+                  {% if se_separa %}
+                    <form method="post" action="{% url 'almacen:separar_obra' almacen.pk obra.pk %}" data-separar>
+                      {% csrf_token %}
+                      <button type="submit" class="boton boton--peligro" aria-label="Separar {{ obra.nombre }}">Separar</button>
+                    </form>
+                  {% else %}
+                    <span class="tenue">No se separa: ya tiene movimientos, traspasos, conteos o ajustes.</span>
+                  {% endif %}
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if por_confirmar %}
+    <section class="seccion" aria-labelledby="por-confirmar" data-por-confirmar>
+      <div class="seccion__cab">
+        <h2 id="por-confirmar">¿Son el mismo material? <span class="seccion__cuenta">{{ por_confirmar.revision.descripciones|length }}</span></h2>
+      </div>
+      <p>Estas claves dicen otra cosa en {{ por_confirmar.obra }}. Conectada, cada clave es una sola existencia: si son materiales distintos, no la conectes y corrige la clave en Opus.</p>
+      <div class="tabla tabla--apilada">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Clave</th>
+              <th scope="col">En el almacén</th>
+              <th scope="col">En {{ por_confirmar.obra }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in por_confirmar.revision.descripciones %}
+              <tr data-otra-descripcion="{{ d.clave }}">
+                <td class="celda--titulo" data-clave>{{ d.clave }}</td>
+                <td data-etiqueta="En el almacén"><span><span data-del-almacen>{{ d.del_almacen.descripcion }}</span> <span class="tenue">({{ d.del_almacen.obra }})</span></span></td>
+                <td data-etiqueta="En {{ por_confirmar.obra }}"><span data-de-la-obra>{{ d.de_la_obra.descripcion }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post" action="{% url 'almacen:conectar_obra' almacen.pk %}" class="formulario" data-confirmar>
+        {% csrf_token %}
+        <input type="hidden" name="obra" value="{{ por_confirmar.obra.pk }}">
+        <input type="hidden" name="confirmadas" value="{{ por_confirmar.revision.huella }}">
+        <button type="submit" class="boton">Son el mismo: conectar {{ por_confirmar.obra }}</button>
+        <a href="{% url 'almacen:almacen' almacen.pk %}">No conectar</a>
+      </form>
+    </section>
+  {% elif hay_otras %}
+    <section class="seccion formulario--angosto" aria-labelledby="conectar" data-conectar>
+      <div class="seccion__cab"><h2 id="conectar">Conectar una obra</h2></div>
+      <p class="tenue">Solo una obra sin movimientos de almacén, traspasos, conteos ni ajustes. Su almacén, si se queda sin obras, desaparece.</p>
+      <form method="post" action="{% url 'almacen:conectar_obra' almacen.pk %}" class="formulario">
+        {% csrf_token %}
+        {{ form_de_conexion.non_field_errors }}
+        {{ form_de_conexion.obra.as_field_group }}
+        <button type="submit" class="boton">Conectar</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

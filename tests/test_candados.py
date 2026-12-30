@@ -48,6 +48,8 @@ SU_MODULE = {
     "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
     "Maistro": ("obras/maistros.py", "el maistro"),
     "Existencia": ("almacen/libro.py", "la existencia"),
+    "Almacen": ("almacen/almacenes.py", "el almacén"),
+    "ObraDelAlmacen": ("almacen/almacenes.py", "la liga de la obra con su almacén"),
 }
 LOS_COMPARTIDOS = "almacen/almacenes.py"
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
@@ -208,9 +210,9 @@ def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
 
 
 def candados_de_lo_que_se_corrige(relativo: str, codigo: str) -> list[str]:
-    """Los `select_for_update` de `CompraPrevia`, de `Cotizacion`, de `Maistro` y de `Existencia`
-    (`_candados_de`) fuera de su module (`SU_MODULE`, enmiendas del 2026-12-18, del 2026-12-21 y del
-    2026-12-29 al ADR 0010), en código que no es de pruebas."""
+    """Los `select_for_update` de cada modelo de `SU_MODULE` (`_candados_de`) fuera de su module
+    (enmiendas del 2026-12-18, del 2026-12-21 y del 2026-12-29 al ADR 0010), en código que no es de
+    pruebas."""
     if _de_pruebas(relativo):
         return []
     encontrados = []
@@ -333,9 +335,9 @@ def test_solo_almacenes_toma_candados_compartidos():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_compartidos(r, c)]
 
     assert encontrados == []
-    # Control: él sí, en una sola consulta.
+    # Control: él sí, en dos consultas: `fijar` y `fijar_obras`.
     suyo = (RAIZ / LOS_COMPARTIDOS).read_text(encoding="utf-8")
-    assert len(_los_for_share(LOS_COMPARTIDOS, suyo)) == 1
+    assert len(_los_for_share(LOS_COMPARTIDOS, suyo)) == 2
 
 
 def test_solo_cobro_contratos_bloquea_el_contrato():
@@ -350,7 +352,7 @@ def test_solo_compras_proveedores_bloquea_al_proveedor():
     assert encontrados == []
 
 
-def test_solo_su_module_bloquea_la_compra_previa_la_cotizacion_el_maistro_y_la_existencia():
+def test_solo_su_module_bloquea_lo_que_tiene_un_module_dueño():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_lo_que_se_corrige(r, c)]
 
     assert encontrados == []

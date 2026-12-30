@@ -8,9 +8,19 @@ import pytest
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.urls import reverse
+from django.utils import timezone
 
 from almacen import almacenes, libro
-from almacen.models import Almacen, Existencia, Movimiento, ObraDelAlmacen, Sentido
+from almacen.models import (
+    Ajuste,
+    Almacen,
+    Conteo,
+    Existencia,
+    Movimiento,
+    ObraDelAlmacen,
+    Sentido,
+    Traspaso,
+)
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
@@ -171,6 +181,103 @@ def test_representa_la_ficha_propia_o_la_de_pk_menor_del_almacen():
     assert almacenes.representa(tres, del_dos) == del_uno
     assert almacenes.representa(ajena, del_uno) == de_la_ajena  # la de otro almacén no cuenta
     assert almacenes.representa(tres, solo_ajena) is None
+
+
+# --- La historia de una obra ------------------------------------------------------------------
+
+
+def _un_movimiento(insumo, *, obra) -> None:
+    """Uno con la ficha `insumo` que dice ser de `obra` (None: de ninguna)."""
+    movimiento = libro.registrar_entrada(
+        insumo,
+        Cantidad(D("1")),
+        costo_unitario=D("200"),
+        origen=insumo.obra,
+        quien=crear_usuario("almacenista"),
+    )
+    Movimiento.objects.filter(pk=movimiento.pk).update(obra=obra)
+
+
+def _un_traspaso(origen, destino, **campos) -> Traspaso:
+    quien = crear_usuario("envia")
+    return Traspaso.objects.create(origen=origen, destino=destino, enviado_por=quien, **campos)
+
+
+def _un_traspaso_que_entra_por(insumo, *, de, a) -> None:
+    ajeno = _insumo(de, insumo.clave)
+    _un_movimiento(ajeno, obra=None)
+    _un_traspaso(de, a).renglones.create(
+        insumo=ajeno, insumo_destino=insumo, enviada=D("1"), salida=Movimiento.objects.get()
+    )
+
+
+def _un_ajuste_rechazado(insumo) -> None:
+    Ajuste.objects.create(
+        insumo=insumo,
+        en_mas=True,
+        unidad="ton",
+        cantidad=D("1"),
+        cantidad_en_opus=D("1"),
+        motivo="merma",
+        estado="rechazado",
+        solicitado_por=crear_usuario("solicita"),
+    )
+
+
+@pytest.mark.parametrize(
+    "prepara, la_tienen",
+    [
+        (lambda uno, dos, otra, ficha: None, ""),
+        (
+            lambda uno, dos, otra, ficha: _un_movimiento(_insumo(uno, "MAT-TAB"), obra=dos),
+            "uno dos",
+        ),
+        (lambda uno, dos, otra, ficha: _un_movimiento(ficha, obra=None), "dos"),
+        (lambda uno, dos, otra, ficha: _un_traspaso(dos, otra), "dos otra"),
+        (lambda uno, dos, otra, ficha: _un_traspaso(otra, dos), "dos otra"),
+        (
+            lambda uno, dos, otra, ficha: _un_traspaso(otra, dos, recibido_en=timezone.now()),
+            "dos otra",
+        ),
+        (
+            lambda uno, dos, otra, ficha: _un_traspaso_que_entra_por(ficha, de=otra, a=uno),
+            "uno dos otra",
+        ),
+        (
+            lambda uno, dos, otra, ficha: Conteo.objects.create(
+                obra=dos, estado="rechazado", creado_por=crear_usuario("cuenta")
+            ),
+            "dos",
+        ),
+        (lambda uno, dos, otra, ficha: _un_ajuste_rechazado(ficha), "dos"),
+    ],
+    ids=[
+        "nada",
+        "movimiento-suyo-con-ficha-ajena",
+        "movimiento-de-ninguna-obra-con-su-ficha",
+        "traspaso-que-envio",
+        "traspaso-en-camino",
+        "traspaso-recibido",
+        "traspaso-que-entra-por-su-ficha",
+        "conteo-rechazado",
+        "ajuste-rechazado",
+    ],
+)
+def test_la_historia_de_una_obra_es_lo_que_la_ata_a_su_almacen(prepara, la_tienen):
+    obras = {
+        "uno": crear_obra("Cumbres Etapa 1"),
+        "dos": crear_obra("Cumbres Etapa 2"),
+        "otra": crear_obra("Los Fresnos"),
+    }
+    comparten(obras["dos"], con=obras["uno"])
+    ficha = _insumo(obras["dos"], "MAT-CEM")
+
+    prepara(*obras.values(), ficha)
+
+    con_historia = almacenes.con_historia(obras.values())
+    assert {n for n, obra in obras.items() if obra.pk in con_historia} == set(la_tienen.split())
+    # Solo contesta de las que le preguntan.
+    assert almacenes.con_historia([obras["uno"]]) <= {obras["uno"].pk}
 
 
 # --- El candado -------------------------------------------------------------------------------
