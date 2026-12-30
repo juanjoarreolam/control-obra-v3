@@ -17,33 +17,31 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from almacen import ajustes, almacenes, conexiones, conteos, libro, salidas, traspasos
+from almacen import ajustes, libro, salidas
 from almacen.models import MotivoDeAjuste
-from almacen.tests.inventario_inicial import hacer_inventario_inicial
-from almacen.unidades import Cantidad
-from compras import cotizaciones, pagos, pedidos, previas, proveedores, requisiciones
-from compras.cotizaciones import Precio
-from compras.tests.test_recibir_y_devolver_en_un_almacen_comun import Mundo
-from compras.tests.utiles import arboleda, constructora_robledo, recibido_entero
+from compras import pagos
+from compras.tests.utiles import recibido_entero
 from cuentas.acciones import Accion
-from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from obras.tests.utiles import asignar, con_rol, crear_usuario
 from presupuesto.models import Insumo
 from reportes import costo
 from reportes.tests.test_costo import _el_dia
 from reportes.tests.test_excel import _bloque, _filas, _leido, _libro
-from tests.almacen_compartido import comparten
+from tests.cumbres_con_compras import (
+    ETAPA_1,
+    ETAPA_2,
+    FOTO,
+    CumbresConCompras,
+    CumbresEnPantalla,
+)
 from tests.elementos import elemento, elementos, texto
 from tests.envio import envio_al_abrir
 from tests.navegador import CELULAR, LAPTOP, abrir, ancho_de_la_pagina
 
 pytestmark = pytest.mark.django_db
 
-ETAPA_1, ETAPA_2 = "Cumbres Etapa 1", "Cumbres Etapa 2"
 LUNES_19, MARTES_20 = datetime.date(2026, 10, 19), datetime.date(2026, 10, 20)
-EN_AGOSTO = datetime.date(2026, 8, 14)
-UNIDADES = {"MAT-CEM": "bulto", "MAT-ARE": "m3"}
 CEMENTO, ARENA = "Cemento gris", "Arena"
-FOTO = b"\xff\xd8\xff remision 4471"
 ROTULOS = [
     "Comprado, sin IVA",
     "Más compras previas",
@@ -52,63 +50,45 @@ ROTULOS = [
     "Menos lo que queda en almacén",
     "Consumido",
 ]
+COLUMNAS = (  # las del Excel
+    "Material entre obras",
+    "Clave",
+    "Unidad",
+    "Obra",
+    "Entró",
+    "Usó",
+    "Tomó de las demás",
+    "Importe de lo que tomó",
+)
+NOTA = (
+    "Entró: lo recibido de sus pedidos en el almacén, menos lo devuelto a proveedor, más su parte "
+    "del sobrante del inventario inicial. Usó: sus salidas menos sus devoluciones al almacén, más "
+    "su parte del faltante. Tomó: lo que usó de más sobre lo que entró, al costo promedio de lo "
+    "que usó, sin IVA. Lo que llega directo al frente no pasa por la bodega y no cuenta."
+)
 
 
-class Cumbres:
-    """Tomás es almacenista de las dos etapas y Dora, su dirección. La dirección de cada una
-    (`g.direccion`) ve costos solo en ella."""
+class Cumbres(CumbresConCompras):
+    """Dora es la dirección de las dos etapas. La de cada una (`g.direccion`) ve costos solo en
+    ella."""
 
     def __init__(self, client, time_machine):
         self.client, self.reloj = client, time_machine
         _el_dia(time_machine, LUNES_19)
-        self.uno = arboleda(obra=ETAPA_1, sufijo="-1")
-        self.dos = arboleda(obra=ETAPA_2, sufijo="-2")
-        self.ines = crear_administrador("ines")
-        self.tomas, self.dora = crear_usuario("tomas"), crear_usuario("dora")
-        for g in (self.uno, self.dos):
-            self.entra(g)
-        comparten(self.dos.obra, con=self.uno.obra)
-        conexiones.renombrar(self.ines, almacenes.de(self.uno.obra), "Cumbres")
+        self.dora = crear_usuario("dora")
+        super().__init__()
 
-    def entra(self, g) -> None:
-        asignar(self.tomas, "almacenista", g.obra)
+    def entran_a(self, g) -> None:
+        super().entran_a(g)
         asignar(self.dora, "direccion", g.obra)
-
-    def otra(self, nombre: str, *, conectada: bool):
-        g = arboleda(obra=nombre, sufijo=f"-{nombre[-1]}")
-        self.entra(g)
-        if conectada:
-            comparten(g.obra, con=self.uno.obra)
-        return g
 
     def el(self, dia: datetime.date) -> None:
         _el_dia(self.reloj, dia)
-
-    def recibe(self, g, cantidad, costo, clave="MAT-CEM") -> None:
-        libro.registrar_entrada(
-            g.insumo(clave),
-            Cantidad(D(cantidad)),
-            costo_unitario=D(costo),
-            origen=g.obra,
-            quien=self.tomas,
-        )
 
     def usa(self, g, cantidad, clave="MAT-CEM"):
         return salidas.registrar(
             self.tomas, g.insumo(clave), g.muros(1), D(cantidad), recibe=self.tomas
         )
-
-    def compro(self, g, clave, cantidad, precio) -> None:
-        datos = {"clave": clave, "cantidad": D(cantidad), "unidad": UNIDADES[clave]}
-        previas.guardar(g.compras, g.obra, {**datos, "precio": D(precio), "fecha": EN_AGOSTO})
-
-    def inventario(self, contado: dict[str, str]) -> None:
-        """El inventario inicial del almacén, abierto desde Etapa 1, contado y autorizado."""
-        conteo = conteos.crear_inventario_inicial(self.tomas, self.uno.obra)
-        for clave, cantidad in contado.items():
-            renglon = conteos.agregar(self.tomas, conteo, self.uno.insumo(clave))
-            conteos.contar(self.tomas, renglon, D(cantidad))
-        hacer_inventario_inicial(self.tomas, conteo)
 
     # --- El reporte ---
 
@@ -133,23 +113,22 @@ class Cumbres:
         return cifras
 
     def material(self, g, quien=None, al=MARTES_20) -> dict[tuple[str, str], tuple]:
-        """{(insumo, obra): (entró, usó, tomó, importe)}, como lo ve `quien` (Dora)."""
+        """{(insumo, obra): (entró, usó, tomó, importe)}, en el orden de la tabla, como lo ve
+        `quien` (Dora)."""
         html, filas = self.paginas(quien or self.dora, g, al)
-        en_pantalla = {}
+        en_pantalla = []
         for fila in elementos(html, "[data-material-de-la-obra]"):
             insumo, obra, *cantidades, importe = [texto(c) for c in _celdas(fila, "td")]
-            nombre = insumo.rsplit(" · ", 1)[0]
-            en_pantalla[nombre, obra] = (
-                *(D(c.split()[0].replace(",", "")) for c in cantidades),
-                _monto(importe),
-            )
-        del_excel = {
-            (f[0], f[3]): tuple(D(str(c)) for c in f[4:8])
-            for f in _bloque(filas, "Material entre obras")
-            if f[3]
-        }
+            nombre, clave = insumo.rsplit(" · ", 1)
+            cifras, unidades = zip(*(c.split() for c in cantidades), strict=True)
+            (unidad,) = set(unidades)
+            cifras = [D(c.replace(",", "")) for c in cifras]
+            en_pantalla.append((nombre, clave, unidad, obra, *cifras, _monto(importe)))
+        del_excel = [
+            (*f[:4], *(D(str(c)) for c in f[4:8])) for f in _bloque(filas, *COLUMNAS) if f[3]
+        ]
         assert del_excel == en_pantalla
-        return en_pantalla
+        return {(nombre, obra): tuple(cifras) for nombre, _, _, obra, *cifras in en_pantalla}
 
 
 def _celdas(html: str, etiqueta: str) -> list[str]:
@@ -169,29 +148,12 @@ def m(client, time_machine):
 @pytest.fixture
 def base(m):
     """Los datos comunes: recibido el 19 y usado el 20."""
-    m.recibe(m.uno, 100, 200)
-    m.recibe(m.dos, 20, 230)
+    m.recibe(m.uno, "MAT-CEM", 100, 200)
+    m.recibe(m.dos, "MAT-CEM", 20, 230)
     m.el(MARTES_20)
     m.usa(m.dos, 50)
     m.usa(m.uno, 60)
     return m
-
-
-def _pide(m, g, bultos, precio, empresa=None):
-    """El pedido emitido de `bultos` de cemento a `precio` para Muros del Edificio 1."""
-    cemento = g.insumo("MAT-CEM")
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    requisicion = requisiciones.crear(g.residente, g.obra)
-    requisiciones.agregar(requisicion, [g.muros(1)], cemento, D(bultos), motivo="Prueba")
-    requisiciones.enviar(g.residente, requisicion)
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(cemento, D(precio))])
-    return pedidos.crear(
-        g.compras,
-        g.obra,
-        cemex,
-        empresa or constructora_robledo(),
-        pedidos.propuesta(g.obra, cemex),
-    )
 
 
 # --- El cuadre es el del almacén y cierra ---------------------------------------------------------
@@ -227,14 +189,8 @@ def test_las_compras_previas_y_el_sobrante_del_inventario_inicial_son_los_de_tod
 def test_lo_que_llega_de_otro_almacen_va_en_traspasos_y_cierra(base):
     m = base
     fresnos = m.otra("Los Fresnos", conectada=False)
-    m.recibe(fresnos, 15, 190)
-    traspaso = traspasos.enviar(
-        m.tomas,
-        fresnos.obra,
-        m.dos.obra,
-        [traspasos.PorEnviar(fresnos.insumo("MAT-CEM"), D(8))],
-    )
-    traspasos.recibir(m.tomas, traspaso, {r: D(8) for r in traspaso.renglones.all()})
+    m.recibe(fresnos, "MAT-CEM", 15, 190)
+    m.trae(fresnos, "MAT-CEM", 8)
 
     assert m.cuadre(m.uno) == [24600, 0, 1520, 0, 3570, 22550]
     # Lo recibido no es de ninguna obra: no entró por Etapa 2.
@@ -242,10 +198,10 @@ def test_lo_que_llega_de_otro_almacen_va_en_traspasos_y_cierra(base):
 
 
 def test_lo_pagado_junto_al_cuadre_es_de_los_pedidos_de_todas(m):
-    contabilidad, robledo = crear_usuario("contabilidad"), constructora_robledo()
+    contabilidad = crear_usuario("contabilidad")
     for g, monto, bultos in ((m.uno, "1000", "10"), (m.dos, "300", "5")):
         asignar(contabilidad, "contabilidad", g.obra)
-        pedido = _pide(m, g, bultos, "200", robledo)
+        pedido = m.pide(g, bultos, "200")
         pagos.registrar(
             contabilidad, pedido, fecha=LUNES_19, monto=D(monto), referencia=f"SPEI {monto}"
         )
@@ -295,9 +251,41 @@ def test_dice_cuanto_entro_uso_y_tomo_cada_obra(base):
     ]
 
 
+def test_los_insumos_van_por_su_nombre_y_no_por_su_clave(base):
+    m = base
+    Insumo.objects.create(
+        obra=m.uno.obra,
+        clave="MAT-ADH",
+        descripcion="Pegazulejo",
+        unidad="saco",
+        tipo=1,
+        naturaleza="Material",
+        costo=D("120"),
+    )
+    m.recibe(m.uno, "MAT-ADH", 7, 130)
+    m.recibe(m.dos, "MAT-ARE", 3, 300)
+
+    assert list(m.material(m.dos)) == [
+        (ARENA, ETAPA_2),
+        (CEMENTO, ETAPA_2),
+        (CEMENTO, ETAPA_1),
+        ("Pegazulejo", ETAPA_1),
+    ]
+
+
+def test_la_pantalla_y_el_excel_dicen_que_es_cada_cifra_y_a_quien_surte_el_almacen(base):
+    html, filas = base.paginas(base.dora, base.dos)
+    surte = f"Almacén Cumbres: surte a {ETAPA_1} y {ETAPA_2}."
+
+    assert texto(elemento(html, "[data-del-almacen]")) == surte
+    assert texto(elemento(html, "[data-que-es-cada-cifra]")) == NOTA
+    al_pie = [f[1] for f in _bloque(filas, "Reporte de costo") if f[0] == "Nota"]
+    assert (al_pie.count(surte), al_pie.count(NOTA)) == (1, 1)
+
+
 def test_si_cada_una_usa_justo_lo_que_compro_ninguna_tomo(m):
-    m.recibe(m.uno, 100, 200)
-    m.recibe(m.dos, 100, 220)
+    m.recibe(m.uno, "MAT-CEM", 100, 200)
+    m.recibe(m.dos, "MAT-CEM", 100, 220)
     m.usa(m.uno, 100)
     m.usa(m.dos, 100)
 
@@ -309,11 +297,11 @@ def test_si_cada_una_usa_justo_lo_que_compro_ninguna_tomo(m):
 
 
 def test_lo_que_tomo_va_al_costo_promedio_de_lo_que_uso(m):
-    m.recibe(m.uno, 100, 200)
-    m.recibe(m.dos, 20, 230)
+    m.recibe(m.uno, "MAT-CEM", 100, 200)
+    m.recibe(m.dos, "MAT-CEM", 20, 230)
     m.usa(m.dos, 20)  # a $205.00
     m.usa(m.uno, 60)
-    m.recibe(m.uno, 40, 195)  # quedaban 40 a $205.00: el promedio baja a $200.00
+    m.recibe(m.uno, "MAT-CEM", 40, 195)  # quedaban 40 a $205.00: el promedio baja a $200.00
     m.usa(m.dos, 30)
 
     assert m.material(m.dos)[CEMENTO, ETAPA_2] == (20, 50, 30, 6060)
@@ -339,7 +327,7 @@ def test_lo_que_sobra_de_un_insumo_no_tapa_lo_que_se_tomo_de_otro(base):
             naturaleza="Material",
             costo=D("18000"),
         )
-    m.recibe(m.dos, 10, 18000, "MAT-VAR")
+    m.recibe(m.dos, "MAT-VAR", 10, 18000)
     m.usa(m.dos, 4, "MAT-VAR")
 
     assert m.material(m.dos) == {
@@ -351,8 +339,8 @@ def test_lo_que_sobra_de_un_insumo_no_tapa_lo_que_se_tomo_de_otro(base):
 
 def test_el_residuo_de_convertir_no_es_haber_tomado(m):
     """Etapa 1 recibió 10 bulto y sacó 60 costales de 0.1666666667: 10.000000002 bulto."""
-    m.recibe(m.uno, 10, 200)
-    m.recibe(m.dos, 5, 200)
+    m.recibe(m.uno, "MAT-CEM", 10, 200)
+    m.recibe(m.dos, "MAT-CEM", 5, 200)
     m.usa(m.uno, "10.000000002")
 
     (de_etapa_1,) = libro.entre_obras([m.uno.obra], MARTES_20).values()
@@ -378,8 +366,8 @@ def test_su_parte_del_sobrante_entro_por_ella(m):
 
 
 def test_su_parte_del_faltante_la_uso_ella(m):
-    m.recibe(m.uno, 12, 300, "MAT-ARE")
-    m.recibe(m.dos, 4, 300, "MAT-ARE")
+    m.recibe(m.uno, "MAT-ARE", 12, 300)
+    m.recibe(m.dos, "MAT-ARE", 4, 300)
     m.inventario({"MAT-ARE": "8"})
 
     assert m.material(m.dos) == {
@@ -388,12 +376,28 @@ def test_su_parte_del_faltante_la_uso_ella(m):
     }
 
 
+def test_su_parte_del_faltante_tambien_cuenta_en_el_importe_de_lo_que_tomo(m):
+    """Etapa 1 recibió 2 m3, Etapa 2 recibió 1 y de Los Fresnos llegaron 10. Se cuentan 4: faltan 9,
+    dos partes a una."""
+    fresnos = m.otra("Los Fresnos", conectada=False)
+    for g, cantidad in ((m.uno, 2), (m.dos, 1), (fresnos, 10)):
+        m.recibe(g, "MAT-ARE", cantidad, 300)
+    m.trae(fresnos, "MAT-ARE", 10)
+
+    m.inventario({"MAT-ARE": "4"})
+
+    assert m.material(m.dos) == {
+        (ARENA, ETAPA_1): (2, 6, 4, 1200),
+        (ARENA, ETAPA_2): (1, 3, 2, 600),
+    }
+
+
 # --- Lo que no pasa por la bodega y la fecha ------------------------------------------------------
 
 
 def test_lo_que_llega_directo_al_frente_no_es_material_entre_obras(base, archivos_en_memoria):
     m = base
-    pedido = _pide(m, m.dos, "30", "230")
+    pedido = m.pide(m.dos, "30", "230")
     recibido_entero(
         m.tomas, pedido, archivos_en_memoria, FOTO, directo_al_frente=pedido.renglones.all()
     )
@@ -403,8 +407,8 @@ def test_lo_que_llega_directo_al_frente_no_es_material_entre_obras(base, archivo
 
 
 def test_un_insumo_que_solo_llego_directo_al_frente_no_sale(m, archivos_en_memoria):
-    m.recibe(m.uno, 12, 300, "MAT-ARE")
-    pedido = _pide(m, m.dos, "30", "230")
+    m.recibe(m.uno, "MAT-ARE", 12, 300)
+    pedido = m.pide(m.dos, "30", "230")
     recibido_entero(
         m.tomas, pedido, archivos_en_memoria, FOTO, directo_al_frente=pedido.renglones.all()
     )
@@ -414,16 +418,14 @@ def test_un_insumo_que_solo_llego_directo_al_frente_no_sale(m, archivos_en_memor
 
 def test_lo_que_se_devuelve_al_proveedor_no_entro(base):
     m = base
-    libro.registrar_salida(
-        m.dos.insumo("MAT-CEM"), Cantidad(D(5)), origen=m.dos.obra, quien=m.tomas
-    )
+    m.devuelve(m.dos, "MAT-CEM", 5)
 
     assert m.material(m.dos)[CEMENTO, ETAPA_2] == (15, 50, 35, 7175)
 
 
 def test_todo_corta_en_la_fecha_del_reporte(base):
     m = base
-    m.recibe(m.dos, 5, 205)  # el martes 20, como las salidas
+    m.recibe(m.dos, "MAT-CEM", 5, 205)  # el martes 20, como las salidas
 
     assert m.material(m.dos, al=LUNES_19) == {
         (CEMENTO, ETAPA_1): (100, 0, 0, 0),
@@ -434,7 +436,7 @@ def test_todo_corta_en_la_fecha_del_reporte(base):
 
 
 def test_las_partes_del_inventario_inicial_cortan_en_la_fecha_de_su_autorizacion(m):
-    m.recibe(m.uno, 12, 300, "MAT-ARE")
+    m.recibe(m.uno, "MAT-ARE", 12, 300)
     m.compro(m.dos, "MAT-CEM", 100, 210)
     m.el(MARTES_20)
     m.inventario({"MAT-ARE": "8", "MAT-CEM": "10"})
@@ -476,8 +478,9 @@ def test_quien_ve_costos_en_una_sola_ve_lo_suyo_y_nada_de_la_otra(base):
     aviso = "lo ve quien ve costos en todas"
     assert aviso in texto(elemento(html, "[data-sin-el-cuadre]")) and aviso in del_excel
     # Control: Dora, que los ve en las dos, sí ve todo.
-    completo, _ = m.paginas(m.dora, m.dos)
-    assert ETAPA_1 in completo and "24,600" in completo and "data-sin-el-cuadre" not in completo
+    assert set(m.material(m.dos)) == {(CEMENTO, ETAPA_1), (CEMENTO, ETAPA_2)}
+    assert m.cuadre(m.dos)[0] == 24600
+    assert "data-sin-el-cuadre" not in m.paginas(m.dora, m.dos)[0]
 
 
 def test_quien_no_ve_costos_en_la_obra_no_abre_su_reporte(base):
@@ -497,6 +500,16 @@ def test_ver_la_otra_obra_sin_sus_costos_no_basta(base):
     con_rol(m.ines, m.dos.direccion, m.uno.obra, Accion.VER_COSTOS)
     assert set(m.material(m.dos, m.dos.direccion)) == {(CEMENTO, ETAPA_1), (CEMENTO, ETAPA_2)}
     assert "data-cuadre" in m.paginas(m.dos.direccion, m.dos)[0]
+
+
+def test_basta_ver_costos_en_la_otra_obra_aunque_ahi_no_vea_los_reportes(base):
+    m = base
+    con_rol(m.ines, m.dos.direccion, m.uno.obra, Accion.VER_COSTOS)
+
+    assert set(m.material(m.dos, m.dos.direccion)) == {(CEMENTO, ETAPA_1), (CEMENTO, ETAPA_2)}
+    assert "data-cuadre" in m.paginas(m.dos.direccion, m.dos)[0]
+    # Control: en la otra no ve los reportes, y el suyo no lo abre.
+    assert m.client.get(reverse("reportes:obra", args=[m.uno.obra.pk])).status_code == 403
 
 
 def test_sin_decir_donde_se_ven_costos_el_reporte_calla_lo_de_las_demas(base):
@@ -532,7 +545,7 @@ def test_con_tres_obras_dice_cuanto_tomo_y_no_de_cual(base):
 def test_la_que_no_comparte_ve_el_reporte_de_hoy(base):
     m = base
     fresnos = m.otra("Los Fresnos", conectada=False)
-    m.recibe(fresnos, 15, 190)
+    m.recibe(fresnos, "MAT-CEM", 15, 190)
     m.usa(fresnos, 5)
 
     assert m.cuadre(fresnos) == [2850, 0, 0, 0, 1900, 950]
@@ -540,7 +553,10 @@ def test_la_que_no_comparte_ve_el_reporte_de_hoy(base):
     assert "data-cuadre" in html
     assert "data-material-entre-obras" not in html and "data-del-almacen" not in html
     assert not any("Material entre obras" in str(fila[0]) for fila in filas)
-    assert "Es información: no se resta del costo." in html
+    dice = "Pagado de pedidos, con IVA: $0.00. Es información: no se resta del costo."
+    assert texto(elemento(html, "[data-pagado-de-pedidos]")) == dice
+    (pagado,) = [f for f in filas if f[0] == "Pagado de pedidos, con IVA"]
+    assert pagado[:2] == ("Pagado de pedidos, con IVA", 0) and pagado[2] == dice.split(". ", 1)[1]
     # Control: la que comparte sí trae la tabla.
     assert "data-material-entre-obras" in m.paginas(m.dora, m.uno)[0]
 
@@ -570,7 +586,7 @@ def test_consulta_lo_mismo_con_un_insumo_que_con_cinco(base, vista):
             tipo=1,
             costo=9,
         )
-        m.recibe(m.uno, 3, 100, f"MAT-{n}")
+        m.recibe(m.uno, f"MAT-{n}", 3, 100)
         m.usa(m.uno, 1, f"MAT-{n}")
 
     assert consultas() == con_uno
@@ -596,12 +612,12 @@ def test_de_punta_a_punta_una_existencia_un_costo_el_cuadre_y_el_material(
 ):
     """Por las pantallas: cada etapa recibe su pedido, las dos leen la misma existencia y el mismo
     costo, sacan del mismo montón y el reporte cuadra entre las dos."""
-    m = Mundo(archivos_en_memoria)
+    m = CumbresEnPantalla(archivos_en_memoria)
     dora = crear_usuario("dora")
     for g in (m.uno, m.dos):
         asignar(dora, "direccion", g.obra)
-    m.recibe(m.uno, "100", "200")
-    m.recibe(m.dos, "20", "230")
+    m.recibe_el_pedido(m.uno, "100", "200")
+    m.recibe_el_pedido(m.dos, "20", "230")
     assert m.lee(m.uno) == m.lee(m.dos) == ["120 bulto", "$205.00 / bulto", "$24,600.00"]
 
     def saca(g, bultos):

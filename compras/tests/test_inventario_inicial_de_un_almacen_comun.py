@@ -18,7 +18,6 @@ from django.utils import timezone
 from almacen import almacenes, conexiones, conteos, libro, reparto, salidas, traspasos
 from almacen.models import Conteo, EstadoDeConteo, ParteDelInventarioInicial
 from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
-from almacen.unidades import Cantidad
 from compras import devoluciones, pedidos, previas
 from compras.models import EstadoDePedido
 from compras.tests.utiles import (
@@ -28,36 +27,20 @@ from compras.tests.utiles import (
     recibido_entero,
 )
 from obras import avisos
-from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from obras.tests.utiles import asignar
 from presupuesto.models import Insumo
 from tests import hilos
 from tests.almacen_compartido import comparten
+from tests.cumbres_con_compras import ETAPA_1, ETAPA_2, FOTO, CumbresConCompras
 from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
-ETAPA_1, ETAPA_2 = "Cumbres Etapa 1", "Cumbres Etapa 2"
-EN_AGOSTO = datetime.date(2026, 8, 14)
-UNIDADES = {"MAT-CEM": "bulto", "MAT-ARE": "m3"}
-FOTO = b"\xff\xd8\xff remision 4471"
 NADA = D(0)
 SE_CAPTURA = "El inventario inicial se está capturando."
 
 
-class Cumbres:
-    def __init__(self, *, conectadas=True):
-        self.uno = arboleda(obra=ETAPA_1, sufijo="-1")
-        self.dos = arboleda(obra=ETAPA_2, sufijo="-2")
-        self.ines, self.tomas = crear_administrador("ines"), crear_usuario("tomas")
-        for g in (self.uno, self.dos):
-            asignar(self.tomas, "almacenista", g.obra)
-        if conectadas:
-            comparten(self.dos.obra, con=self.uno.obra)
-        conexiones.renombrar(self.ines, almacenes.de(self.uno.obra), "Cumbres")
-
-    def conecta_etapa_2(self) -> None:
-        conexiones.conectar(self.ines, self.dos.obra, almacenes.de(self.uno.obra))
-
+class Cumbres(CumbresConCompras):
     def insumo(self, g, clave, unidad, costo) -> Insumo:
         """Uno que el presupuesto sintético no trae, con su costo de Opus en esa obra."""
         return Insumo.objects.create(
@@ -69,52 +52,6 @@ class Cumbres:
             naturaleza="Material",
             costo=D(costo),
         )
-
-    def compro(self, g, clave, cantidad, precio, partida=None, fecha=EN_AGOSTO) -> None:
-        datos = {
-            "clave": clave,
-            "cantidad": D(cantidad),
-            "unidad": UNIDADES[clave],
-            "precio": D(precio),
-            "fecha": fecha,
-        }
-        if partida is not None:
-            datos["partida"] = partida
-        previas.guardar(g.compras, g.obra, datos)
-
-    def recibe(self, g, clave, cantidad, costo="300") -> None:
-        libro.registrar_entrada(
-            g.insumo(clave),
-            Cantidad(D(cantidad)),
-            costo_unitario=D(costo),
-            origen=g.obra,
-            quien=self.tomas,
-        )
-
-    def devuelve(self, g, clave, cantidad) -> None:
-        """Al proveedor: sale sin partida."""
-        libro.registrar_salida(
-            g.insumo(clave), Cantidad(D(cantidad)), origen=g.obra, quien=self.tomas
-        )
-
-    def cuenta(self, contado: dict[str, str], g=None) -> Conteo:
-        """El inventario inicial abierto desde la obra de `g` (la de Etapa 1), contado y enviado."""
-        g = g or self.uno
-        conteo = conteos.crear_inventario_inicial(self.tomas, g.obra)
-        for clave, cantidad in contado.items():
-            ficha = Insumo.objects.filter(
-                clave=clave, obra__in=almacenes.obras(conteo.almacen)
-            ).first()
-            conteos.contar(self.tomas, conteos.agregar(self.tomas, conteo, ficha), D(cantidad))
-        conteos.terminar(self.tomas, conteo)
-        return conteo
-
-    def inventario(self, contado: dict[str, str], g=None) -> Conteo:
-        """El mismo, ya autorizado."""
-        conteo = self.cuenta(contado, g)
-        if conteo.estado == EstadoDeConteo.POR_AUTORIZAR:
-            conteos.autorizar(direccion_de(conteo.obra), conteo)
-        return conteo
 
     def existencia(self, clave) -> tuple[D, D]:
         """La cantidad y el costo promedio, los mismos desde las dos."""
@@ -234,6 +171,16 @@ def test_la_obra_que_no_compro_no_lleva_ni_el_resto(m):
         ETAPA_2: D("3.3333333333"),
         "Cumbres Etapa 3": D("3.3333333334"),
     }
+
+
+def test_la_parte_que_da_cero_no_se_guarda(m):
+    """A Etapa 1 le tocaría una cienmilmillonésima de bulto, menos de lo que guarda una parte."""
+    m.compro(m.uno, "MAT-CEM", "0.0001", 190)
+    m.compro(m.dos, "MAT-CEM", 1000, 210)
+
+    m.inventario({"MAT-CEM": "0.0001"})
+
+    assert _partes("MAT-CEM") == {ETAPA_2: D("0.0001")}
 
 
 # --- El tope: lo que cada una compró ----------------------------------------------------------
@@ -689,6 +636,21 @@ def test_en_el_segundo_el_faltante_de_lo_que_ella_compro_tampoco_es_de_nadie(cli
     assert _partes("MAT-ARE") == {}
     assert (_del_faltante(m.uno), _del_faltante(m.dos)) == (0, 0)
     assert _consumido(m.dos) == D(3100)
+
+
+def test_el_primero_se_sigue_leyendo_como_el_primero_despues_del_segundo(client):
+    m = Cumbres(conectadas=False)
+    m.recibe(m.uno, "MAT-ARE", 8)
+    primero = m.inventario({"MAT-ARE": "6"})
+    assert "Consumo previo 2 m3" in _en_el_conteo(client, m.tomas, primero)["MAT-ARE"]
+    m.compro(m.dos, "MAT-CEM", 50, 210)
+    m.conecta_etapa_2()
+
+    segundo = m.inventario({"MAT-ARE": "5"}, g=m.dos)
+
+    assert "Consumo previo 2 m3" in _en_el_conteo(client, m.tomas, primero)["MAT-ARE"]
+    # Control: en el segundo, el mismo faltante sí es un ajuste del almacén.
+    assert "En menos 1 m3" in _en_el_conteo(client, m.tomas, segundo)["MAT-ARE"]
 
 
 def test_el_segundo_ya_autorizado_dice_lo_mismo_cuando_llega_otra_con_compras_previas(

@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from almacen import libro, salidas
 from compras import pagos
-from compras.tests.test_recibir_y_devolver_en_un_almacen_comun import Mundo
+from tests.cumbres_con_compras import CumbresEnPantalla
 from tests.elementos import elemento, elementos, texto
 from tests.envio import envio_al_abrir
 
@@ -23,10 +23,10 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def m(archivos_en_memoria):
     """Etapa 1 requisitó el cemento para Cimentación del Edificio 1 y Etapa 2, para sus Muros."""
-    mundo = Mundo(archivos_en_memoria)
-    mundo.de_uno = mundo.recibe(mundo.uno, "100", "200", mundo.uno.cimentacion(1)).pedido
-    mundo.de_dos = mundo.recibe(mundo.dos, "20", "230", mundo.dos.muros(1)).pedido
-    return mundo
+    m = CumbresEnPantalla(archivos_en_memoria)
+    m.de_uno = m.recibe_el_pedido(m.uno, "100", "200", m.uno.cimentacion(1)).pedido
+    m.de_dos = m.recibe_el_pedido(m.dos, "20", "230", m.dos.muros(1)).pedido
+    return m
 
 
 def _nueva(g) -> str:
