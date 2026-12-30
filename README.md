@@ -493,6 +493,11 @@ sale con un conteo abierto; el presupuesto, los pedidos sin recibir y las compra
 impiden. Una clave en otra unidad de Opus impide conectar, y si trae otra descripción se enseñan las
 dos para confirmar. Cada cambio queda en el historial.
 
+Al publicar un presupuesto en una obra que comparte almacén, la revisión compara las claves de lo
+que se almacena con las de las demás obras que surte (`presupuesto.publicacion`): otra unidad de
+Opus es un conflicto que solo se resuelve conservando la del almacén (bulto y saco) o corrigiendo
+el archivo en Opus, y otra descripción se avisa sin impedir publicar.
+
 ### Empresas y pedidos
 
 El administrador da de alta las **empresas** del grupo en **Inicio → Empresas**
