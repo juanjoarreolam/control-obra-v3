@@ -8,8 +8,8 @@ from decimal import Decimal as D
 import pytest
 
 from almacen import almacenes, libro, salidas, unidades
+from almacen.tests.cumbres import con_tabique
 from almacen.tests.test_salidas import obra_con_almacen
-from almacen.tests.test_salidas_de_un_almacen_comun import con_tabique
 from obras.tests.utiles import crear_administrador
 from presupuesto.models import Insumo
 from presupuesto.publicacion import PublicacionRechazada, publicar, revisar, subir
