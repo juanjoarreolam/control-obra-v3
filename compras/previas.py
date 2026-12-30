@@ -79,6 +79,7 @@ from django.urls import reverse
 from almacen import reparto, unidades
 from almacen.cifras import exacta, sin_coma_de_miles
 from almacen.models import TipoDeDocumento, UnidadDeCompra
+from almacen.proporcion import en_proporcion
 from archivos import turno
 from compras import libro_de_previas, proveedores
 from compras.models import CompraPrevia, es_requisitable
@@ -598,7 +599,7 @@ def importes(obra, al: datetime.date) -> Importes:
             descuento = _descuento(sobrante.por_obra, topes)[obra.pk]
         comprado += del_insumo
         descontado += descuento
-        partes = _repartido(descuento, [importe for _, importe in suyas], del_insumo)
+        partes = en_proporcion(descuento, [importe for _, importe in suyas], _como_un_importe)
         for (imputacion, importe), parte in zip(suyas, partes, strict=True):
             if imputacion is None:
                 sin_partida += importe - parte
@@ -644,16 +645,8 @@ def _descuento(partes: dict[int, Decimal], topes: dict[int, Decimal]) -> dict[in
     return descuento
 
 
-def _repartido(monto: Decimal, importes: list[Decimal], total: Decimal) -> list[Decimal]:
-    """`monto` repartido en proporción a `importes` (que suman `total`): sus partes suman
-    `monto` exacto, porque la última se lleva lo que falta."""
-    if not monto:
-        return [Decimal(0)] * len(importes)
-    partes = [
-        (monto * importe / total).quantize(_PRECISION_DEL_IMPORTE, ROUND_HALF_UP)
-        for importe in importes[:-1]
-    ]
-    return [*partes, monto - sum(partes, Decimal(0))]
+def _como_un_importe(parte: Decimal) -> Decimal:
+    return parte.quantize(_PRECISION_DEL_IMPORTE, ROUND_HALF_UP)
 
 
 def comprado(obras) -> dict[tuple[int, str], reparto.Comprado]:

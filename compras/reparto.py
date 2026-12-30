@@ -28,13 +28,14 @@ cada renglón se llena hasta lo que admite y lo que pasa de ahí (el **excedente
 divide entre todos con `en_proporcion`: en proporción a lo que admite cada uno, cada parte a la
 precisión de las cantidades del renglón de pedido (HALF_UP a diez decimales,
 `almacen.unidades.a_diez_decimales`), y el residuo de decimales va al último en el orden, así que
-la suma da exactamente la cantidad. Un renglón que no admite nada no recibe excedente; si ninguno
-admite nada, todo va al último.
+la suma da exactamente la cantidad (`almacen.proporcion`). Un renglón que no admite nada no recibe
+excedente; si ninguno admite nada, todo va al último.
 """
 
 from collections.abc import Iterable
 from decimal import Decimal
 
+from almacen import proporcion
 from almacen.unidades import a_diez_decimales
 
 CERO = Decimal(0)
@@ -98,14 +99,5 @@ def en_proporcion[T](
         if cantidad:
             raise ValueError(f"No hay renglones entre los que dividir {cantidad}.")
         return []
-    pesos = [max(admite, CERO) for _, admite in admiten]
-    suma = sum(pesos, CERO)
-    queda = cantidad
-    repartido = []
-    for (renglon, _), peso in zip(admiten[:-1], pesos[:-1], strict=True):
-        toca = a_diez_decimales(cantidad * peso / suma) if suma else CERO
-        toca = min(toca, queda)  # al más cercano, el residuo del último no baja de cero
-        repartido.append((renglon, toca))
-        queda -= toca
-    repartido.append((admiten[-1][0], queda))
-    return repartido
+    partes = proporcion.en_proporcion(cantidad, [admite for _, admite in admiten], a_diez_decimales)
+    return [(renglon, parte) for (renglon, _), parte in zip(admiten, partes, strict=True)]
