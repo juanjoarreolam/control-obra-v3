@@ -10,7 +10,7 @@
     enlace_para_recibirlo(traspaso, obra) -> str  # la pantalla de recibirlo, por `obra`
     llego_menos(renglon, cantidad) -> bool     # la regla del faltante, también del formulario
     POR_QUE_LLEGO_MENOS                        # el rechazo sin el motivo
-    de_la_obra(obra) -> QuerySet[Traspaso]     # los que envió o recibe su almacén
+    del_almacen_de(obra) -> QuerySet[Traspaso] # los que envió o recibe su almacén
     en_transito(obra) -> QuerySet[Traspaso]    # de esos, los que aún no se reciben
     renglones(traspaso) -> [RenglonDeTraspaso] # con `faltante` (enviada - recibida)
     fuera_de_presupuestos(traspaso) -> {renglon_pk}   # los que ninguna obra del destino presupuesta
@@ -77,7 +77,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from almacen import almacenes, libro, unidades
-from almacen.acceso import ALMACEN
+from almacen.acceso import ALMACEN, por_la_obra
 from almacen.cifras import exacta
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso, UnidadDeCompra
 from cuentas import doble_envio
@@ -132,15 +132,7 @@ def enviar(
         fichas = {i.pk: i for i in Insumo.objects.filter(pk__in=del_envio).select_related("obra")}
         renglones = [replace(r, insumo=fichas[r.insumo.pk]) for r in renglones]
         _exigir_que_apliquen(renglones)
-        en_destino = {}
-        for ficha in sorted(
-            (fichas[i.pk] for i in ya_estan), key=lambda ficha: preferidas.index(ficha.obra_id)
-        ):
-            en_destino.setdefault(ficha.clave, []).append(ficha)
-        for renglon in renglones:
-            for ficha in en_destino.get(renglon.insumo.clave, ()):
-                _exigir_misma_unidad(renglon.insumo, ficha)
-        entra_por = {clave: suyas[0] for clave, suyas in en_destino.items()}
+        entra_por = _por_que_ficha_entra(renglones, [fichas[i.pk] for i in ya_estan], preferidas)
         traspaso = Traspaso.objects.create(
             origen=origen, destino=destino, nota=nota, enviado_por=quien
         )
@@ -275,7 +267,7 @@ def _anotar_la_recibida(renglon: RenglonDeTraspaso) -> None:
     unidades.anotar(renglon.insumo_destino, TipoDeDocumento.RECEPCION_DE_TRASPASO, unidad)
 
 
-def de_la_obra(obra) -> QuerySet[Traspaso]:
+def del_almacen_de(obra) -> QuerySet[Traspaso]:
     """Los que envió o le enviaron al almacén de la obra, sea cual sea la suya que diga el traspaso,
     los más nuevos primero; cada uno con `con_faltante` (llegó menos de lo enviado de algún
     renglón) y con sus dos almacenes a la mano."""
@@ -283,13 +275,13 @@ def de_la_obra(obra) -> QuerySet[Traspaso]:
         traspaso=OuterRef("pk"), recibida__lt=F("enviada")
     )
     return (
-        _del_almacen_de(obra)
+        _los_suyos(obra)
         .select_related("origen__en_su_almacen__almacen", "destino__en_su_almacen__almacen")
         .annotate(con_faltante=Exists(con_faltante))
     )
 
 
-def _del_almacen_de(obra) -> QuerySet[Traspaso]:
+def _los_suyos(obra) -> QuerySet[Traspaso]:
     suyas = almacenes.las_que_comparten(obra)
     return Traspaso.objects.filter(Q(origen__in=suyas) | Q(destino__in=suyas))
 
@@ -312,7 +304,7 @@ def enlace_para_recibirlo(traspaso: Traspaso, obra) -> str:
     """La pantalla de recibirlo, entrando por `obra`, una de las del destino. La dirección solo la
     dice si no es la que guarda el traspaso."""
     liga = reverse("almacen:recibir_traspaso", args=[traspaso.pk])
-    return liga if obra.pk == traspaso.destino_id else f"{liga}?obra={obra.pk}"
+    return liga + por_la_obra(obra, traspaso.destino_id)
 
 
 def renglones(traspaso: Traspaso) -> list[RenglonDeTraspaso]:
@@ -332,7 +324,7 @@ def fuera_de_presupuestos(traspaso: Traspaso) -> set[int]:
 
 
 def en_transito(obra) -> QuerySet[Traspaso]:
-    return _del_almacen_de(obra).filter(recibido_en__isnull=True)
+    return _los_suyos(obra).filter(recibido_en__isnull=True)
 
 
 def _fijar_los_dos_lados(origen, destino, claves) -> tuple[set[int], set[int]]:
@@ -391,6 +383,22 @@ def _exigir_que_apliquen(renglones: list[PorEnviar]) -> None:
     for renglon in renglones:
         if renglon.unidad is not None and not unidades.aplica(renglon.unidad, renglon.insumo):
             raise TraspasoRechazado(f"{renglon.unidad} no es de {renglon.insumo.descripcion}.")
+
+
+def _por_que_ficha_entra(
+    renglones: list[PorEnviar], ya_estan: list[Insumo], preferidas: list[int]
+) -> dict[str, Insumo]:
+    """Por cuál de las fichas que `ya_estan` en el destino entra cada clave: la de la primera de sus
+    obras `preferidas` (`_la_que_se_guarda`) que la tenga. No están las claves que ninguna tiene: el
+    envío las da de alta. Compara la unidad de Opus con la de todas: basta una en otra para
+    rechazar."""
+    en_destino: dict[str, list[Insumo]] = {}
+    for ficha in sorted(ya_estan, key=lambda ficha: preferidas.index(ficha.obra_id)):
+        en_destino.setdefault(ficha.clave, []).append(ficha)
+    for renglon in renglones:
+        for ficha in en_destino.get(renglon.insumo.clave, ()):
+            _exigir_misma_unidad(renglon.insumo, ficha)
+    return {clave: suyas[0] for clave, suyas in en_destino.items()}
 
 
 def _alta_en(obra, insumo: Insumo) -> Insumo:

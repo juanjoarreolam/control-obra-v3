@@ -18,7 +18,7 @@
     <p class="tenue">{% if buscado %}Insumos {% if comparte %}del almacén{% else %}de la obra{% endif %} que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
   </div>
   <form method="get" class="buscador" data-buscador>
-    {% if conteo and conteo.obra_id != obra.pk %}<input type="hidden" name="obra" value="{{ obra.pk }}">{% endif %}
+    {% if conteo and comparte %}<input type="hidden" name="obra" value="{{ obra.pk }}">{% endif %}
     <input type="search" name="q" id="q" value="{{ buscado }}" placeholder="Descripción o clave" aria-label="Buscar en los insumos {% if comparte %}del almacén{% else %}de la obra{% endif %}">
     <button type="submit" class="boton boton--secundario">Buscar</button>
   </form>
@@ -62,9 +62,9 @@
             </tr>
           </thead>
           <tbody>
-            {% for insumo in insumos %}
+            {% for insumo, solicitarlo in por_ajustar %}
               <tr data-insumo="{{ insumo.pk }}">
-                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:solicitar_ajuste' insumo.pk %}{% if insumo.obra_id != obra.pk %}?obra={{ obra.pk }}{% endif %}">{{ insumo.descripcion }}</a></td>
+                <td class="celda--titulo"><a class="folio" href="{{ solicitarlo }}">{{ insumo.descripcion }}</a></td>
                 <td class="celda--folio"><span class="tenue">{{ insumo.clave }} · {{ insumo.unidad }}</span></td>
               </tr>
             {% endfor %}

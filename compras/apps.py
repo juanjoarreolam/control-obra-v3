@@ -73,7 +73,7 @@ class ComprasConfig(AppConfig):
         from almacen import reparto
         from compras import previas
 
-        reparto.registrar_precios_previos(previas.comprado)
+        reparto.registrar_lo_comprado_antes(previas.comprado)
 
         # `obras` no conoce las compras previas: una obra con compras previas ya no cambia su
         # fecha de corte, que dice que son las de antes de ella.

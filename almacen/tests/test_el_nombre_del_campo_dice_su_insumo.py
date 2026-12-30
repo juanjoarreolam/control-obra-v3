@@ -41,7 +41,7 @@ def _pagina(client, quien, ruta: str, pk) -> str:
     return client.get(reverse(ruta, args=[pk])).text
 
 
-def test_en_enviar_a_otra_obra_la_cantidad_y_la_unidad(client, g, insumos):
+def test_en_enviar_a_otro_almacen_la_cantidad_y_la_unidad(client, g, insumos):
     html = _pagina(client, g.almacenista, "almacen:enviar_traspaso", g.obra.pk)
 
     for insumo in insumos:

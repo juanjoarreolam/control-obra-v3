@@ -140,7 +140,6 @@ from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha
 from cuentas.lo_mostrado import NO_SE_SABE, Juicio, juzgar, los_que_otro_cambio
-from cuentas.permisos import puede, tiene
 from obras import avisos
 from obras.models import Obra
 from presupuesto.models import Insumo
@@ -507,9 +506,11 @@ def autorizar(quien, conteo: Conteo) -> None:
         if reparte:
             reparte.registrar(movimientos)
     _resolver(quien, conteo, EstadoDeConteo.AUTORIZADO)
-    _registrar_con_importe(quien, conteo, f"Autorizó el {conteo} de {conteo.obra}")
+    obras = almacenes.las_de_su_almacen(conteo.obra)
+    de_quienes, en_el_detalle = ajustes.en_el_historial(obras)
+    _registrar_con_importe(quien, conteo, f"Autorizó el {conteo} de {de_quienes}", en_el_detalle)
     avisos.avisar_en(
-        almacenes.las_de_su_almacen(conteo.obra),
+        obras,
         f"{quien} autorizó el {conteo}.",
         a=[conteo.enviado_por],
         de=quien,
@@ -528,13 +529,15 @@ def rechazar(quien, conteo: Conteo, motivo: str) -> None:
     for ajuste in _ajustes(conteo):
         ajustes.resolver(quien, ajuste, EstadoDeAjuste.RECHAZADO, motivo)
     _resolver(quien, conteo, EstadoDeConteo.RECHAZADO, motivo)
+    obras = almacenes.las_de_su_almacen(conteo.obra)
+    de_quienes, en_el_detalle = ajustes.en_el_historial(obras)
     historial.registrar(
         quien,
-        f"Rechazó el {conteo} de {conteo.obra}: {motivo}",
-        detalle={"conteo": conteo.pk, "obra": conteo.obra_id},
+        f"Rechazó el {conteo} de {de_quienes}: {motivo}",
+        detalle={"conteo": conteo.pk, **en_el_detalle},
     )
     avisos.avisar_en(
-        almacenes.las_de_su_almacen(conteo.obra),
+        obras,
         f"{quien} rechazó el {conteo}: {motivo}",
         a=[conteo.enviado_por],
         de=quien,
@@ -567,7 +570,7 @@ def enlace(conteo: Conteo, obra=None) -> str:
     menú y a la que regresa. La dirección solo la dice si no es la del conteo; sin ella, la pantalla
     va por la primera que abra quien la pide (`acceso.su_obra`)."""
     liga = reverse("almacen:conteo", args=[conteo.pk])
-    return liga if obra is None or obra.pk == conteo.obra_id else f"{liga}?obra={obra.pk}"
+    return liga if obra is None else liga + acceso.por_la_obra(obra, conteo.obra_id)
 
 
 def _con_diferencia(conteo: Conteo) -> list[RenglonDeConteo]:
@@ -672,10 +675,11 @@ def le_toca_autorizar(usuario, conteo: Conteo) -> bool:
     """¿Le toca a `usuario` autorizar (o rechazar) el conteo? Sin mirar su estado: ninguno de sus
     autores (`autores`) lo autoriza, salvo dirección. Basta el permiso, o dirección, en una de las
     obras que surte su almacén. La pregunta del dominio y de la pantalla."""
-    suyos = autores(conteo)
-    return any(
-        puede(usuario, Accion.AUTORIZAR_AJUSTES, obra, autor=suyos)
-        for obra in almacenes.obras(conteo.almacen)
+    return acceso.puede_en_alguna(
+        usuario,
+        Accion.AUTORIZAR_AJUSTES,
+        almacenes.obras(conteo.almacen),
+        autor=autores(conteo),
     )
 
 
@@ -685,10 +689,8 @@ def no_autoriza_por_autor(usuario, conteo: Conteo) -> bool:
     permiso, no."""
     return (
         conteo.estado == EstadoDeConteo.POR_AUTORIZAR
-        and any(
-            tiene(usuario, Accion.AUTORIZAR_AJUSTES, obra)
-            for obra in almacenes.obras(conteo.almacen)
-        )
+        and acceso.su_obra(usuario, acceso.AUTORIZAN_AJUSTES, almacenes.obras(conteo.almacen))
+        is not None
         and not le_toca_autorizar(usuario, conteo)
     )
 
@@ -709,15 +711,15 @@ def donde_es_autor(usuario) -> Q:
     return Q(creado_por=usuario.pk) | Q(enviado_por=usuario.pk) | Q(pk__in=lo_conto)
 
 
-def _registrar_con_importe(quien, conteo: Conteo, que: str) -> None:
+def _registrar_con_importe(quien, conteo: Conteo, que: str, de_que_obras: dict) -> None:
     """Deja en el historial lo que se hizo con el conteo, cuántas diferencias tuvo y su importe
-    neto, sin IVA."""
+    neto, sin IVA. `de_que_obras`: su detalle de `ajustes.en_el_historial`."""
     historial.registrar(
         quien,
         f"{que} ({_n_diferencias(conteo.ajustes.count())}).",
         detalle={
             "conteo": conteo.pk,
-            "obra": conteo.obra_id,
+            **de_que_obras,
             "importe": str(importes(conteo).neto),
         },
     )
