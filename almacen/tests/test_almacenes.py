@@ -125,6 +125,15 @@ def test_si_otro_almacen_ya_tiene_su_nombre_toma_el_siguiente_libre():
     assert almacenes.de(crear_obra("Torre")).nombre == "Torre"
 
 
+def test_el_nombre_de_otro_almacen_esta_ocupado_aunque_cambien_las_mayusculas():
+    Almacen.objects.create(nombre="TORRE NORTE")
+    Almacen.objects.create(nombre="torre norte (2)")
+
+    assert almacenes.de(crear_obra("Torre Norte")).nombre == "Torre Norte (3)"
+    # Control: con otras letras no lo está.
+    assert almacenes.de(crear_obra("Torre Sur")).nombre == "Torre Sur"
+
+
 def test_el_nombre_mas_largo_de_una_obra_cabe_con_su_numero():
     largo = "T" * Obra._meta.get_field("nombre").max_length
     Almacen.objects.create(nombre=largo)
@@ -153,6 +162,21 @@ def test_preguntar_por_el_almacen_de_una_obra_sin_el_se_lo_da():
 
     assert almacenes.de(torre_arce).nombre == "Torre Arce"
     assert _surten() == {"Torre Arce": ["Torre Arce"]}
+
+
+def test_a_donde_enviar_salen_todos_los_demas_tambien_el_de_la_obra_que_llego_sin_el():
+    etapa_1, etapa_2 = crear_obra("Cumbres Etapa 1"), crear_obra("Cumbres Etapa 2")
+    fresnos, arroyo = crear_obra("Los Fresnos"), crear_obra("Arroyo")
+    comparten(etapa_2, con=etapa_1)
+    comparten(arroyo, con=fresnos)
+    _sin_almacen("Torre Arce")
+
+    demas = {
+        a.nombre: [liga.obra.nombre for liga in a.sus_ligas] for a in almacenes.los_demas(etapa_2)
+    }
+
+    assert demas == {"Los Fresnos": ["Arroyo", "Los Fresnos"], "Torre Arce": ["Torre Arce"]}
+    assert list(demas) == ["Los Fresnos", "Torre Arce"]
 
 
 # --- A quién surte y qué ficha representa ------------------------------------------------------

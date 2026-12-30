@@ -369,9 +369,7 @@ def _del_que_convierte(request, insumo_pk) -> Insumo:
 def _convierte_en_su_almacen(usuario, obra) -> bool:
     """¿Convierte en la obra o en otra de su almacén? La salida de una obra puede llevar el insumo
     de otra que comparte su almacén, y quien la captura quizá no está en esa."""
-    return convierte_unidades(usuario, obra) or any(
-        convierte_unidades(usuario, otra) for otra in almacenes.las_que_comparten(obra)
-    )
+    return any(convierte_unidades(usuario, suya) for suya in almacenes.las_de_su_almacen(obra))
 
 
 def _el_insumo(request, insumo_pk, puede_en_la_obra) -> Insumo:
