@@ -20,8 +20,13 @@
 
   <div class="titulo">
     <h1>Existencias</h1>
-    {% de_toda_la_obra obra %}
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    {% if almacen_comun %}
+      {% comment %}Es lo de todas sus obras: el rótulo «De toda la obra…» se quedaría corto.{% endcomment %}
+      <p class="titulo__meta" data-de-que-almacen><span>{{ almacen_comun }}</span></p>
+    {% else %}
+      {% de_toda_la_obra obra %}
+      <p class="titulo__meta" data-de-que-almacen><span>Almacén de {{ obra.nombre }}</span></p>
+    {% endif %}
     {% if inicial_hecho %}
       <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}

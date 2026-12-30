@@ -3,6 +3,7 @@ con `VER_COSTOS`. «Otra unidad…» para dar de alta una unidad de compra desde
 única (`almacen.acceso.da_de_alta_unidades`, en `almacen.otra_unidad.enlaces`). Abrir el
 inventario inicial: quien edita su familia (`almacen.acceso.INVENTARIO_INICIAL`). Existencias dice
 en qué va el de la obra: sin hacer, en captura, esperando autorización o hecho, con su fecha.
+Si el almacén surte a varias obras, Existencias es la de todo él desde cualquiera, y dice cuál es.
 «Buscar» (`q=`) es la de toda captura (`presupuesto.buscar_insumos`)."""
 
 from dataclasses import dataclass
@@ -11,13 +12,14 @@ from decimal import Decimal
 from django.forms import BoundField
 from django.shortcuts import get_object_or_404, render
 
-from almacen import conteos, libro, otra_unidad, unidades
+from almacen import almacenes, conteos, libro, otra_unidad, unidades
 from almacen.acceso import INVENTARIO_INICIAL, exigir_ver_almacen
 from almacen.cifras import cifra
 from almacen.forms import VER_EN, FormularioDeVerEn
 from almacen.models import INVENTARIO_INICIAL_HECHO, UnidadDeCompra
 from cuentas import enviados
 from cuentas.acciones import Accion
+from cuentas.listas import en_lista
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
@@ -41,7 +43,10 @@ def existencias(request, obra_pk):
     """Cada insumo con existencia, en unidad de Opus y en la unidad que se eligió en «Ver en»
     (`?u-<pk>=`, una por insumo; vacía, solo en la de Opus) o, sin elegir, en la última con que
     se movió en el almacén (`unidades.por_omision_del_almacen`). Con `?q=`, solo los que casan;
-    buscar no olvida las unidades elegidas, ni elegir una, lo buscado."""
+    buscar no olvida las unidades elegidas, ni elegir una, lo buscado.
+
+    Es lo que hay en el almacén de la obra, lo haya comprado la que sea de las que surte; quién lo
+    ve, y si con costos, lo dice la obra desde la que se entra."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     exigir_ver_almacen(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
@@ -81,6 +86,7 @@ def existencias(request, obra_pk):
         filas.append(fila)
     contexto = {
         "obra": obra,
+        "almacen_comun": _almacen_comun(obra),
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,
@@ -93,3 +99,11 @@ def existencias(request, obra_pk):
         "abre_inventario": INVENTARIO_INICIAL.edita(request.user, obra),
     }
     return render(request, "almacen/existencias.html", contexto)
+
+
+def _almacen_comun(obra) -> str:
+    """«Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres Etapa 2»; vacío si surte solo a esta."""
+    if not almacenes.comparte(obra):
+        return ""
+    almacen = almacenes.de(obra)
+    return f"Almacén {almacen}: surte a {en_lista([str(o) for o in almacenes.obras(almacen)])}"

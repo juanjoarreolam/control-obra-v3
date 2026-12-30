@@ -999,7 +999,8 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   (`compras.comprometido`): nunca vuelve más de lo requisitado. Un pedido con recepciones ya no se
   cancela.
 - El almacenista o compras registran una **devolución a proveedor** desde la recepción
-  (`compras.devoluciones`), con motivo: lo devuelto sale del almacén al costo promedio, vuelve a
+  (`compras.devoluciones`), con motivo: lo devuelto sale del almacén al costo promedio (solo lo que
+  sigue en la bodega: lo que ya sacó otra de las obras que surte tampoco se devuelve), vuelve a
   quedar por pedir (como el faltante, sin el excedente del pedido) y deja de contar en el pedido:
   baja su importe y, con él, lo por facturar. Lo que ya está facturado se sigue debiendo hasta que
   llega el egreso del proveedor (su nota de crédito, ADR 0029); si ya estaba pagado, entonces queda
@@ -1019,7 +1020,10 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   ninguna, solo en la de Opus). «Ver en» la cambia, renglón por renglón, a la de Opus o a
   cualquiera de las que le aplican, y «Otra unidad…» da de alta una nueva en la ventana (quien
   edita el almacén, los pedidos o las requisiciones). Dar de alta no cambia en cuál arranca. El
-  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan.
+  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan. En un
+  almacén que surte a varias obras sale lo mismo desde cualquiera de ellas (todo lo que hay, lo haya
+  comprado la que sea) y arriba dice cuál es: «Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres
+  Etapa 2»; lo ve, y con costos o sin ellos, quien lo ve en la obra desde la que entra.
 - **Buscar un insumo** es la misma búsqueda en Existencias, la salida, el ajuste, el conteo y «¿Otro
   insumo de la obra?» de la requisición (`presupuesto.buscar_insumos.que_casan`): salen los que
   llevan todas las palabras escritas, en cualquier orden, sin distinguir acentos ni mayúsculas, en
