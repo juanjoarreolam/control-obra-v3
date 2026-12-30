@@ -128,7 +128,7 @@ def test_que_insumo_se_ajusta_ofrece_la_arena_y_no_el_cemento(client, arboleda, 
     assert reverse("almacen:solicitar_ajuste", args=[cemento.pk]) not in pagina
 
 
-def test_enviar_a_otra_obra_trae_la_arena_y_no_el_cemento_ni_su_maximo(
+def test_enviar_a_otro_almacen_trae_la_arena_y_no_el_cemento_ni_su_maximo(
     client, arboleda, almacenista
 ):
     crear_obra("Alameda")

@@ -51,7 +51,6 @@ from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.listas import en_lista
 from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
-from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo, que_se_compran
@@ -86,7 +85,7 @@ def ajustes_de_la_obra(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     solicita = AJUSTES.exigir(request.user, obra)
     obras = almacenes.las_de_su_almacen(obra)
-    ve_costos = _ve_costos(request.user, obras)
+    ve_costos = acceso.puede_en_alguna(request.user, Accion.VER_COSTOS, obras)
     sueltos = Ajuste.objects.filter(insumo__obra__in=obras, conteo=None).select_related(
         "insumo", "solicitado_por", "resuelto_por"
     )
@@ -100,15 +99,17 @@ def ajustes_de_la_obra(request, obra_pk):
         .select_related("enviado_por")
     )
     importes = ajustes.importes(pendientes + resueltos) if ve_costos else {}
+    abierto = conteos.abierto(obra)
     contexto = {
         "obra": obra,
-        "almacen_comun": almacenes.a_quien_surte(obra),
+        "a_quien_surte": almacenes.a_quien_surte(obra),
         "solicita": solicita,
-        "abierto": conteos.abierto(obra),
+        "abierto": abierto,
+        "enlace_del_abierto": conteos.enlace(abierto, obra) if abierto else "",
         "pendientes": [_fila(request.user, a, importes, obras) for a in pendientes],
         "resueltos": [_Ajuste(a, importes.get(a.pk)) for a in resueltos],
         "hay_mas_resueltos": hay_mas_resueltos,
-        "conteos": anteriores,
+        "conteos": [(c, conteos.enlace(c, obra)) for c in anteriores],
         "hay_mas_conteos": hay_mas_conteos,
     }
     return render(request, "almacen/ajustes.html", contexto)
@@ -125,6 +126,7 @@ def nuevo_ajuste(request, obra_pk):
         "comparte": almacenes.comparte(obra),
         "buscado": buscado,
         "insumos": insumos,
+        "por_ajustar": [(insumo, _solicitarlo(insumo, obra)) for insumo in insumos],
         "hay_mas": hay_mas,
         "volver": reverse("almacen:ajustes", args=[obra.pk]),
     }
@@ -357,7 +359,8 @@ def _pantalla(
         elegidas=elegidas,
     )
     enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
-    ve_costos = _ve_costos(request.user, almacenes.las_de_su_almacen(obra))
+    del_almacen = almacenes.las_de_su_almacen(obra)
+    ve_costos = acceso.puede_en_alguna(request.user, Accion.VER_COSTOS, del_almacen)
     hechos = {a.insumo_id: a for a in conteo.ajustes.select_related("insumo")}
     reparte = reparto.de(conteo) if conteo.inicial else None
     importes = conteos.importes(conteo) if ve_costos and hechos else None
@@ -384,12 +387,12 @@ def _pantalla(
     volver, volver_a = _volver(conteo, obra, request.user)
     contexto = {
         "obra": obra,
-        "almacen_comun": almacenes.a_quien_surte(obra),
+        "a_quien_surte": almacenes.a_quien_surte(obra),
         "conteo": conteo,
         "reparte": reparte,
         "por_quienes": en_lista([str(o) for o in reparte.entran]) if reparte else "",
         # Para que lo que se oprime aquí regrese por la misma obra.
-        "por_la_obra": f"?obra={obra.pk}" if obra.pk != conteo.obra_id else "",
+        "por_la_obra": acceso.por_la_obra(obra, conteo.obra_id),
         "volver": volver,
         "volver_a": volver_a,
         "captura": captura,
@@ -641,8 +644,7 @@ def _capturar(request, conteo: Conteo, obra: Obra):
         return redirect(destino)
     if request.POST.get("accion") == "agregar":
         agregar = reverse("almacen:agregar_al_conteo", args=[conteo.pk])
-        por_la_obra = f"?obra={obra.pk}" if obra.pk != conteo.obra_id else ""
-        return redirect(agregar + por_la_obra)
+        return redirect(agregar + acceso.por_la_obra(obra, conteo.obra_id))
     if errores:
         return redirect(destino)
     if request.POST.get("accion") != "terminar":
@@ -678,13 +680,8 @@ def _fila(usuario, ajuste: Ajuste, importes: dict, obras: list[Obra]) -> _Ajuste
     """Uno por autorizar. `importes`: los de quien ve costos (vacío para quien no); `obras`: las del
     almacén, primero la de la bandeja."""
     autoriza = ajustes.le_toca_autorizar(usuario, ajuste, obras=obras)
-    por_la_obra = f"?obra={obras[0].pk}" if ajuste.insumo.obra_id != obras[0].pk else ""
+    por_la_obra = acceso.por_la_obra(obras[0], ajuste.insumo.obra_id)
     return _Ajuste(ajuste, importes.get(ajuste.pk), autoriza, por_la_obra)
-
-
-def _ve_costos(usuario, obras: list[Obra]) -> bool:
-    """¿Ve los importes de lo que es de todo el almacén? Basta ver costos en una de sus obras."""
-    return any(puede(usuario, Accion.VER_COSTOS, obra) for obra in obras)
 
 
 def _los_recientes(consulta) -> tuple[list, bool]:
@@ -734,6 +731,12 @@ def _ajuste_que_resuelve(usuario, pk) -> Ajuste:
     return ajuste
 
 
+def _solicitarlo(insumo: Insumo, obra: Obra) -> str:
+    """La pantalla del ajuste suelto de `insumo`, capturado desde `obra` (`_desde_que_obra`)."""
+    liga = reverse("almacen:solicitar_ajuste", args=[insumo.pk])
+    return liga + acceso.por_la_obra(obra, insumo.obra_id)
+
+
 def _desde_que_obra(request, insumo: Insumo) -> Obra:
     """La obra de `?obra=`, que tiene que ser de las que surte el almacén del insumo (404); sin
     ella, la de la ficha."""
@@ -752,10 +755,10 @@ def _conteo_que_abre(request, pk, *, envia: bool = False) -> tuple[Conteo, Obra,
     conteo = get_object_or_404(Conteo.objects.select_related("obra", "almacen"), pk=pk)
     familia, obras = acceso.del_conteo(conteo), almacenes.las_de_su_almacen(conteo.obra)
     edita = familia.exigir_en_una(request.user, obras, envia=envia)
-    return conteo, _por_que_obra(request, familia, obras), edita
+    return conteo, _la_suya_o_la_primera(request, familia, obras), edita
 
 
-def _por_que_obra(request, familia, obras: list[Obra]) -> Obra:
+def _la_suya_o_la_primera(request, familia, obras: list[Obra]) -> Obra:
     """La de `?obra=`, si es una de `obras` y ahí abre la familia; si no, la primera donde la abre.
     La primera de todas si no la abre en ninguna (la pantalla a la que va contesta 403)."""
     pedida = enviados.entero(request.GET.get("obra"))
@@ -774,13 +777,13 @@ def _conteo_que_resuelve(usuario, pk) -> Conteo:
 def _en_la_bandeja(request, ajuste: Ajuste) -> str:
     """El ajuste en la bandeja de la que se viene, o en la primera que abre."""
     obras = almacenes.las_de_su_almacen(ajuste.insumo.obra)
-    return ajustes.enlace(ajuste, _por_que_obra(request, AJUSTES, obras))
+    return ajustes.enlace(ajuste, _la_suya_o_la_primera(request, AJUSTES, obras))
 
 
 def _al_conteo(request, conteo: Conteo) -> str:
     """La pantalla del conteo, por la obra de la que se viene o la primera donde lo abre."""
     familia, obras = acceso.del_conteo(conteo), almacenes.las_de_su_almacen(conteo.obra)
-    return conteos.enlace(conteo, _por_que_obra(request, familia, obras))
+    return conteos.enlace(conteo, _la_suya_o_la_primera(request, familia, obras))
 
 
 def _volver(conteo: Conteo, obra: Obra, usuario) -> tuple[str, str]:

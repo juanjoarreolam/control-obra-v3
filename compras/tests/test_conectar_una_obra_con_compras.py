@@ -2,7 +2,6 @@
 aún no llega al almacén no la ata, y lo que llegó, aunque se haya devuelto entero, sí. Lo demás del
 catálogo de almacenes está en `almacen/tests/test_catalogo_de_almacenes.py`."""
 
-import datetime
 from decimal import Decimal as D
 
 import pytest
@@ -10,41 +9,21 @@ from django.urls import reverse
 
 from almacen import almacenes, conexiones, libro
 from almacen.models import Almacen
-from compras import devoluciones, pedidos, previas
+from compras import devoluciones
 from compras.models import CompraPrevia, EstadoDePedido, EstadoDeRequisicion, Requisicion
-from compras.tests.utiles import (
-    arboleda,
-    constructora_robledo,
-    pedido_de_cemento,
-    recibido_entero,
-)
-from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from compras.tests.utiles import recibido_entero
 from tests import hilos
+from tests.cumbres_con_compras import ETAPA_1, ETAPA_2, FOTO, CumbresConCompras
 from tests.elementos import elemento, texto
 
-FOTO = b"\xff\xd8\xff remision 4471"
-ETAPA_1, ETAPA_2 = "Cumbres Etapa 1", "Cumbres Etapa 2"
 
-
-class Cumbres:
-    """Las dos etapas, con el mismo presupuesto sintético, y el pedido de 20 bulto de cemento de la
-    segunda, emitido y sin recibir. Etapa 1 tiene la clave y ningún movimiento."""
+class Cumbres(CumbresConCompras):
+    """Las dos etapas sin conectar y el pedido de 20 bulto de cemento de la segunda, emitido y sin
+    recibir. Etapa 1, la del almacén «Cumbres», tiene la clave y ningún movimiento."""
 
     def __init__(self):
-        self.ines, self.tomas = crear_administrador("ines"), crear_usuario("tomas")
-        self.uno, self.dos = (
-            arboleda(obra=ETAPA_1, sufijo="-1"),
-            arboleda(obra=ETAPA_2, sufijo="-2"),
-        )
-        for g in (self.uno, self.dos):
-            asignar(self.tomas, "almacenista", g.obra)
-        self.pedido = pedido_de_cemento(self.dos, constructora_robledo(), "20")
-        if self.pedido.estado == EstadoDePedido.POR_AUTORIZAR:
-            pedidos.autorizar(self.dos.direccion, self.pedido)
-        self.pedido.refresh_from_db()
-
-    def conecta(self):
-        return conexiones.conectar(self.ines, self.dos.obra, almacenes.de(self.uno.obra))
+        super().__init__(conectadas=False)
+        self.pedido = self.pide(self.dos, "20", "195")
 
     def existencia(self, g):
         return libro.existencia(g.insumo("MAT-CEM"))
@@ -59,17 +38,7 @@ def test_el_presupuesto_la_requisicion_el_pedido_sin_recibir_y_las_compras_previ
     client,
 ):
     m = Cumbres()
-    previas.guardar(
-        m.dos.compras,
-        m.dos.obra,
-        {
-            "clave": "MAT-CEM",
-            "cantidad": 3,
-            "unidad": "bulto",
-            "precio": 215,
-            "fecha": datetime.date(2026, 8, 14),
-        },
-    )
+    m.compro(m.dos, "MAT-CEM", 3, 215)
     assert m.pedido.estado == EstadoDePedido.EMITIDO
     assert Requisicion.objects.get().estado != EstadoDeRequisicion.BORRADOR
     assert CompraPrevia.objects.get().obra == m.dos.obra
@@ -80,7 +49,7 @@ def test_el_presupuesto_la_requisicion_el_pedido_sin_recibir_y_las_compras_previ
         {"obra": m.dos.obra.pk},
     )
 
-    assert _surten() == {ETAPA_1: [ETAPA_1, ETAPA_2]}
+    assert _surten() == {"Cumbres": [ETAPA_1, ETAPA_2]}
 
 
 @pytest.mark.django_db
@@ -100,7 +69,7 @@ def test_una_recepcion_aunque_se_haya_devuelto_entera_la_ata(client, archivos_en
     assert f"{ETAPA_2} ya tiene movimientos de almacén: no puede cambiar de almacén." in texto(
         elemento(respuesta.text, "[data-conectar]")
     )
-    assert _surten() == {ETAPA_1: [ETAPA_1], ETAPA_2: [ETAPA_2]}
+    assert _surten() == {"Cumbres": [ETAPA_1], ETAPA_2: [ETAPA_2]}
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -115,16 +84,16 @@ def test_conectar_mientras_entra_material_no_parte_la_existencia(
 
     if primero == "conectar":
         detenida = hilos.detener(monkeypatch, almacenes, "tomar_las_ligas")
-        conexion, recepcion = hilos.la_segunda_espera(detenida, m.conecta, recibe)
+        conexion, recepcion = hilos.la_segunda_espera(detenida, m.conecta_etapa_2, recibe)
         conexion.resultado()
         recepcion.resultado()
-        assert _surten() == {ETAPA_1: [ETAPA_1, ETAPA_2]}
+        assert _surten() == {"Cumbres": [ETAPA_1, ETAPA_2]}
         assert m.existencia(m.uno) == m.existencia(m.dos) == 20
     else:
         detenida = hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
-        recepcion, conexion = hilos.la_segunda_espera(detenida, recibe, m.conecta)
+        recepcion, conexion = hilos.la_segunda_espera(detenida, recibe, m.conecta_etapa_2)
         recepcion.resultado()
         with pytest.raises(conexiones.ConexionRechazada, match="ya tiene movimientos"):
             conexion.resultado()
-        assert _surten() == {ETAPA_1: [ETAPA_1], ETAPA_2: [ETAPA_2]}
+        assert _surten() == {"Cumbres": [ETAPA_1], ETAPA_2: [ETAPA_2]}
         assert (m.existencia(m.uno), m.existencia(m.dos)) == (0, 20)

@@ -80,7 +80,7 @@ from presupuesto.models import (
     RenglonDeVersion,
     SalarioDeVersion,
     Version,
-    se_compra,
+    se_compraria,
 )
 from presupuesto.opus.archivo import PresupuestoOpus, Recurso, VariosSalariosBase, leer
 from presupuesto.usos import FuenteDeUsos, FuentesDeUsos
@@ -511,13 +511,15 @@ def revisar(
     if mismo_archivo is not None:
         presupuesto = mismo_archivo
     anterior = None if presupuesto is None else vigente_de(presupuesto)
+    conflictos, otras_descripciones = _choques(obra, presupuesto, opus)
     revision = Revision(
         opus=opus,
         presupuesto=presupuesto,
         nombre=presupuesto.nombre if presupuesto else (nombre.strip() or _recortado(opus)),
         numero=1 if anterior is None else anterior.numero + 1,
         mismo_archivo=mismo_archivo is not None,
-        **_choques(obra, presupuesto, opus),
+        conflictos=conflictos,
+        otras_descripciones=otras_descripciones,
         sin_salario_base=opus.sin_salario_base(),
         varios_salarios_base=opus.con_varios_salarios_base(),
     )
@@ -671,8 +673,10 @@ def publicar(
         # choque que no estaba en la revisión falta de decidir. Va antes de escribir nada que lleve
         # llave a la obra (ADR 0010).
         _tomar_el_almacen(archivo.obra)
-        choques = _choques(archivo.obra, revision.presupuesto, revision.opus)
-        revision = replace(revision, **choques)
+        conflictos, otras_descripciones = _choques(
+            archivo.obra, revision.presupuesto, revision.opus
+        )
+        revision = replace(revision, conflictos=conflictos, otras_descripciones=otras_descripciones)
     resoluciones = resoluciones or {}
     errores = list(revision.errores)
     sin_resolver = [
@@ -848,21 +852,18 @@ def _errores_de_nivel(revision: Revision, nivel: int | None) -> list[str]:
     return []
 
 
-def _choques(obra, presupuesto, opus: PresupuestoOpus) -> dict[str, list]:
-    """Lo que las claves del archivo dicen distinto de la obra y de las demás de su almacén, por
-    campo de `Revision`."""
+def _choques(
+    obra, presupuesto, opus: PresupuestoOpus
+) -> tuple[list[ConflictoDeInsumo], list[OtraDescripcion]]:
+    """Lo que las claves del archivo dicen distinto de la obra y de las demás de su almacén: los
+    `conflictos` y las `otras_descripciones` de la `Revision`."""
     fichas = _de_las_demas_obras(obra, opus)
-    return {
-        "conflictos": _conflictos(obra, presupuesto, opus, fichas),
-        "otras_descripciones": _otras_descripciones(opus, fichas),
-    }
+    return _conflictos(obra, presupuesto, opus, fichas), _otras_descripciones(opus, fichas)
 
 
 def _de_las_demas_obras(obra, opus: PresupuestoOpus) -> dict[str, list[Insumo]]:
     """Por clave del archivo que se almacena, sus insumos en las demás obras del almacén."""
-    claves = {
-        r.clave for r in opus.hojas_por_clave() if se_compra(Insumo(tipo=r.tipo, unidad=r.unidad))
-    }
+    claves = {r.clave for r in opus.hojas_por_clave() if se_compraria(r.tipo, r.unidad)}
     fichas: dict[str, list[Insumo]] = {}
     if _fichas_del_almacen is not None and claves:
         for ficha in _fichas_del_almacen(obra, claves):

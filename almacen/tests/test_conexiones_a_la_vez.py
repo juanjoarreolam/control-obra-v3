@@ -8,11 +8,11 @@ from decimal import Decimal as D
 import pytest
 from django.db import transaction
 
-from almacen import almacenes, conexiones, conteos, libro, traspasos
-from almacen.models import Almacen, Conteo
+from almacen import ajustes, almacenes, conexiones, conteos, libro, traspasos
+from almacen.models import Ajuste, Almacen, Conteo
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
-from cuentas import historial
+from cuentas import historial, lo_mostrado
 from obras import parametros
 from obras.models import Obra
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
@@ -60,7 +60,7 @@ JUNTAS = {
 }
 
 
-# --- Conectar contra una entrada, un conteo y un traspaso --------------------------------------
+# --- Conectar contra una entrada, un conteo, un traspaso y un ajuste ----------------------------
 
 
 def test_la_entrada_que_espera_a_que_conecten_su_obra_queda_en_el_almacen_nuevo(m, monkeypatch):
@@ -135,6 +135,49 @@ def test_el_traspaso_que_sale_primero_ata_a_su_destino_aunque_no_tenga_la_clave(
     assert _surten() == SEPARADAS
 
 
+def _solicita(m, insumo, obra):
+    def operacion():
+        return ajustes.solicitar(
+            m.tomas, insumo, D("5"), en_mas=True, motivo="error_de_captura", obra=obra
+        )
+
+    return operacion
+
+
+def test_el_ajuste_que_se_solicita_primero_ata_a_su_obra_y_no_se_conecta(m, monkeypatch):
+    """Aún sin mover nada: solo tiene un ajuste por autorizar."""
+    detenida = hilos.detener(monkeypatch, almacenes, "representa")  # ya leyó sus obras
+
+    solicitud, conexion = hilos.la_segunda_espera(
+        detenida, _solicita(m, m.cemento_2, m.dos), m.conecta(m.dos, m.a1)
+    )
+
+    ajuste = solicitud.resultado()
+    with pytest.raises(conexiones.ConexionRechazada, match="traspasos, conteos o ajustes"):
+        conexion.resultado()
+    assert _surten() == SEPARADAS
+    assert Ajuste.objects.get() == ajuste
+
+
+def test_el_ajuste_que_espera_a_la_separacion_ya_no_alcanza_lo_de_la_otra_obra(m, monkeypatch):
+    comparten(m.dos, con=m.uno)
+    tabique = _insumo(m.uno, "MAT-TAB", "pza")
+    m.entra(tabique, "50")()
+    detenida = hilos.detener(monkeypatch, almacenes, "tomar_las_ligas")
+
+    separacion, solicitud = hilos.la_segunda_espera(
+        detenida,
+        lambda: conexiones.separar(m.ines, m.dos),
+        _solicita(m, tabique, m.dos),
+    )
+
+    separacion.resultado()
+    with pytest.raises(ajustes.AjusteRechazado, match="no es del almacén de Cumbres Etapa 2"):
+        solicitud.resultado()
+    assert _surten() == SEPARADAS
+    assert not Ajuste.objects.exists()
+
+
 # --- Dos conexiones ---------------------------------------------------------------------------
 
 
@@ -163,6 +206,47 @@ def test_la_obra_que_otro_movio_mientras_se_esperaba_no_se_mueve_a_ciegas(m, mon
     with pytest.raises(conexiones.ConexionRechazada, match="cambió de almacén mientras tanto"):
         segunda.resultado()
     assert almacenes.de(m.dos) == m.a3
+
+
+# --- Renombrar el almacén ---------------------------------------------------------------------
+
+
+def _le_pone(m, almacen, nombre, **cambios):
+    return lambda: conexiones.renombrar(m.ines, almacen, nombre, **cambios)
+
+
+def test_dos_almacenes_no_toman_el_mismo_nombre_a_la_vez(m, monkeypatch):
+    detenida = hilos.detener(monkeypatch, historial, "registrar_cambio")  # ya con el nombre puesto
+
+    primero, segundo = hilos.la_segunda_espera(
+        detenida, _le_pone(m, m.a1, "Bodega norte"), _le_pone(m, m.a3, "Bodega norte")
+    )
+
+    primero.resultado()
+    with pytest.raises(conexiones.ConexionRechazada, match="El almacén «Bodega norte» ya existe"):
+        segundo.resultado()
+    assert _surten() == {
+        "Bodega norte": ["Cumbres Etapa 1"],
+        "Cumbres Etapa 2": ["Cumbres Etapa 2"],
+        "Los Fresnos": ["Los Fresnos"],
+    }
+
+
+def test_quien_renombra_ve_el_nombre_que_otro_puso_mientras_esperaba(m, monkeypatch):
+    detenida = hilos.detener(monkeypatch, historial, "registrar_cambio")
+    mostraba = {"nombre": "Cumbres Etapa 1"}
+
+    primero, segundo = hilos.la_segunda_espera(
+        detenida,
+        _le_pone(m, m.a1, "Bodega norte", mostrado=mostraba),
+        _le_pone(m, Almacen.objects.get(pk=m.a1.pk), "Bodega sur", mostrado=mostraba),
+    )
+
+    primero.resultado()
+    with pytest.raises(lo_mostrado.Cambiaron) as cambiaron:
+        segundo.resultado()
+    assert cambiaron.value.ahora == {"nombre": "Bodega norte"}
+    assert Almacen.objects.get(pk=m.a1.pk).nombre == "Bodega norte"
 
 
 # --- Renombrar la obra ------------------------------------------------------------------------

@@ -77,7 +77,7 @@ def test_recibir_menos_de_lo_enviado_deja_el_faltante_para_ambas_obras(almacenis
     assert libro.existencia(cemento) == D("1")
     assert libro.existencia(traspasos.renglones(traspaso)[0].insumo_destino) == D("1.5")
     for obra in (arboleda, alameda):
-        (visto,) = traspasos.de_la_obra(obra)
+        (visto,) = traspasos.del_almacen_de(obra)
         assert visto == traspaso
         assert [r.faltante for r in traspasos.renglones(visto)] == [D("0.5")]
 
@@ -97,7 +97,7 @@ def test_no_se_envia_mas_de_la_existencia_y_no_queda_nada_a_medias(almacenista):
         )
 
     assert libro.existencia(cemento) == D("3")
-    assert not traspasos.de_la_obra(arboleda).exists()
+    assert not traspasos.del_almacen_de(arboleda).exists()
 
 
 def _enviado(quien, cantidad="2", existencia="3"):

@@ -21,7 +21,14 @@ from obras.models import Obra
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
 from presupuesto.models import Insumo, TipoRecurso
 from tests.almacen_compartido import comparten
-from tests.elementos import elemento, elementos, mensajes, mensajes_con_su_nivel, texto
+from tests.elementos import (
+    elemento,
+    elementos,
+    mensajes,
+    mensajes_con_su_nivel,
+    opciones,
+    texto,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -152,6 +159,17 @@ def test_ines_le_cambia_el_nombre_al_almacen(con_100):
     assert m.catalogo() == {"Cumbres": [ETAPA_1, ETAPA_2], FRESNOS: [FRESNOS]}
 
 
+def test_los_espacios_de_mas_no_entran_al_nombre(m):
+    m.renombra(m.uno, " Bodega   Norte ")
+    assert almacenes.de(m.uno).nombre == "Bodega Norte"
+
+    respuesta = m.renombra(m.dos, "Bodega  Norte")  # y no lo hacen otro nombre
+
+    del_nombre = elemento(respuesta.text, "[data-nombre-del-almacen]")
+    assert "El almacén «Bodega Norte» ya existe." in texto(del_nombre)
+    assert almacenes.de(m.dos).nombre == ETAPA_2
+
+
 @pytest.mark.parametrize("nombre", ["Los Fresnos", "los fresnos"])
 def test_el_nombre_de_otro_almacen_se_rechaza(m, nombre):
     respuesta = m.renombra(m.uno, nombre)
@@ -189,6 +207,32 @@ def test_conectar_una_obra_sin_movimientos_la_pasa_al_otro_almacen(con_100):
     assert m.catalogo() == JUNTAS
     assert not Almacen.objects.filter(pk=de_etapa_2.pk).exists()
     assert libro.existencia(m.cemento) == libro.existencia(m.cemento_2) == 100
+
+
+def test_la_que_conto_y_descarto_su_conteo_no_tiene_historia_y_se_conecta(con_100):
+    """Su almacén se queda con la clave que contó, sin movimientos: desaparece igual."""
+    m = con_100
+    de_etapa_2 = almacenes.de(m.dos)
+    conteo = conteos.crear(m.tomas, m.dos)
+    conteos.contar(m.tomas, conteos.agregar(m.tomas, conteo, m.cemento_2), D("5"))
+    conteos.descartar(conteo)
+    assert [e.clave for e in de_etapa_2.existencias.all()] == ["MAT-CEM"]  # control
+
+    m.conecta(m.dos, con=m.uno)
+
+    assert m.catalogo() == JUNTAS
+    assert libro.existencia(m.cemento_2) == 100
+
+
+def test_al_conectar_se_ofrecen_solo_las_obras_de_otros_almacenes(m):
+    comparten(m.dos, con=m.uno)
+
+    def ofrece(obra) -> list[str]:
+        conectar = elemento(m.pantalla(obra), "[data-conectar]")
+        return [nombre for valor, nombre in opciones(conectar) if valor]
+
+    assert ofrece(m.uno) == ofrece(m.dos) == [FRESNOS]
+    assert ofrece(m.fresnos) == [ETAPA_1, ETAPA_2]
 
 
 def test_conectar_otra_vez_deja_lo_mismo_sin_otro_renglon(con_100):
@@ -406,10 +450,8 @@ def test_no_se_separa_la_obra_por_cuya_ficha_va_a_entrar_un_traspaso(etapa_1_pri
     )
     assert almacenes.con_historia([uno, dos, fresnos]) == {fresnos.pk}  # control
     enviado = traspasos.enviar(quien, fresnos, uno, [traspasos.PorEnviar(de_fresnos, D("10"))])
-    # Hoy el envío da de alta la clave en la obra a la que va (#217 lo cambia): entra por Etapa 2.
     renglon = enviado.renglones.get()
-    renglon.insumo_destino = tabique
-    renglon.save()
+    assert renglon.insumo_destino == tabique  # la de Etapa 2, aunque va a Etapa 1
 
     with pytest.raises(conexiones.ConexionRechazada, match="traspasos, conteos o ajustes"):
         conexiones.separar(quien, dos)
@@ -461,6 +503,20 @@ def test_la_misma_unidad_escrita_distinto_y_lo_que_no_se_almacena_no_impiden_con
     assert m.catalogo() == JUNTAS
 
 
+@pytest.mark.parametrize("etapa", ["uno", "dos"])
+def test_la_clave_que_solo_se_almacena_en_una_de_las_dos_no_se_compara(con_100, etapa):
+    """En la otra es mano de obra: no se almacena, así que no hay dos existencias que juntar."""
+    m = con_100
+    _insumo(m.uno, "MIX-COL", "m3", "Colado con bomba")
+    _insumo(m.dos, "MIX-COL", "JOR", "Cuadrilla de colado")
+    de_la_etapa = Insumo.objects.filter(obra=getattr(m, etapa), clave="MIX-COL")
+    de_la_etapa.update(tipo=TipoRecurso.MANO_DE_OBRA)
+
+    m.conecta(m.dos, con=m.uno)
+
+    assert m.catalogo() == JUNTAS
+
+
 def test_se_compara_con_todas_las_obras_del_almacen(con_100):
     m = con_100
     m.conecta(m.dos, con=m.uno)
@@ -483,15 +539,16 @@ def blanco(con_100):
     return con_100
 
 
-def _por_confirmar(respuesta) -> dict[str, tuple[str, str]]:
+def _por_confirmar(respuesta) -> list[tuple[str, str, str]]:
+    """(clave, lo que dice en el almacén, lo que dice en la obra) de cada renglón."""
     seccion = elemento(respuesta.text, "[data-por-confirmar]")
-    return {
-        texto(elemento(fila, "[data-clave]")): (
-            texto(elemento(fila, "[data-del-almacen]")),
-            texto(elemento(fila, "[data-de-la-obra]")),
+    return [
+        tuple(
+            texto(elemento(fila, f"[data-{columna}]"))
+            for columna in ("clave", "del-almacen", "de-la-obra")
         )
         for fila in elementos(seccion, "[data-otra-descripcion]")
-    }
+    ]
 
 
 def _huella(respuesta) -> str:
@@ -506,10 +563,43 @@ def test_una_clave_con_otra_descripcion_se_enseña_y_no_conecta_hasta_confirmar(
 
     pregunta = m.conecta(m.dos, con=m.uno)
 
-    assert _por_confirmar(pregunta) == {"MAT-CEM": ("Cemento gris", "Cemento blanco")}
+    assert _por_confirmar(pregunta) == [("MAT-CEM", "Cemento gris", "Cemento blanco")]
     assert m.catalogo() == CADA_UNA
 
     m.conecta(m.dos, con=m.uno, confirmadas=_huella(pregunta))
+
+    assert m.catalogo() == JUNTAS
+
+
+def test_se_enseña_cada_texto_distinto_de_las_obras_del_almacen(blanco):
+    """Etapa 1 y Torre Arce dicen lo mismo, con otros espacios: salen una vez."""
+    m = blanco
+    torre_arce = crear_obra("Torre Arce")
+    _insumo(torre_arce, "MAT-CEM", "bulto", "Cemento  gris")
+    for obra in (m.dos, torre_arce):
+        comparten(obra, con=m.uno)
+    _insumo(m.fresnos, "MAT-CEM", "bulto", "Mortero")
+    juntas = {ETAPA_1: [ETAPA_1, ETAPA_2, "Torre Arce"], FRESNOS: [FRESNOS]}
+
+    pregunta = m.conecta(m.fresnos, con=m.uno)
+
+    assert _por_confirmar(pregunta) == [
+        ("MAT-CEM", "Cemento gris", "Mortero"),
+        ("MAT-CEM", "Cemento blanco", "Mortero"),
+    ]
+    assert m.catalogo() == juntas
+
+    m.conecta(m.fresnos, con=m.uno, confirmadas=_huella(pregunta))
+
+    assert m.catalogo() == {ETAPA_1: [ETAPA_1, ETAPA_2, FRESNOS, "Torre Arce"]}
+
+
+def test_la_misma_descripcion_con_otros_espacios_no_se_pregunta(con_100):
+    m = con_100
+    m.cemento_2.descripcion = " Cemento   gris "
+    m.cemento_2.save()
+
+    m.conecta(m.dos, con=m.uno)
 
     assert m.catalogo() == JUNTAS
 
@@ -522,7 +612,7 @@ def test_lo_que_cambio_despues_de_enseñarlo_se_vuelve_a_preguntar(blanco):
 
     otra_vez = m.conecta(m.dos, con=m.uno, confirmadas=huella)
 
-    assert _por_confirmar(otra_vez) == {"MAT-CEM": ("Cemento gris", "Cal hidratada")}
+    assert _por_confirmar(otra_vez) == [("MAT-CEM", "Cemento gris", "Cal hidratada")]
     assert m.catalogo() == CADA_UNA
 
 
@@ -577,6 +667,28 @@ def test_conectar_renombrar_y_separar_dejan_cada_uno_su_renglon(con_100):
     assert all(c.descripcion in historial for c in nuevos)
 
 
+def test_dar_de_alta_una_obra_deja_quien_creo_su_almacen(m):
+    m.renombra(m.fresnos, "TORRE NORTE")
+    cambios = Cambio.objects.count()
+    alta = {"fecha_de_corte": "2026-10-01", "umbral_de_autorizacion": "50000"}
+
+    def da_de_alta(nombre):
+        return m.cliente.post(reverse("obras:nueva"), {"nombre": nombre, **alta})
+
+    assert da_de_alta(ETAPA_1).status_code == 200  # ya hay una obra así
+    assert Cambio.objects.count() == cambios
+
+    assert da_de_alta("Torre Norte").status_code == 302
+
+    obra = Obra.objects.get(nombre="Torre Norte")
+    (creo,) = Cambio.objects.order_by("pk")[cambios:]
+    assert (creo.quien, creo.descripcion) == (
+        m.ines,
+        "Creó el almacén «Torre Norte (2)» al dar de alta la obra «Torre Norte».",
+    )
+    assert creo.detalle == {"almacen": almacenes.de(obra).pk, "obra": obra.pk}
+
+
 # --- El almacén sigue el nombre de su obra ----------------------------------------------------
 
 
@@ -597,6 +709,58 @@ def test_al_cambiarle_el_nombre_a_la_obra_cambia_el_de_su_almacen(m):
     m.cliente.post(editar, {"nombre": "Los Encinos", **datos})
 
     assert m.catalogo() == {ETAPA_1: [ETAPA_1], ETAPA_2: [ETAPA_2], "Los Encinos": ["Los Encinos"]}
+
+
+def test_el_almacen_que_sigue_a_su_obra_deja_su_propio_renglon(m):
+    comparten(m.dos, con=m.uno)
+    antes = Cambio.objects.count()
+
+    _se_llama(m, m.uno, "Cumbres Poniente")  # el de las dos conserva el suyo
+    _se_llama(m, m.fresnos, "Los Encinos")
+
+    nuevos = list(Cambio.objects.order_by("pk"))[antes:]
+    assert [(c.quien, c.descripcion) for c in nuevos] == [
+        (m.ines, f"Cambió la obra «{ETAPA_1}»: nombre {ETAPA_1} → Cumbres Poniente."),
+        (
+            m.ines,
+            f"Cambió el almacén «{FRESNOS}», que surte a Los Encinos: "
+            f"nombre {FRESNOS} → Los Encinos.",
+        ),
+        (m.ines, f"Cambió la obra «{FRESNOS}»: nombre {FRESNOS} → Los Encinos."),
+    ]
+    del_almacen = nuevos[1].detalle
+    assert (del_almacen["almacen"], del_almacen["obra"]) == (
+        almacenes.de(m.fresnos).pk,
+        m.fresnos.pk,
+    )
+
+
+@pytest.mark.parametrize(
+    "de_la_obra, del_almacen, sigue",
+    [
+        ("Torre (Norte) 1.5", "Torre (Norte) 1.5", True),
+        ("Torre (Norte) 1.5", "Torre (Norte) 1.5 (2)", True),
+        ("Torre 1.5", "Torre 1x5", False),  # el punto no es cualquier letra
+    ],
+)
+def test_el_nombre_de_la_obra_se_compara_como_esta_escrito(m, de_la_obra, del_almacen, sigue):
+    obra = crear_obra(de_la_obra)
+    m.renombra(obra, del_almacen)
+
+    _se_llama(m, obra, "Torre Sur")
+
+    assert almacenes.de(obra).nombre == ("Torre Sur" if sigue else del_almacen)
+
+
+def test_al_seguir_a_su_obra_su_propio_nombre_no_cuenta_como_ocupado(m):
+    m.renombra(m.uno, "Cumbres")
+    _se_llama(m, m.fresnos, "Cumbres")
+    assert almacenes.de(m.fresnos).nombre == "Cumbres (2)"
+
+    _se_llama(m, m.fresnos, "Cumbres (2)")  # ya se llama así
+    assert almacenes.de(m.fresnos).nombre == "Cumbres (2)"
+    _se_llama(m, m.fresnos, "CUMBRES (2)")
+    assert almacenes.de(m.fresnos).nombre == "CUMBRES (2)"
 
 
 def test_si_otro_almacen_ya_se_llama_asi_toma_el_siguiente_libre_y_lo_sigue(m):

@@ -8,7 +8,8 @@
     dar_a(obras)                          # uno propio a cada una que no tiene; repetirlo no
                                           # hace nada
     nombre_libre(nombre) -> str           # él, o «X (2)», «X (3)»… si otro almacén ya lo tiene
-    los_demas(obra) -> QuerySet[Almacen]  # a dónde se le puede enviar un traspaso, con sus obras
+    todos() -> QuerySet[Almacen]          # por nombre, cada uno con `sus_ligas`: las de sus obras
+    los_demas(obra) -> QuerySet[Almacen]  # a dónde se le puede enviar un traspaso, con sus ligas
     las_que_comparten(obra) -> QuerySet[Obra]  # las que surte el almacén de la obra, con ella
     todas_las_fichas(obra) -> QuerySet[Insumo]  # las de la obra y las de esas obras, todas
     representa(obra, insumo) -> Insumo | None  # la ficha de su clave ante la obra; solo lee
@@ -29,7 +30,8 @@
     tomar_el_de(obra) -> Almacen          # tomado, y sigue siendo el de la obra
     tomar_las_ligas(almacenes) -> [ObraDelAlmacen]  # en exclusiva, para cambiarlas
 
-Conectar, separar y renombrar, con sus reglas y su historial, son de `almacen.conexiones`.
+Conectar, separar y renombrar, con sus reglas, son de `almacen.conexiones`, y también todo lo que
+de un almacén queda en el historial.
 
 Toda obra tiene exactamente un almacén y nace con el suyo, con su nombre (`al_nacer_una_obra`, la
 señal de `Obra` que conecta `AlmacenConfig`). A la que llega sin él (creada con `bulk_create`, o
@@ -103,7 +105,7 @@ def las_de_su_almacen(obra) -> list[Obra]:
     """Las obras a las que surte el almacén de `obra`: ella primero y luego las demás, por nombre.
     Es el orden en que se busca por cuál llega cada quien a lo que es de todo el almacén
     (`almacen.acceso.su_obra`). Solo ella si aún no tiene almacén."""
-    suyas = Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra).order_by("nombre")
+    suyas = las_que_comparten(obra).order_by("nombre")
     return [obra, *(otra for otra in suyas if otra != obra)]
 
 
@@ -122,14 +124,17 @@ def a_quien_surte(obra) -> str:
     return f"Almacén {almacen}: surte a {en_lista([str(o) for o in obras(almacen)])}"
 
 
-def los_demas(obra) -> QuerySet[Almacen]:
-    """Los almacenes que no surten a `obra`, por nombre, cada uno con `sus_ligas` (con su obra, por
-    nombre): los destinos de un traspaso que sale de ella. A la obra que aún no tiene almacén se lo
-    da, para que todas tengan a dónde recibir."""
+def todos() -> QuerySet[Almacen]:
+    """Los almacenes, por nombre, cada uno con `sus_ligas` (con su obra, por nombre). A la obra que
+    aún no tiene almacén se lo da: ninguna falta en el catálogo ni al elegir a dónde enviar."""
     dar_a(Obra.objects.filter(en_su_almacen=None))
     ligas = ObraDelAlmacen.objects.select_related("obra").order_by("obra__nombre")
-    otros = Almacen.objects.exclude(surte__obra=obra)
-    return otros.prefetch_related(Prefetch("surte", ligas, to_attr="sus_ligas"))
+    return Almacen.objects.prefetch_related(Prefetch("surte", ligas, to_attr="sus_ligas"))
+
+
+def los_demas(obra) -> QuerySet[Almacen]:
+    """De `todos`, los que no surten a `obra`: los destinos de un traspaso que sale de ella."""
+    return todos().exclude(surte__obra=obra)
 
 
 def dar_a(obras) -> None:
@@ -152,11 +157,13 @@ def dar_a(obras) -> None:
 
 def nombre_libre(nombre: str, *, salvo: Almacen | None = None) -> str:
     """`nombre` o, si ya lo tiene un almacén (sin contar `salvo`), el primero libre de
-    «nombre (2)», «nombre (3)»…"""
-    los_demas = Almacen.objects.exclude(pk=salvo.pk) if salvo else Almacen.objects.all()
-    ocupados = set(los_demas.filter(nombre__startswith=nombre).values_list("nombre", flat=True))
+    «nombre (2)», «nombre (3)»… Sin distinguir mayúsculas, como al renombrarlo a mano
+    (`conexiones.renombrar`)."""
+    otros = Almacen.objects.exclude(pk=salvo.pk) if salvo else Almacen.objects.all()
+    empiezan_igual = otros.filter(nombre__istartswith=nombre).values_list("nombre", flat=True)
+    ocupados = {ocupado.casefold() for ocupado in empiezan_igual}
     libre, n = nombre, 1
-    while libre in ocupados:
+    while libre.casefold() in ocupados:
         n += 1
         libre = f"{nombre} ({n})"
     return libre
@@ -214,7 +221,8 @@ def seguir_a_su_obra(almacen: Almacen, anterior: str, nuevo: str) -> None:
     """La obra que se llamaba `anterior` ahora se llama `nuevo`: su almacén toma el nombre nuevo (o
     el siguiente libre) si la surte solo a ella y todavía se llama como ella, con o sin
     su número. El que comparte, o al que ya le pusieron otro nombre, conserva el suyo. Pide el
-    almacén ya tomado (`tomar_el_de`)."""
+    almacén ya tomado (`tomar_el_de`). Su renglón en el historial lo deja
+    `conexiones.al_renombrar_la_obra`."""
     como_ella = re.fullmatch(rf"{re.escape(anterior)}( \(\d+\))?", almacen.nombre)
     if not como_ella or almacen.surte.count() != 1:
         return
@@ -295,7 +303,7 @@ def la_que_representa(obra) -> tuple:
 def fichas(obra) -> QuerySet[Insumo]:
     """Las fichas de todo el almacén de la obra, una por clave: la que la representa ante ella
     (`representa`), tenga o no existencia."""
-    del_almacen = Insumo.objects.filter(obra__en_su_almacen__almacen__surte__obra=obra)
+    del_almacen = Insumo.objects.filter(obra__in=las_que_comparten(obra))
     una_por_clave = del_almacen.order_by("clave", *la_que_representa(obra)).distinct("clave")
     return Insumo.objects.filter(pk__in=una_por_clave.values("pk"))
 
@@ -316,8 +324,8 @@ def las_mismas(insumos) -> QuerySet[Insumo]:
 def fichas_de_las_demas(obra, claves) -> list[Insumo]:
     """Las fichas de esas claves que se almacenan en las demás obras del almacén de la obra, cada
     una con su obra y por pk. Ninguna si no comparte. La usa la publicación de un presupuesto."""
-    las_demas = Insumo.objects.filter(obra__en_su_almacen__almacen__surte__obra=obra)
-    fichas = que_se_compran(las_demas.exclude(obra=obra).filter(clave__in=claves))
+    las_demas = las_que_comparten(obra).exclude(pk=obra.pk)
+    fichas = que_se_compran(Insumo.objects.filter(obra__in=las_demas, clave__in=claves))
     return list(fichas.select_related("obra").order_by("pk"))
 
 

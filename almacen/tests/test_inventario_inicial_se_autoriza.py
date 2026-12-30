@@ -22,7 +22,7 @@ from almacen.models import (
     MotivoDeAjuste,
     Movimiento,
 )
-from almacen.tests.inventario_inicial import con_precios_previos
+from almacen.tests.inventario_inicial import con_compras_previas
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -58,7 +58,7 @@ def direccion(arboleda):
 @pytest.fixture
 def precios_previos():
     """Doble del precio de las compras previas por insumo ({pk del insumo: precio})."""
-    with con_precios_previos({}) as precios:
+    with con_compras_previas({}) as precios:
         yield precios
 
 
@@ -176,7 +176,7 @@ def test_uno_cerrado_antes_del_cambio_sigue_siendo_el_de_la_obra(
     )
     assert "Hacer el inventario inicial" not in pantalla
     (sobrante,) = reparto.sobrantes(arboleda).values()
-    assert sobrante.importe == D("1200")
+    assert sobrante.por_obra == {arboleda.pk: D("1200")}
     with pytest.raises(conteos.ConteoRechazado, match="ya tiene su inventario inicial"):
         conteos.crear_inventario_inicial(almacenista, arboleda)
 

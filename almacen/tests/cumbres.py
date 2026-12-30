@@ -18,23 +18,11 @@ from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
 from tests.almacen_compartido import comparten
 
 
-class Cumbres:
-    def __init__(self, client, de_etapa_1: bytes | None = None):
-        """`de_etapa_1`: su presupuesto, si no es el sintético."""
-        self.client = client
-        self.uno = obra_con_almacen("Cumbres Etapa 1", de_etapa_1)
-        self.dos = obra_con_almacen("Cumbres Etapa 2")
-        self.fresnos = obra_con_almacen("Los Fresnos")
-        self.admin = crear_administrador("ines")
-        comparten(self.dos.obra, con=self.uno.obra)
-        self.almacen = almacenes.de(self.uno.obra)
-        conexiones.renombrar(self.admin, self.almacen, "Cumbres")
-        self.uno.entra("MAT-CEM", "100", costo="200")
-        self.dos.entra("MAT-CEM", "20", costo="230")
-        self.dos.entra("MAT-ARE", "16", costo="310")
-        self.ana = self.quien("ana", self.uno, Accion.SOLICITAR_AJUSTES)
-        self.raul = self.quien("raul", None, Accion.AUTORIZAR_AJUSTES, en=[self.uno, self.dos])
-        self.rosa = self.quien("rosa", self.dos, Accion.AUTORIZAR_AJUSTES)
+class Pantallas:
+    """Las pantallas del almacén y quién las abre, sin el mundo: para la prueba que arma el suyo."""
+
+    def __init__(self, client, admin):
+        self.client, self.admin = client, admin
 
     def quien(self, nombre: str, g, *permisos, en=()):
         """Alguien con solo esos permisos en la obra de `g` (o en las de `en`)."""
@@ -45,15 +33,6 @@ class Cumbres:
 
     def le_dan(self, usuario, g, *permisos) -> None:
         con_rol(self.admin, usuario, g.obra, *permisos)
-
-    def insumo(self, g, clave: str, unidad: str, costo: str, descripcion: str = ""):
-        """Uno que el presupuesto sintético no trae, con su costo de Opus en esa obra."""
-        insumo = _insumo(g.obra, clave, unidad, descripcion)
-        insumo.costo = D(costo)
-        insumo.save(update_fields=["costo"])
-        return insumo
-
-    # --- Las pantallas ---
 
     def abre(self, usuario, vista: str, *args, **pedido):
         self.client.force_login(usuario)
@@ -67,6 +46,33 @@ class Cumbres:
         """El POST de `vista`; `por`, el resto de la dirección («?obra=5»)."""
         self.client.force_login(usuario)
         return self.client.post(reverse(f"almacen:{vista}", args=args) + por, datos)
+
+
+class Cumbres(Pantallas):
+    def __init__(self, client, de_etapa_1: bytes | None = None):
+        """`de_etapa_1`: su presupuesto, si no es el sintético."""
+        super().__init__(client, crear_administrador("ines"))
+        self.uno = obra_con_almacen("Cumbres Etapa 1", de_etapa_1)
+        self.dos = obra_con_almacen("Cumbres Etapa 2")
+        self.fresnos = obra_con_almacen("Los Fresnos")
+        comparten(self.dos.obra, con=self.uno.obra)
+        self.almacen = almacenes.de(self.uno.obra)
+        conexiones.renombrar(self.admin, self.almacen, "Cumbres")
+        self.uno.entra("MAT-CEM", "100", costo="200")
+        self.dos.entra("MAT-CEM", "20", costo="230")
+        self.dos.entra("MAT-ARE", "16", costo="310")
+        self.ana = self.quien("ana", self.uno, Accion.SOLICITAR_AJUSTES)
+        self.raul = self.quien("raul", None, Accion.AUTORIZAR_AJUSTES, en=[self.uno, self.dos])
+        self.rosa = self.quien("rosa", self.dos, Accion.AUTORIZAR_AJUSTES)
+
+    def insumo(self, g, clave: str, unidad: str, costo: str, descripcion: str = ""):
+        """Uno que el presupuesto sintético no trae, con su costo de Opus en esa obra."""
+        insumo = _insumo(g.obra, clave, unidad, descripcion)
+        insumo.costo = D(costo)
+        insumo.save(update_fields=["costo"])
+        return insumo
+
+    # --- Las pantallas ---
 
     def abre_conteo(self, usuario, g, **datos) -> Conteo | None:
         """El que abre desde la obra de `g`, con todo; None si no se abrió ninguno."""
