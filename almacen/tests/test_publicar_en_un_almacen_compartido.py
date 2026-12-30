@@ -9,6 +9,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
+from almacen import unidades
 from obras.tests.utiles import crear_administrador, crear_obra
 from presupuesto.models import Insumo, Version
 from presupuesto.publicacion import PublicacionRechazada, publicar, revisar, subir
@@ -21,6 +22,15 @@ pytestmark = pytest.mark.django_db
 
 EN_BULTO = "almacen:bulto"
 EN_SACO = {"MAT-CEM": {"UnidadMedida": "saco"}}
+# La clave del cemento, como mano de obra: no se almacena.
+EN_JORNALES = {
+    "MAT-CEM": {
+        "TipoRecurso": 2,
+        "UnidadMedida": "JOR",
+        "Descripcion": "Oficial",
+        "CostoUnitario": D("650"),
+    }
+}
 
 
 def _recursos(cambios: dict[str, dict] | None = None) -> list[dict]:
@@ -382,3 +392,70 @@ def test_un_conflicto_de_la_obra_y_uno_del_almacen_salen_cada_uno_en_su_seccion(
     assert "MAT-VAR" in de_la_obra and "MAT-CEM" not in de_la_obra
     assert elementos(pagina, "[data-aviso-de-medida]") == []  # la varilla no cambia de unidad
     assert _opciones(pagina, "MAT-VAR") == ["obra", "archivo"]
+
+
+# --- Lo que la obra no almacenaba y el archivo trae como material -------------------------------
+
+
+@pytest.mark.parametrize("choca_por", ["otro-presupuesto", "historia"])
+def test_lo_que_la_obra_no_almacenaba_solo_ofrece_tomar_la_del_archivo(
+    m, manda, pantalla, choca_por
+):
+    """En Etapa 2 la clave es mano de obra en JOR, de su otro presupuesto o con una unidad de
+    compra, y el archivo la trae en «bulto», como el almacén: conservar dejaría material en JOR."""
+    m.publica(m.dos, EN_JORNALES)
+    if choca_por == "historia":
+        unidades.definir(m.ines, _ficha(m.dos), "SEMANA", D("6"))
+    otro = de_otro_archivo if choca_por == "otro-presupuesto" else archivo_sintetico
+    archivo = m.sube(m.dos, archivo=otro)
+
+    pagina = pantalla(archivo)
+
+    fila = elemento(elemento(pagina, "[data-conflictos]"), "[data-conflicto=MAT-CEM]")
+    assert "(JOR)" in fila and "(bulto)" in fila
+    assert "Solo puedes tomar la del archivo" in elemento(fila, "[data-solo-la-del-archivo]")
+    assert _opciones(pagina, "MAT-CEM") == ["archivo"]
+    for otra in ("obra", "almacen:JOR", EN_BULTO):
+        assert manda(archivo, MAT_CEM=otra).status_code == 200
+        with pytest.raises(PublicacionRechazada, match=r"Falta decidir.*MAT-CEM"):
+            publicar(m.ines, archivo, resoluciones={"MAT-CEM": otra})
+    assert (_ficha(m.dos).tipo, _ficha(m.dos).unidad) == (2, "JOR")
+
+    assert manda(archivo, MAT_CEM="archivo").status_code == 302
+    ficha = _ficha(m.dos)
+    assert (ficha.tipo, ficha.unidad, ficha.descripcion) == (1, "bulto", "Cemento gris")
+
+
+@pytest.mark.parametrize(
+    "en_la_obra",
+    [{"TipoRecurso": 2, "UnidadMedida": "Bulto."}, {"TipoRecurso": 3, "UnidadMedida": "(%)mo"}],
+    ids=["en-la-unidad-del-almacen", "en-porcentaje"],
+)
+def test_si_conservar_no_deja_un_material_en_otra_unidad_ofrece_las_dos(m, pantalla, en_la_obra):
+    """Conservar «Bulto.» es la unidad del almacén, y lo que va en porcentaje no se almacena.
+    Control: la varilla, que en Etapa 2 era mano de obra en JOR, en la misma pantalla."""
+    en_jornales = {"TipoRecurso": 2, "UnidadMedida": "JOR"}
+    m.publica(m.dos, {"MAT-CEM": en_la_obra, "MAT-VAR": en_jornales})
+    archivo = m.sube(m.dos, archivo=de_otro_archivo)
+
+    pagina = pantalla(archivo)
+
+    assert _opciones(pagina, "MAT-CEM") == ["obra", "archivo"]
+    fila = elemento(pagina, "[data-conflicto=MAT-CEM]")
+    assert elementos(fila, "[data-solo-la-del-archivo]") == []
+    assert _opciones(pagina, "MAT-VAR") == ["archivo"]
+    publicar(m.ines, archivo, resoluciones={"MAT-CEM": "obra", "MAT-VAR": "archivo"})
+    assert _ficha(m.dos).unidad == en_la_obra["UnidadMedida"]
+    assert _ficha(m.dos, "MAT-VAR").unidad == "TON"
+
+
+def test_sin_compartir_lo_que_no_se_almacenaba_ofrece_las_dos_como_hoy(m, pantalla):
+    m.publica(m.fresnos, EN_JORNALES)
+    archivo = m.sube(m.fresnos, archivo=de_otro_archivo)
+
+    pagina = pantalla(archivo)
+
+    assert _opciones(pagina, "MAT-CEM") == ["obra", "archivo"]
+    assert elementos(pagina, "[data-solo-la-del-archivo]") == []
+    publicar(m.ines, archivo, resoluciones={"MAT-CEM": "obra"})
+    assert _ficha(m.fresnos).unidad == "JOR"

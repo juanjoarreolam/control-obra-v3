@@ -91,7 +91,8 @@ class FormularioDeNivel(forms.Form):
 class FormularioDePublicacion(forms.Form):
     """Nombre del presupuesto nuevo, tipo y nivel de lotificación (solo en la versión base) y
     cómo resolver cada clave que no coincide con la de otro presupuesto de la obra, o con la de
-    su almacén (solo conservándola). El destino se elige antes, al revisar.
+    su almacén, con lo que ofrece cada una (`ConflictoDeInsumo.resoluciones`). El destino se elige
+    antes, al revisar.
 
     El tipo (el valor de `TipoDePresupuesto`: «vivienda», «urbanizacion») es el mismo dato que el
     nivel, en dos pasos (spec #525): «Vivienda» pide el nivel y

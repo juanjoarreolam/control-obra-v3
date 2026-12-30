@@ -55,12 +55,13 @@ def _seis(g) -> list:
     return [g.cimentacion(e) for e in (1, 2, 3)] + [g.muros(e) for e in (1, 2, 3)]
 
 
-def _consultas(almacenista, cemento, cantidades: dict) -> list[str]:
+def _consultas(g, almacenista, cemento, cantidades: dict) -> list[str]:
     """Las consultas del envío, sin los INSERT de cada salida y de su movimiento. La caché de
-    tipos de contenido arranca vacía en cada envío, para que los dos paguen lo mismo."""
+    tipos de contenido arranca vacía en cada envío y la obra va dada, como la mandan las pantallas
+    (sin ella, solo el primero la lee), para que los dos paguen lo mismo."""
     ContentType.objects.clear_cache()
     with CaptureQueriesContext(connection) as capturadas:
-        salidas.registrar_envio(almacenista, cemento, cantidades, recibe=RECIBE)
+        salidas.registrar_envio(almacenista, cemento, cantidades, recibe=RECIBE, obra=g.obra)
     return [
         q["sql"] for q in capturadas.captured_queries if not q["sql"].startswith(_INSERTS_POR_CAMPO)
     ]
@@ -76,8 +77,8 @@ def test_las_consultas_del_envio_no_crecen_con_sus_campos(g, almacenista, rebasa
     if rebasa == "el-de-seis":
         de_seis[g.muros(1)] = D("5")
 
-    con_dos = _consultas(almacenista, cemento, de_dos)
-    con_seis = _consultas(almacenista, cemento, de_seis)
+    con_dos = _consultas(g, almacenista, cemento, de_dos)
+    con_seis = _consultas(g, almacenista, cemento, de_seis)
 
     assert len(con_seis) == len(con_dos)
     # Control: los dos envíos sí se registraron, cada uno con una salida por campo.
