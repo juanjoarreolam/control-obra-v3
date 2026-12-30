@@ -28,7 +28,7 @@ Dos etapas de un desarrollo son dos obras (cada una con sus presupuestos, su ava
 ## Consequences
 
 - **Conectar la primera obra a un almacén compartido es el punto sin regreso.** Mientras ningún almacén surta a dos obras, las migraciones se revierten y las cifras quedan intactas; con uno compartido, los saldos ya no son de un insumo y la reversión se niega antes de deshacer nada. Toda migración posterior que dependa de esto lleva la misma negativa como su última operación.
-- **Entre migrar y cambiar el tráfico, la versión anterior lee bien pero no registra movimientos:** le fallan completos, sin guardar nada. Se despliega fuera del horario del almacén.
+- **Entre migrar y cambiar el tráfico, la versión anterior lee bien pero no registra movimientos:** le fallan completos, sin guardar nada. Se despliega fuera del horario del almacén. Lo que sí cierra es un inventario inicial sin diferencias, que no registra ninguno, y lo deja sin anotar qué obra entró: `almacen.reparto` cuenta como entrada a la obra desde la que se abrió uno hecho, aunque no esté anotada.
 - **Un movimiento con obra espera, al confirmar, a quien tenga tomada la obra con `FOR UPDATE`** (cambiar sus parámetros, capturar avance, enviar una requisición…), y mientras tanto conserva sus existencias. Es corto y no es una traba; el detalle, en la enmienda del 2026-12-29 al ADR 0010.
 - Toda obra tiene un almacén, así que una obra ya no se borra sin borrar antes su liga.
 - Quien crea obras sin que Django mande la señal llama a `almacenes.dar_a`.

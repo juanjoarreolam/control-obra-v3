@@ -16,7 +16,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from almacen import almacenes, conexiones, conteos, libro, reparto, salidas, traspasos
-from almacen.models import Conteo, EstadoDeConteo, ParteDelInventarioInicial
+from almacen.models import (
+    Conteo,
+    EstadoDeConteo,
+    ObraEnInventarioInicial,
+    ParteDelInventarioInicial,
+)
 from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
 from compras import devoluciones, pedidos, previas
 from compras.models import EstadoDePedido
@@ -668,6 +673,37 @@ def test_el_segundo_ya_autorizado_dice_lo_mismo_cuando_llega_otra_con_compras_pr
     dice = _en_el_conteo(client, m.dos.direccion, conteo)
     assert "Sobrante 6 bulto" in dice["MAT-CEM"]
     assert "En más 1 m3" in dice["MAT-ARE"]  # Etapa 3, que sí la compró, no entró en este
+
+
+def test_sin_diferencias_tambien_entran_todas(m):
+    m.compro(m.dos, "MAT-CEM", 50, 210)
+    m.recibe(m.uno, "MAT-ARE", 8)
+
+    conteo = m.inventario({"MAT-ARE": "8"})
+
+    assert conteo.estado == EstadoDeConteo.CERRADO
+    assert conteos.por_quienes_toca_otro(m.uno.obra) == []
+
+
+def test_el_que_cerro_la_version_anterior_mientras_se_desplegaba_cuenta_como_hecho():
+    """Sin diferencias no registra movimientos, así que sí lo cierra, y no anota quién entró."""
+    m = Cumbres(conectadas=False)
+    m.compro(m.uno, "MAT-CEM", 300, 190)
+    m.recibe(m.uno, "MAT-CEM", 20, costo="195")
+    m.inventario({"MAT-CEM": "20"})
+    ObraEnInventarioInicial.objects.all().delete()
+
+    assert conteos.por_quienes_toca_otro(m.uno.obra) == []
+    with pytest.raises(conteos.ConteoRechazado, match="La obra ya tiene su inventario inicial"):
+        conteos.crear_inventario_inicial(m.tomas, m.uno.obra)
+
+    # Y el que se hace por Etapa 2, aunque se abra desde Etapa 1, es el segundo.
+    m.compro(m.dos, "MAT-CEM", 50, 210)
+    m.conecta_etapa_2()
+    assert conteos.por_quienes_toca_otro(m.uno.obra) == [m.dos.obra]
+    segundo = m.inventario({"MAT-CEM": "26"}, g=m.uno)
+    assert _partes("MAT-CEM") == {ETAPA_2: D(6)}
+    assert reparto.de(segundo).entran == [m.dos.obra]
 
 
 def test_la_que_entro_en_un_inventario_inicial_ya_no_cambia_de_almacen(m):

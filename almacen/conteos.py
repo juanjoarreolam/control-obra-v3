@@ -466,9 +466,9 @@ def terminar(quien, conteo: Conteo) -> Conteo:
     with libro.unidad_de_trabajo([r.insumo for r in renglones]) as trabajo:
         diferencias = _armar_ajustes(trabajo, quien, conteo, renglones)
     if not diferencias:
-        _cerrar(quien, conteo)
-        if conteo.inicial:
+        if conteo.inicial:  # antes de cerrarlo: quiénes entran lo dice el reparto de uno sin hacer
             reparto.de(conteo).registrar([])
+        _cerrar(quien, conteo)
         return conteo
     conteo.estado = EstadoDeConteo.POR_AUTORIZAR
     conteo.enviado_por = quien
