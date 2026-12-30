@@ -212,9 +212,9 @@ def registrar_envio(
     """Un envío a varios conceptos en sus lotes: una salida por cada partida de `cantidades`
     ({partida: cantidad}, en `unidad`), como las de `registrar` (también en `obra` y el insumo)
     y en ese orden, todas con el mismo `recibe`, la misma `nota` y las mismas `fotos`. Todo o nada:
-    si una se rechaza, no queda ninguna (ni sus fotos). Entre todas no rebasan la existencia, según el libro
-    (`trabajo.en_fila`, con el insumo ya bloqueado, así que nadie la cambia mientras tanto): si
-    la cubren salvo el residuo de convertir, la última se lleva lo que queda.
+    si una se rechaza, no queda ninguna (ni sus fotos). Entre todas no rebasan la existencia, según
+    el libro (`trabajo.en_fila`, con el insumo ya bloqueado, así que nadie la cambia mientras
+    tanto): si la cubren salvo el residuo de convertir, la última se lleva lo que queda.
 
     Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
     saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida y
