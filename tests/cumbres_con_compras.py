@@ -99,14 +99,16 @@ class CumbresConCompras:
 
     # --- Las compras ---
 
-    def compro(self, g, clave: str, cantidad, precio, partida=None) -> None:
+    def compro(
+        self, g, clave: str, cantidad, precio, partida=None, fecha: datetime.date = EN_AGOSTO
+    ) -> None:
         """Una compra previa: antes de la app."""
         datos = {
             "clave": clave,
             "cantidad": D(cantidad),
             "unidad": UNIDADES[clave],
             "precio": D(precio),
-            "fecha": EN_AGOSTO,
+            "fecha": fecha,
         }
         if partida is not None:
             datos["partida"] = partida

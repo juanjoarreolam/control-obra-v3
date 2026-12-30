@@ -89,7 +89,7 @@ def existencias(request, obra_pk):
         filas.append(fila)
     contexto = {
         "obra": obra,
-        "almacen_comun": almacenes.a_quien_surte(obra),
+        "a_quien_surte": almacenes.a_quien_surte(obra),
         "existencias": filas,
         "hay_existencias": bool(cantidades),
         "buscado": buscado,

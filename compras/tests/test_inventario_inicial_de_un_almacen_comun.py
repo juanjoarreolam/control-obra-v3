@@ -7,7 +7,9 @@ El almacén «Cumbres» surte a Cumbres Etapa 1 y Cumbres Etapa 2; «Los Fresnos
 El cemento (MAT-CEM) va en bulto y la arena (MAT-ARE) en m3. Todas en curso y sin movimientos."""
 
 import datetime
+import re
 from decimal import Decimal as D
+from decimal import localcontext
 
 import pytest
 from django.urls import reverse
@@ -35,6 +37,7 @@ from tests.elementos import elemento, texto
 pytestmark = pytest.mark.django_db
 
 NADA = D(0)
+SE_CAPTURA = "El inventario inicial se está capturando."
 
 
 class Cumbres(CumbresConCompras):
@@ -138,13 +141,20 @@ def test_si_solo_una_compro_el_sobrante_es_todo_de_ella(m):
     assert _consumido(m.dos) == D(1550)  # su arena, entera
 
 
-def test_las_partes_suman_exacto_y_la_ultima_se_lleva_el_resto(m):
-    m.compro(m.uno, "MAT-CEM", 1, 190)
-    m.compro(m.dos, "MAT-CEM", 2, 190)
+@pytest.mark.parametrize(
+    ("compraron", "partes"),
+    [
+        ((1, 2), (D("3.3333333333"), D("6.6666666667"))),
+        ((2, 1), (D("6.6666666666"), D("3.3333333334"))),  # hacia abajo, no a lo más cercano
+    ],
+)
+def test_las_partes_suman_exacto_y_la_ultima_se_lleva_el_resto(m, compraron, partes):
+    for g, bultos in zip((m.uno, m.dos), compraron, strict=True):
+        m.compro(g, "MAT-CEM", bultos, 190)
 
     m.inventario({"MAT-CEM": "10"})
 
-    assert _partes("MAT-CEM") == {ETAPA_1: D("3.3333333333"), ETAPA_2: D("6.6666666667")}
+    assert _partes("MAT-CEM") == dict(zip((ETAPA_1, ETAPA_2), partes, strict=True))
 
 
 def test_la_obra_que_no_compro_no_lleva_ni_el_resto(m):
@@ -237,6 +247,49 @@ def test_lo_que_vuelve_a_rebasar_en_la_segunda_vuelta_pasa_a_la_que_aun_tiene_lu
 
     descontado = [previas.importes(g.obra, _hoy()).descontado for g in (m.uno, m.dos, tercera)]
     assert descontado == [D(10000), D(24000), D(28400)]
+
+
+def test_el_tope_de_la_otra_es_lo_que_habia_comprado_a_la_fecha_del_reporte(m, time_machine):
+    """300 a $190 y 100 a $170, y el 1 de septiembre se cuentan los 400, a $185: a Etapa 2 le tocan
+    $18,500 y compró $17,000, así que $1,500 son de Etapa 1. El 10 compra otros 10: ya le caben."""
+    el_1, el_10 = datetime.date(2026, 9, 1), datetime.date(2026, 9, 10)
+    time_machine.move_to(datetime.datetime(2026, 9, 1, 18, tzinfo=datetime.UTC), tick=False)
+    m.compro(m.uno, "MAT-CEM", 300, 190)
+    m.compro(m.dos, "MAT-CEM", 100, 170)
+    m.inventario({"MAT-CEM": "400"})
+
+    m.compro(m.dos, "MAT-CEM", 10, 170, fecha=el_10)
+
+    def descontado(al) -> list[D]:
+        return [previas.importes(g.obra, al).descontado for g in (m.uno, m.dos)]
+
+    assert descontado(el_1) == [D(57000), D(17000)]
+    assert descontado(el_10) == [D(55500), D(18500)]
+
+
+def test_con_importes_de_millones_lo_descontado_suma_exacto_lo_que_sobro(m):
+    """Tres obras: 200,000 a $100, 400,000 a $200 y 600,000 a $300, y se cuentan 800,000 a
+    $233.3333333333, $186,666,666.66664. La primera topa en $20,000,000 y lo que rebasa va a las
+    otras con 20 decimales, que con los 28 dígitos de siempre no caben."""
+    tercera = arboleda(obra="Cumbres Etapa 3", sufijo="-3")
+    comparten(tercera.obra, con=m.uno.obra)
+    m.compro(m.uno, "MAT-CEM", 200_000, 100)
+    m.compro(m.dos, "MAT-CEM", 400_000, 200)
+    m.compro(tercera, "MAT-CEM", 600_000, 300)
+
+    m.inventario({"MAT-CEM": "800000"})
+
+    descontado = [previas.importes(g.obra, _hoy()).descontado for g in (m.uno, m.dos, tercera)]
+    assert descontado[0] == D(20_000_000)
+    with localcontext(prec=80):
+        assert sum(descontado) == D("186666666.66664")
+
+
+def test_repartir_redondea_hacia_abajo_y_suma_exacto_con_mas_digitos_de_los_de_siempre():
+    partes = reparto.repartir(D(200_000_000), dict.fromkeys((1, 2, 3), D(1)), decimales=20)
+
+    una = D("66666666.66666666666666666666")
+    assert partes == {1: una, 2: una, 3: D("66666666.66666666666666666668")}
 
 
 def test_lo_descontado_de_mas_tambien_se_reparte_entre_las_compras_de_la_obra(m):
@@ -445,6 +498,52 @@ def _existencias(client, quien, g) -> str:
     return client.get(reverse("almacen:existencias", args=[g.obra.pk])).text
 
 
+def _en_el_conteo(client, quien, conteo) -> dict[str, str]:
+    """Lo que la pantalla del conteo dice de cada insumo, por su clave."""
+    client.force_login(quien)
+    pagina = client.get(reverse("almacen:conteo", args=[conteo.pk])).text
+    return {
+        r.insumo.clave: texto(elemento(pagina, f"#insumo-{r.insumo_id}"))
+        for r in conteo.renglones.select_related("insumo")
+    }
+
+
+def test_existencias_pregunta_por_todas_las_obras_del_almacen_y_no_solo_por_esta(client, m):
+    fresnos = arboleda(obra="Los Fresnos", sufijo="-f")
+    asignar(m.tomas, "almacenista", fresnos.obra)
+
+    def pregunta(g) -> str:
+        return texto(elemento(_existencias(client, m.tomas, g), "[data-abrir-inventario]"))
+
+    for g in (m.uno, m.dos):
+        assert "¿Alguna de las obras que surte ya estaba en curso en su fecha" in pregunta(g)
+    assert "¿La obra ya estaba en curso en su fecha de corte?" in pregunta(fresnos)
+
+
+def test_la_liga_al_inventario_inicial_abre_por_la_obra_desde_la_que_se_entro(client, m):
+    """Tomás edita el almacén en las dos y el conteo se abrió desde Etapa 2."""
+    m.inventario({"MAT-CEM": "5"}, g=m.dos)
+
+    for g in (m.uno, m.dos):
+        hecho = elemento(_existencias(client, m.tomas, g), "[data-inventario-hecho]")
+        (liga,) = re.findall(r'href="([^"]*)"', hecho)
+        assert client.get(liga).context["obra"] == g.obra
+
+
+def test_existencias_nombra_a_todas_las_que_llegaron(client, llega_etapa_2):
+    m = llega_etapa_2
+    # De alta después de Etapa 2; por nombre, antes.
+    club = arboleda(obra="Cumbres Casa Club", sufijo="-club")
+    for g in (m.dos, club):
+        m.compro(g, "MAT-CEM", 50, 210)
+    m.conecta_etapa_2()
+    comparten(club.obra, con=m.uno.obra)
+
+    ofrece = texto(elemento(_existencias(client, m.tomas, m.uno), "[data-abrir-inventario]"))
+
+    assert f"Cumbres Casa Club y {ETAPA_2} llegaron al almacén con compras previas" in ofrece
+
+
 def test_existencias_ofrece_otro_por_la_obra_con_compras_previas_y_ya_hecho_no(
     client, llega_etapa_2
 ):
@@ -458,8 +557,9 @@ def test_existencias_ofrece_otro_por_la_obra_con_compras_previas_y_ya_hecho_no(
         ofrece = texto(elemento(_existencias(client, m.tomas, g), "[data-abrir-inventario]"))
         assert "Hacer otro inventario inicial" in ofrece
         assert f"{ETAPA_2} llegó al almacén con compras previas" in ofrece
-    # A quien no lo captura no se le ofrece.
-    assert "data-abrir-inventario" not in _existencias(client, m.dos.compras, m.dos)
+    # A quien no lo captura no se le ofrece, y nadie lo está capturando todavía.
+    sin_ofrecer = _existencias(client, m.dos.compras, m.dos)
+    assert "data-abrir-inventario" not in sin_ofrecer and SE_CAPTURA not in sin_ofrecer
 
     client.force_login(m.tomas)
     abierto = client.post(reverse("almacen:inventario_inicial", args=[m.dos.obra.pk]))
@@ -468,7 +568,10 @@ def test_existencias_ofrece_otro_por_la_obra_con_compras_previas_y_ya_hecho_no(
     captura = client.get(abierto.url).text
     dice = texto(elemento(captura, "[data-instrucciones-del-conteo]"))
     assert f"El almacén ya hizo un inventario inicial: este es por {ETAPA_2}." in dice
-    assert "Seguir el inventario inicial" in _existencias(client, m.tomas, m.uno)
+    sigue = elemento(_existencias(client, m.tomas, m.uno), "[data-abrir-inventario]")
+    assert "Seguir el inventario inicial" in sigue
+    en_que_va = elemento(_existencias(client, m.dos.compras, m.dos), "[data-inventario-inicial]")
+    assert SE_CAPTURA in en_que_va
 
     for renglon in conteo.renglones.all():
         conteos.contar(m.tomas, renglon, libro.existencia(renglon.insumo))
@@ -502,8 +605,7 @@ def test_en_el_segundo_lo_que_sobra_es_de_la_que_llego_y_lo_demas_no_es_de_nadie
     de_etapa_1 = _consumido(m.uno)
 
     conteo = m.cuenta({"MAT-CEM": "26", "MAT-ARE": "7", "MAT-MAL": "6"}, g=m.dos)
-    client.force_login(m.dos.direccion)
-    pagina = client.get(reverse("almacen:conteo", args=[conteo.pk])).text
+    dice = _en_el_conteo(client, m.dos.direccion, conteo)
     conteos.autorizar(direccion_de(m.dos.obra), conteo)
 
     (entrada,) = libro.del_origen(conteo.ajustes.get(insumo__clave="MAT-CEM"))
@@ -518,74 +620,54 @@ def test_en_el_segundo_lo_que_sobra_es_de_la_que_llego_y_lo_demas_no_es_de_nadie
     assert _cuadre(m)["ajustes"] == D(50 - 300)
 
     # La pantalla los nombra como lo que son, y valúa cada uno a lo que se movió.
-    del_renglon = {
-        r.insumo.clave: texto(elemento(pagina, f"#insumo-{r.insumo_id}"))
-        for r in conteo.renglones.select_related("insumo")
-    }
-    assert "Sobrante 6 bulto" in del_renglon["MAT-CEM"] and "$1,260.00" in del_renglon["MAT-CEM"]
-    assert "En menos 1 m3" in del_renglon["MAT-ARE"] and "$300.00" in del_renglon["MAT-ARE"]
-    assert "En más 1 m2" in del_renglon["MAT-MAL"] and "$50.00" in del_renglon["MAT-MAL"]
+    assert "Sobrante 6 bulto" in dice["MAT-CEM"] and "$1,260.00" in dice["MAT-CEM"]
+    assert "En menos 1 m3" in dice["MAT-ARE"] and "$300.00" in dice["MAT-ARE"]
+    assert "En más 1 m2" in dice["MAT-MAL"] and "$50.00" in dice["MAT-MAL"]
 
 
-def test_en_el_segundo_el_faltante_de_lo_que_ella_compro_tampoco_es_de_nadie(llega_etapa_2):
+def test_en_el_segundo_el_faltante_de_lo_que_ella_compro_tampoco_es_de_nadie(client, llega_etapa_2):
     m = llega_etapa_2
     m.compro(m.dos, "MAT-ARE", 10, 310)
     m.conecta_etapa_2()
 
-    m.inventario({"MAT-CEM": "20", "MAT-ARE": "7", "MAT-MAL": "5"}, g=m.dos)
+    conteo = m.inventario({"MAT-CEM": "20", "MAT-ARE": "7", "MAT-MAL": "5"}, g=m.dos)
 
+    assert "En menos 1 m3" in _en_el_conteo(client, m.dos.direccion, conteo)["MAT-ARE"]
     assert _partes("MAT-ARE") == {}
     assert (_del_faltante(m.uno), _del_faltante(m.dos)) == (0, 0)
     assert _consumido(m.dos) == D(3100)
-
-
-def _del_renglon(client, m, conteo, clave) -> str:
-    """Lo que dice de esa clave la pantalla del conteo, como la abre Tomás."""
-    client.force_login(m.tomas)
-    pagina = client.get(reverse("almacen:conteo", args=[conteo.pk])).text
-    renglon = conteo.renglones.get(insumo__clave=clave)
-    return texto(elemento(pagina, f"#insumo-{renglon.insumo_id}"))
 
 
 def test_el_primero_se_sigue_leyendo_como_el_primero_despues_del_segundo(client):
     m = Cumbres(conectadas=False)
     m.recibe(m.uno, "MAT-ARE", 8)
     primero = m.inventario({"MAT-ARE": "6"})
-    assert "Consumo previo 2 m3" in _del_renglon(client, m, primero, "MAT-ARE")
+    assert "Consumo previo 2 m3" in _en_el_conteo(client, m.tomas, primero)["MAT-ARE"]
     m.compro(m.dos, "MAT-CEM", 50, 210)
     m.conecta_etapa_2()
 
     segundo = m.inventario({"MAT-ARE": "5"}, g=m.dos)
 
-    assert "Consumo previo 2 m3" in _del_renglon(client, m, primero, "MAT-ARE")
-    assert "En menos 1 m3" in _del_renglon(client, m, segundo, "MAT-ARE")  # control
+    assert "Consumo previo 2 m3" in _en_el_conteo(client, m.tomas, primero)["MAT-ARE"]
+    # Control: en el segundo, el mismo faltante sí es un ajuste del almacén.
+    assert "En menos 1 m3" in _en_el_conteo(client, m.tomas, segundo)["MAT-ARE"]
 
 
-def test_lo_que_dice_uno_ya_autorizado_no_lo_cambia_la_que_se_conecta_despues(
+def test_el_segundo_ya_autorizado_dice_lo_mismo_cuando_llega_otra_con_compras_previas(
     client, llega_etapa_2
 ):
     m = llega_etapa_2
     m.compro(m.dos, "MAT-CEM", 50, 210)
     m.conecta_etapa_2()
-    segundo = m.inventario({"MAT-CEM": "26", "MAT-ARE": "9", "MAT-MAL": "5"}, g=m.dos)
-    assert "En más 1 m3" in _del_renglon(client, m, segundo, "MAT-ARE")
+    conteo = m.inventario({"MAT-CEM": "26", "MAT-ARE": "9", "MAT-MAL": "5"}, g=m.dos)
 
-    tercera = m.otra("Cumbres Etapa 3", conectada=False)
-    m.compro(tercera, "MAT-ARE", 40, 310)
+    tercera = arboleda(obra="Cumbres Etapa 3", sufijo="-3")
+    m.compro(tercera, "MAT-ARE", 10, 310)
     comparten(tercera.obra, con=m.uno.obra)
 
-    assert "En más 1 m3" in _del_renglon(client, m, segundo, "MAT-ARE")
-    assert "Sobrante 6 bulto" in _del_renglon(client, m, segundo, "MAT-CEM")  # control
-
-
-def test_las_que_faltan_van_por_su_nombre(m):
-    m.inventario({"MAT-CEM": "5"})
-    for etapa in ("Cumbres Etapa 4", "Cumbres Etapa 3"):
-        m.compro(m.otra(etapa, conectada=True), "MAT-CEM", 50, 210)
-
-    faltan = reparto.faltan(m.uno.obra)
-
-    assert [obra.nombre for obra in faltan] == ["Cumbres Etapa 3", "Cumbres Etapa 4"]
+    dice = _en_el_conteo(client, m.dos.direccion, conteo)
+    assert "Sobrante 6 bulto" in dice["MAT-CEM"]
+    assert "En más 1 m3" in dice["MAT-ARE"]  # Etapa 3, que sí la compró, no entró en este
 
 
 def test_la_que_entro_en_un_inventario_inicial_ya_no_cambia_de_almacen(m):

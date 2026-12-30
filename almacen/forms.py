@@ -9,6 +9,7 @@ from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, llego_menos
 from almacen.unidades import arranca_en
 from cuentas import doble_envio
 from cuentas.listas import en_lista
+from obras.models import Obra
 
 
 def opcion_de_opus(insumo) -> tuple[str, str]:
@@ -213,6 +214,11 @@ class FormularioDeEnvio(doble_envio.ConToken):
         if not any(datos.get(f"cantidad-{insumo.pk}") for insumo in self._insumos):
             raise forms.ValidationError("Escribe cuánto se envía de al menos un insumo.")
         return datos
+
+    def destino(self) -> Obra:
+        """Una obra de las que surte el almacén elegido (tras `is_valid`): con cualquiera,
+        `traspasos.enviar` sabe a cuál va."""
+        return self.cleaned_data["almacen"].sus_ligas[0].obra
 
     def por_enviar(self) -> list[PorEnviar]:
         """Lo que se envía (tras `is_valid`)."""

@@ -1,6 +1,7 @@
 """La división en proporción (`almacen.proporcion`), sin la base, y la del reparto del inventario
-inicial entre las obras (`almacen.reparto.repartir`), que redondea hacia abajo. La del excedente del
-pedido, al más cercano, está en `compras/tests/test_reparto_en_orden.py`."""
+inicial entre las obras (`almacen.reparto.repartir`), que redondea hacia abajo; con más dígitos de
+los de siempre, en `compras/tests/test_inventario_inicial_de_un_almacen_comun.py`. La del excedente
+del pedido, al más cercano, está en `compras/tests/test_reparto_en_orden.py`."""
 
 from decimal import Decimal as D
 
@@ -8,11 +9,7 @@ import pytest
 
 from almacen.proporcion import en_proporcion
 from almacen.reparto import repartir
-from almacen.unidades import a_diez_decimales, hacia_abajo
-
-
-def _diez_hacia_abajo(parte: D) -> D:
-    return hacia_abajo(parte, 10)
+from almacen.unidades import a_diez_decimales
 
 
 def test_cada_obra_se_lleva_su_parte_hacia_abajo_y_la_ultima_el_resto():
@@ -45,14 +42,6 @@ def test_nadie_se_lleva_mas_de_lo_que_queda_aunque_se_redondee_al_mas_cercano():
     partes = en_proporcion(D("0.0000000002"), [D(3), D(3), D(3), D(1)], a_diez_decimales)
 
     assert partes == [D("0.0000000001"), D("0.0000000001"), 0, 0]
-
-
-def test_no_redondea_antes_de_tiempo():
-    """La primera pesa casi todo: su parte de 1 es 0.99…9 con 30 nueves, y con 28 dígitos ya
-    llegaría a 1."""
-    pesos = [D("99999999999999999999.9999999999"), D("0.0000000001")]
-
-    assert en_proporcion(D(1), pesos, _diez_hacia_abajo) == [D("0.9999999999"), D("0.0000000001")]
 
 
 @pytest.mark.parametrize(
