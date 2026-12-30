@@ -133,6 +133,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import models
+from django.db.models import Case, When
 
 from almacen import almacenes, libro
 from avance import capturas
@@ -204,8 +205,9 @@ class Cuadre(libro.Cuadre):
 
 @dataclass(frozen=True)
 class DelInsumoEnLaObra:
-    """Lo de un insumo en una obra del almacén (`insumo`, la ficha que lo representa ante la del
-    reporte): en unidad de Opus, y el importe de lo que tomó, sin IVA."""
+    """Lo de un insumo en una obra del almacén (`insumo`, su ficha en la del reporte o, si no la
+    tiene, en otra de las que ve quien pregunta): en unidad de Opus, y el importe de lo que tomó,
+    sin IVA."""
 
     insumo: Insumo
     obra: Obra
@@ -219,7 +221,8 @@ class DelInsumoEnLaObra:
 class MaterialEntreObras:
     """Lo que se mueve entre las obras de un almacén que surte a varias."""
 
-    renglones: list[DelInsumoEnLaObra]  # por insumo y, en cada uno, la del reporte primero
+    obras: list[Obra]  # aquellas donde quien pregunta ve costos, la del reporte primero
+    renglones: list[DelInsumoEnLaObra]  # por insumo y, en cada uno, en el orden de `obras`
     a_quien_surte: str | None  # el almacén y sus obras; None a quien no ve costos en todas
 
 
@@ -410,6 +413,7 @@ def de_la_obra(
         ),
         material_entre_obras=(
             MaterialEntreObras(
+                a_la_vista,
                 _entre_obras(obra, a_la_vista, al),
                 almacenes.a_quien_surte(obra) if ve_todas else None,
             )
@@ -457,15 +461,24 @@ def _cuadre(obra, al, de_cada_una: dict[Obra, _Consumido]) -> Cuadre:
 
 def _entre_obras(obra, a_la_vista: list[Obra], al) -> list[DelInsumoEnLaObra]:
     """Lo de cada insumo en cada una de `a_la_vista`, por el nombre del insumo y en el orden de
-    ellas."""
+    ellas. Lo nombra la ficha de `obra` o, si no la tiene, la de otra de `a_la_vista`: cómo lo
+    describe una obra que quien pregunta no ve solo sale si ninguna de las suyas tiene la clave (su
+    parte, en partes iguales, del faltante de algo que nadie recibió)."""
     por_par = libro.entre_obras(a_la_vista, al)
     claves = {clave for _, clave in por_par}
-    fichas = almacenes.fichas(obra).filter(clave__in=claves).order_by("descripcion", "clave")
+    de_las_que_ve = Case(When(obra__in=a_la_vista, then=0), default=1)
+    una_por_clave = (
+        almacenes.todas_las_fichas(obra)
+        .filter(clave__in=claves)
+        .order_by("clave", de_las_que_ve, *almacenes.la_que_representa(obra))
+        .distinct("clave")
+    )
+    fichas = Insumo.objects.filter(pk__in=una_por_clave.values("pk"))
     return [
         DelInsumoEnLaObra(
             ficha, suya, del_par.entro, del_par.uso, del_par.tomo, del_par.importe_de_lo_que_tomo
         )
-        for ficha in fichas
+        for ficha in fichas.order_by("descripcion", "clave")
         for suya in a_la_vista
         if (del_par := por_par.get((suya.pk, ficha.clave)))
     ]

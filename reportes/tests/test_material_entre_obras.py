@@ -450,7 +450,10 @@ def test_sin_material_a_esa_fecha_lo_dice(m):
     m.el(MARTES_20)
     html, filas = m.paginas(m.dora, m.uno)
 
-    dice = "Al 20/10/2026 no ha entrado ni salido material del almacén."
+    dice = (
+        "Al 20/10/2026, de los pedidos de Cumbres Etapa 1 y Cumbres Etapa 2 no hay nada recibido "
+        "en el almacén, y en sus partidas no hay nada usado de él."
+    )
     assert dice in texto(elemento(html, "[data-material-entre-obras]"))
     assert _bloque(filas, "Material entre obras")[0][0] == dice
 
