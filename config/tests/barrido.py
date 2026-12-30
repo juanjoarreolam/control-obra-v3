@@ -133,6 +133,10 @@ NO_ALCANZADAS = {
     "almacen:agregar_al_conteo": _SOLO_TRAS_UN_POST,
     "presupuesto:revisar": _SOLO_TRAS_UN_POST,
     "almacen:descartar_conteo": "se ofrece en un conteo abierto; el del mundo ya se envió",
+    "almacen:separar_obra": (
+        "se ofrece en un almacén que surte a varias obras; las del mundo tienen cada una el suyo. "
+        "La vigila almacen/tests/test_catalogo_de_almacenes.py"
+    ),
     "almacen:nuevo_conteo": "no se ofrece mientras haya un conteo por autorizar, como en el mundo",
     "almacen:subida_de_foto": "va en la captura de una salida con su insumo ya elegido",
     "avance:abrir_saldo": "el saldo inicial del mundo ya se abrió y se cerró",

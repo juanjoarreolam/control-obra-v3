@@ -64,6 +64,11 @@ dejó de aplicar tampoco: eso sí es volver a contar.
 diferencias, arma un ajuste por cada una sin aplicarlo y queda por autorizar, con aviso a quienes
 autorizan ajustes; sin diferencias, queda cerrado sin ajustes (no cambia existencias ni costos).
 
+**Abrirlo** toma primero, compartidas, las ligas de las obras de su almacén
+(`almacenes.fijar_obras`), hasta que queda guardado: ninguna obra entra ni sale de un almacén con un
+conteo abierto (`almacen.conexiones`), y así la que se está conectando lo ve o él la ve ya
+conectada.
+
 **Unidad de trabajo** (`libro.unidad_de_trabajo`): después del conteo, contar la abre con el
 insumo del renglón (la regla del ajuste pendiente y lo registrado se leen ya bloqueados);
 terminar y autorizar, con todos los insumos que tienen diferencia (los de sus ajustes), de
@@ -111,7 +116,7 @@ from django.db.models.functions import TruncDate
 from django.urls import reverse
 from django.utils import timezone
 
-from almacen import acceso, ajustes, libro, unidades
+from almacen import acceso, ajustes, almacenes, libro, unidades
 from almacen.ajustes import AjusteRechazado
 from almacen.models import (
     INVENTARIO_INICIAL_HECHO,
@@ -194,13 +199,17 @@ def registrar_precios_previos(fuente: FuenteDePrecios | None) -> FuenteDePrecios
     return anterior
 
 
+@transaction.atomic
 def crear(quien, obra, *, todos: bool = False) -> Conteo:
     """Abre un conteo físico en la obra; con `todos`, un renglón por cada insumo con existencia."""
+    almacenes.fijar_obras([obra])
     return _crear(quien, obra, todos=todos, inicial=False)
 
 
+@transaction.atomic
 def crear_inventario_inicial(quien, obra) -> Conteo:
     """Abre el inventario inicial con todos los insumos que tienen existencia registrada."""
+    almacenes.fijar_obras([obra])
     hecho = Conteo.objects.filter(
         obra=obra, inicial=True, estado__in=INVENTARIO_INICIAL_HECHO
     ).first()

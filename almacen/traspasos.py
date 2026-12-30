@@ -41,12 +41,14 @@ destino un presupuesto con esa clave, la publicación lo toma como suyo. Mientra
 presupuestos vigentes, el renglón se señala (`fuera_de_presupuestos`). Si el destino tiene la
 clave en otra unidad de Opus, el envío se rechaza: no hay cómo convertir lo que llega.
 
-**Candados** (ADR 0010): enviar aparta su token, que no entra a ese orden, y abre la unidad de
-trabajo del almacén con los insumos del origen y los que ya existen en el destino, todos de
-entrada y por pk (la unidad de Opus del destino se compara con su fila ya bloqueada); las altas en
-el destino se crean al final, por clave, para que dos envíos que dan de alta las mismas claves no
-se esperen uno al otro. Recibir bloquea el traspaso y luego abre la unidad con los insumos del
-destino que llegaron.
+**Candados** (ADR 0010): enviar aparta su token, que no entra a ese orden, y toma compartidas las
+ligas de las obras de los dos almacenes (`almacenes.fijar_obras`): un traspaso en camino ata a su
+destino, que aún no tiene ningún movimiento (`almacen.conexiones`). Luego abre la unidad de trabajo
+del almacén con los insumos del origen y los que ya existen en el destino, todos de entrada y por pk
+(la unidad de Opus del destino se compara con su fila ya bloqueada); las altas en el destino se
+crean al final, por clave, para que dos envíos que dan de alta las mismas claves no se esperen uno
+al otro. Recibir bloquea el traspaso y luego abre la unidad con los insumos del destino que
+llegaron.
 """
 
 from dataclasses import dataclass
@@ -57,7 +59,7 @@ from django.db.models import Exists, F, OuterRef, Q, QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
-from almacen import libro, unidades
+from almacen import almacenes, libro, unidades
 from almacen.acceso import ALMACEN
 from almacen.cifras import exacta
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso, UnidadDeCompra
@@ -99,6 +101,7 @@ def enviar(
     `doble_envio.YaSeEnvio` sin enviar nada, y si lo apartó otro, `doble_envio.Caduco`. Un
     rechazo deshace lo apartado. Sin token no aparta nada."""
     doble_envio.apartar(token, formulario_del_envio(origen), quien)
+    almacenes.fijar_obras([origen, destino])
     _validar_envio(origen, destino, renglones)
     claves = [renglon.insumo.clave for renglon in renglones]
     ya_estan = list(Insumo.objects.filter(obra=destino, clave__in=claves))

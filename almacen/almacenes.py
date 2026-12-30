@@ -7,7 +7,18 @@
                                           # hace nada
     nombre_libre(nombre) -> str           # él, o «X (2)», «X (3)»… si otro almacén ya lo tiene
     representa(obra, insumo) -> Insumo | None  # la ficha de su clave ante la obra; solo lee
+    con_historia(obras) -> {obra_pk}      # las que ya no pueden cambiar de almacén
+    nuevo(nombre) -> Almacen              # con ese nombre o el siguiente libre; aún sin obras
+    mover(obra, almacen)                  # le cambia la liga; borra el que se quedó sin obras
+    seguir_a_su_obra(almacen, anterior, nuevo)  # el nombre del almacén sigue al de su única obra
+
     fijar(insumos) -> {insumo_pk: (almacen_pk, clave)}  # con sus ligas y fichas tomadas
+    fijar_obras(obras) -> {obra_pk: almacen_pk}  # con las ligas de todo su almacén tomadas
+    bloquear(almacenes) -> [Almacen]      # tomados por pk y releídos; el que ya no existe no sale
+    tomar_el_de(obra) -> Almacen          # tomado, y sigue siendo el de la obra
+    tomar_las_ligas(almacenes) -> [ObraDelAlmacen]  # en exclusiva, para cambiarlas
+
+Conectar, separar y renombrar, con sus reglas y su historial, son de `almacen.conexiones`.
 
 Toda obra tiene exactamente un almacén y nace con el suyo, con su nombre (`al_nacer_una_obra`, la
 señal de `Obra` que conecta `AlmacenConfig`). A la que llega sin él (creada con `bulk_create`, o
@@ -19,21 +30,40 @@ el costo de Opus de una clave en ella. Lo que comparten las obras de un almacén
 la clave, no la ficha. **La que representa** a una clave ante una obra es la de esa obra; si no la
 tiene, la de pk menor entre las obras de su almacén. El libro usa la misma regla al leer.
 
+**La historia de una obra** es lo que la ata a su almacén: un movimiento suyo o de una ficha suya,
+un traspaso con ella o que vaya a entrar por una ficha suya, un conteo, un ajuste. Con ella ya no se
+conecta a otro ni se separa, porque lo suyo se mezcló con lo de las demás (`con_historia`).
+
 **Candados** (ADR 0010, enmienda del 2026-12-29). `fijar` es el primer paso de la unidad de trabajo
 del almacén (`libro.unidad_de_trabajo`): toma **compartidas** (`FOR SHARE`) la liga de la obra de
 cada insumo y su ficha, así que nadie cambia de almacén a la obra ni la unidad de Opus de la ficha
-mientras se opera, y dos movimientos no se esperan ahí. No importa `almacen.libro`: el libro lo
-importa a él.
+mientras se opera, y dos movimientos no se esperan ahí. Lo que depende del almacén sin mover nada
+suyo todavía (abrir un conteo, el destino de un traspaso) llama a `fijar_obras` antes de lo demás.
+Quien cambia un `Almacen` o quién lo comparte toma primero su fila (`bloquear`, `tomar_el_de`),
+siempre con `FOR NO KEY UPDATE`, y luego, si cambia ligas, todas las de esos almacenes
+(`tomar_las_ligas`): con ellas en la mano nadie opera en ellos. No importa `almacen.libro`: el libro
+lo importa a él.
 """
 
-from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, Q, When
+import re
+from collections.abc import Callable
 
-from almacen.models import Almacen, ObraDelAlmacen
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Case, Exists, OuterRef, Q, When
+
+from almacen.models import (
+    Ajuste,
+    Almacen,
+    Conteo,
+    Movimiento,
+    ObraDelAlmacen,
+    RenglonDeTraspaso,
+    Traspaso,
+)
 from obras.models import Obra
 from presupuesto.models import Insumo
 
-_INTENTOS = 10  # de dar un almacén, si otro va tomando el nombre libre
+_INTENTOS = 10  # de repetir lo que otro cambió mientras tanto: el nombre libre, la liga de la obra
 
 
 def de(obra) -> Almacen:
@@ -73,16 +103,77 @@ def dar_a(obras) -> None:
                     raise
 
 
-def nombre_libre(nombre: str) -> str:
-    """`nombre` o, si ya lo tiene un almacén, el primero libre de «nombre (2)», «nombre (3)»…"""
-    ocupados = set(
-        Almacen.objects.filter(nombre__startswith=nombre).values_list("nombre", flat=True)
-    )
+def nombre_libre(nombre: str, *, salvo: Almacen | None = None) -> str:
+    """`nombre` o, si ya lo tiene un almacén (sin contar `salvo`), el primero libre de
+    «nombre (2)», «nombre (3)»…"""
+    los_demas = Almacen.objects.exclude(pk=salvo.pk) if salvo else Almacen.objects.all()
+    ocupados = set(los_demas.filter(nombre__startswith=nombre).values_list("nombre", flat=True))
     libre, n = nombre, 1
     while libre in ocupados:
         n += 1
         libre = f"{nombre} ({n})"
     return libre
+
+
+def con_historia(obras) -> set[int]:
+    """De esas obras, las que ya no pueden cambiar de almacén (su pk). Es historia de una obra:
+
+    - un movimiento suyo o de una ficha suya, aunque no sea de ninguna obra (un ajuste, un
+      traspaso): si se fuera, esa existencia podría quedarse sin ficha que la represente;
+    - un traspaso que envió o le enviaron, en cualquier estado, o uno que vaya a entrar por una
+      ficha suya: al recibirlo entra al almacén que tenga entonces la obra de esa ficha;
+    - un conteo abierto desde ella, también rechazado, y un ajuste de una ficha suya.
+
+    El presupuesto, las requisiciones, los pedidos sin recibir y las compras previas no lo son. Vale
+    lo que dure la transacción si las ligas de su almacén ya están tomadas."""
+    la_obra = OuterRef("pk")
+    con_algo = (
+        Exists(Movimiento.objects.filter(obra=la_obra))
+        | Exists(Movimiento.objects.filter(insumo__obra=la_obra))
+        | Exists(Traspaso.objects.filter(origen=la_obra))
+        | Exists(Traspaso.objects.filter(destino=la_obra))
+        | Exists(RenglonDeTraspaso.objects.filter(insumo_destino__obra=la_obra))
+        | Exists(Conteo.objects.filter(obra=la_obra))
+        | Exists(Ajuste.objects.filter(insumo__obra=la_obra))
+    )
+    pks = [obra.pk for obra in obras]
+    return set(Obra.objects.filter(con_algo, pk__in=pks).order_by().values_list("pk", flat=True))
+
+
+def nuevo(nombre: str) -> Almacen:
+    """Un almacén con ese nombre o, si otro ya lo tiene, el siguiente libre. Aún no surte a nadie:
+    quien lo pide le pone su obra en la misma transacción (`mover`)."""
+    return _con_nombre_libre(nombre, lambda libre: Almacen.objects.create(nombre=libre))
+
+
+def mover(obra, almacen: Almacen) -> None:
+    """Pasa la obra a ese almacén y, si el que tenía se quedó sin obras, lo borra con sus
+    existencias, que no tienen movimientos: una obra con historia no se mueve, y eso lo pregunta
+    antes quien llama. Pide los dos almacenes y sus ligas ya tomados (`bloquear`,
+    `tomar_las_ligas`)."""
+    liga = ObraDelAlmacen.objects.select_related("almacen").get(obra=obra)
+    anterior = liga.almacen
+    liga.almacen = almacen
+    liga.save(update_fields=["almacen"])
+    if not anterior.surte.exists():
+        anterior.existencias.all().delete()
+        anterior.delete()
+
+
+def seguir_a_su_obra(almacen: Almacen, anterior: str, nuevo: str) -> None:
+    """La obra que se llamaba `anterior` ahora se llama `nuevo`: su almacén toma el nombre nuevo (o
+    el siguiente libre) si la surte solo a ella y todavía se llama como ella, con o sin
+    su número. El que comparte, o al que ya le pusieron otro nombre, conserva el suyo. Pide el
+    almacén ya tomado (`tomar_el_de`)."""
+    como_ella = re.fullmatch(rf"{re.escape(anterior)}( \(\d+\))?", almacen.nombre)
+    if not como_ella or almacen.surte.count() != 1:
+        return
+
+    def lo_toma(libre: str) -> None:
+        almacen.nombre = libre
+        almacen.save(update_fields=["nombre"])
+
+    _con_nombre_libre(nuevo, lo_toma, salvo=almacen)
 
 
 def representa(obra, insumo) -> Insumo | None:
@@ -119,6 +210,66 @@ def fijar(insumos) -> dict[int, tuple[int, str]]:
     return fijados
 
 
+def fijar_obras(obras) -> dict[int, int]:
+    """El almacén (pk) de cada obra que surten los almacenes de `obras`, con sus ligas tomadas en
+    `FOR SHARE` hasta el fin de la transacción, por obra: mientras tanto nadie entra a esos
+    almacenes ni sale de ellos, y dos operaciones no se esperan ahí. La llama antes de lo demás
+    quien depende de ellos y no lo cubre la unidad de trabajo: abrir un conteo, enviar un traspaso.
+
+    Si el reparto cambió mientras esperaba, suelta lo tomado (deshace su punto de guardado) y
+    repite: así nunca pide una liga con otra posterior en la mano. Como `fijar`, truena sin
+    transacción."""
+    if not connection.in_atomic_block:
+        raise RuntimeError("almacenes.fijar_obras toma candados: va dentro de una transacción.")
+    pks = {obra.pk for obra in obras}
+    if not pks:
+        return {}
+    for _ in range(_INTENTOS):
+        punto = transaction.savepoint_create()
+        tomadas = _fijar_obras(pks)
+        if pks <= tomadas.keys() and tomadas == _reparto(pks):
+            transaction.savepoint_commit(punto)
+            return tomadas
+        transaction.savepoint_rollback(punto)
+        if faltan := pks - tomadas.keys():
+            dar_a(Obra.objects.filter(pk__in=faltan).order_by("pk"))
+    raise RuntimeError(f"Las obras {sorted(pks)} no existen o no dejan de cambiar de almacén.")
+
+
+def bloquear(almacenes) -> list[Almacen]:
+    """Toma esos almacenes, por pk, hasta el fin de la transacción, y los devuelve releídos. El que
+    se borró mientras esperaba no sale: quien llama lo revisa. Con `FOR NO KEY UPDATE`, también para
+    renombrarlos: no detiene a quien da de alta algo con llave a ellos (ADR 0010)."""
+    pks = {almacen.pk for almacen in almacenes}
+    tomados = Almacen.objects.select_for_update(no_key=True, of=("self",))
+    return list(tomados.filter(pk__in=pks).order_by("pk"))
+
+
+def tomar_el_de(obra) -> Almacen:
+    """El almacén que surte a la obra, tomado (`bloquear`) y releído. Mientras esperaba, otro pudo
+    pasar la obra a un almacén distinto y borrar el que se esperaba: por eso, ya con él, vuelve a
+    leer la liga y, si ya no es ese, lo suelta (deshace su punto de guardado) y repite. Así nunca
+    pide un segundo almacén con el primero en la mano. Con el almacén de hoy tomado, nadie mueve la
+    obra."""
+    for _ in range(_INTENTOS):
+        esperado = de(obra)
+        punto = transaction.savepoint_create()
+        tomados = bloquear([esperado])
+        if tomados and _el_de(obra) == esperado:
+            transaction.savepoint_commit(punto)
+            return tomados[0]
+        transaction.savepoint_rollback(punto)
+    raise RuntimeError(f"La obra {obra.pk} no deja de cambiar de almacén.")
+
+
+def tomar_las_ligas(almacenes) -> list[ObraDelAlmacen]:
+    """Todas las ligas de esos almacenes, en exclusiva y por obra: espera a quien opera en ellos y,
+    hasta el fin de la transacción, nadie empieza. Pide los almacenes ya tomados (`bloquear`), con
+    lo que nadie más cambia cuáles son. No toma las obras."""
+    ligas = ObraDelAlmacen.objects.select_for_update(no_key=True, of=("self",))
+    return list(ligas.filter(almacen__in=almacenes).order_by("obra_id"))
+
+
 def al_nacer_una_obra(sender, instance, created, raw, **_) -> None:
     """La señal (`post_save` de `Obra`): la obra nueva nace con su almacén. `raw` es una carga de
     datos, que trae los suyos."""
@@ -128,6 +279,42 @@ def al_nacer_una_obra(sender, instance, created, raw, **_) -> None:
 
 def _el_de(obra) -> Almacen | None:
     return Almacen.objects.filter(surte__obra=obra).first()
+
+
+def _con_nombre_libre[T](nombre: str, guarda: Callable[[str], T], *, salvo=None) -> T:
+    """Lo que devuelve `guarda` con el nombre libre; si otro lo tomó mientras tanto, con el
+    siguiente."""
+    for intento in range(1, _INTENTOS + 1):
+        try:
+            with transaction.atomic():
+                return guarda(nombre_libre(nombre, salvo=salvo))
+        except IntegrityError:
+            if intento == _INTENTOS:
+                raise
+
+
+def _reparto(pks) -> dict[int, int]:
+    """El almacén de cada obra que surten los de esas obras, como está ahora."""
+    los_suyos = ObraDelAlmacen.objects.filter(obra__in=pks).values("almacen")
+    ligas = ObraDelAlmacen.objects.filter(almacen__in=los_suyos).order_by()
+    return dict(ligas.values_list("obra_id", "almacen_id"))
+
+
+def _fijar_obras(pks) -> dict[int, int]:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT liga.obra_id, liga.almacen_id
+            FROM almacen_obradelalmacen liga
+            WHERE liga.almacen_id IN (
+                SELECT suya.almacen_id FROM almacen_obradelalmacen suya WHERE suya.obra_id = ANY(%s)
+            )
+            ORDER BY liga.obra_id
+            FOR SHARE OF liga
+            """,
+            [sorted(pks)],
+        )
+        return dict(cursor.fetchall())
 
 
 def _fijar(pks) -> dict[int, tuple[int, str]]:

@@ -63,7 +63,10 @@ class AlmacenConfig(AppConfig):
         # `obras` tampoco lo conoce: la obra nueva nace con su almacén.
         from django.db.models.signals import post_save
 
-        from almacen.almacenes import al_nacer_una_obra
+        from almacen.almacenes import al_nacer_una_obra, seguir_a_su_obra, tomar_el_de
         from obras.models import Obra
+        from obras.parametros import registrar_al_renombrar
 
         post_save.connect(al_nacer_una_obra, sender=Obra, dispatch_uid="almacen_al_nacer_una_obra")
+        # …y mientras la surte solo a ella, se llama como ella.
+        registrar_al_renombrar("almacén", tomar_el_de, seguir_a_su_obra)
