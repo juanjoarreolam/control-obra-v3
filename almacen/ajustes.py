@@ -18,7 +18,8 @@ se almacena o ya tiene existencia.
 
 Para `almacen.conteos` (los ajustes de un conteo se autorizan con él, no sueltos):
 `aplicar(quien, ajuste, *, costo_de_sobrante=None)`, `resolver(...)`,
-`exigir_sin_pendientes(trabajo, insumos)` y `exigir_que_pase_por_el_almacen(insumo, error)`.
+`exigir_sin_pendientes(trabajo, insumos)`, `exigir_que_pase_por_el_almacen(insumo, error)` y
+`en_el_historial(obras)`.
 
 **Qué se ajusta y se cuenta**: el insumo que se almacena (`presupuesto.models.se_compra`) o el
 que ya tiene existencia, aunque su tipo de recurso haya cambiado al publicar una versión: si no,
@@ -64,7 +65,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from almacen import almacenes, libro, unidades
-from almacen.acceso import AJUSTES
+from almacen.acceso import AJUSTES, puede_en_alguna
 from almacen.cifras import exacta
 from almacen.models import (
     CONTEOS_ABIERTOS,
@@ -77,7 +78,7 @@ from almacen.models import (
 )
 from cuentas import historial
 from cuentas.acciones import Accion
-from cuentas.permisos import puede
+from cuentas.listas import en_lista
 from obras import avisos
 from presupuesto.models import se_compra
 
@@ -103,9 +104,9 @@ def exigir_que_pase_por_el_almacen(
 
 def por_el_conteo(insumo) -> str:
     """Por qué hoy no se solicita un ajuste suelto de `insumo`: su clave está en un conteo abierto
-    del almacén, lo haya abierto la obra que sea. El que
-    se está capturando se corrige ahí; el ya enviado no se edita, así que se espera a que lo
-    autoricen o lo rechacen. Vacío si no está en ninguno."""
+    del almacén, lo haya abierto la obra que sea. El que se está capturando se corrige ahí; el ya
+    enviado no se edita, así que se espera a que lo autoricen o lo rechacen. Vacío si no está en
+    ninguno."""
     renglon = (
         RenglonDeConteo.objects.filter(
             insumo__in=almacenes.las_mismas([insumo]), conteo__estado__in=CONTEOS_ABIERTOS
@@ -199,17 +200,19 @@ def autorizar(quien, ajuste: Ajuste) -> None:
     _exigir_por_autorizar(quien, ajuste)
     movimiento = aplicar(quien, ajuste)
     resolver(quien, ajuste, EstadoDeAjuste.AUTORIZADO)
+    obras = almacenes.las_de_su_almacen(ajuste.insumo.obra)
+    de_quienes, en_el_detalle = en_el_historial(obras)
     historial.registrar(
         quien,
-        f"Autorizó el {ajuste} en {ajuste.insumo.obra} ({ajuste.get_motivo_display().lower()}).",
+        f"Autorizó el {ajuste} en {de_quienes} ({ajuste.get_motivo_display().lower()}).",
         detalle={
             "ajuste": ajuste.pk,
-            "obra": ajuste.insumo.obra_id,
+            **en_el_detalle,
             "importe": str(_importe(movimiento.cantidad, movimiento.costo_unitario)),
         },
     )
     avisos.avisar_en(
-        almacenes.las_de_su_almacen(ajuste.insumo.obra),
+        obras,
         f"{quien} autorizó tu {ajuste}.",
         a=[ajuste.solicitado_por],
         de=quien,
@@ -225,19 +228,31 @@ def rechazar(quien, ajuste: Ajuste, motivo: str) -> None:
     motivo = _motivo(motivo)
     _exigir_por_autorizar(quien, ajuste)
     resolver(quien, ajuste, EstadoDeAjuste.RECHAZADO, motivo)
+    obras = almacenes.las_de_su_almacen(ajuste.insumo.obra)
+    de_quienes, en_el_detalle = en_el_historial(obras)
     historial.registrar(
         quien,
-        f"Rechazó el {ajuste} en {ajuste.insumo.obra}: {motivo}",
-        detalle={"ajuste": ajuste.pk, "obra": ajuste.insumo.obra_id},
+        f"Rechazó el {ajuste} en {de_quienes}: {motivo}",
+        detalle={"ajuste": ajuste.pk, **en_el_detalle},
     )
     avisos.avisar_en(
-        almacenes.las_de_su_almacen(ajuste.insumo.obra),
+        obras,
         f"{quien} rechazó tu {ajuste}: {motivo}",
         a=[ajuste.solicitado_por],
         de=quien,
         enlace=partial(enlace, ajuste),
         abre=AJUSTES.abre,
     )
+
+
+def en_el_historial(obras: list) -> tuple[str, dict]:
+    """De qué obras es un ajuste o un conteo en el historial de cambios: de todas las que surte su
+    almacén (`obras`, de `almacenes.las_de_su_almacen`), porque mueve la existencia de todas. Sus
+    nombres, para la frase, y su detalle: `obra`, la suya, y `obras`, todas, si son varias."""
+    detalle = {"obra": obras[0].pk}
+    if len(obras) > 1:
+        detalle["obras"] = [obra.pk for obra in obras]
+    return en_lista([str(obra) for obra in obras]), detalle
 
 
 def aplicar(quien, ajuste: Ajuste, *, costo_de_sobrante=None) -> Movimiento:
@@ -318,10 +333,7 @@ def le_toca_autorizar(usuario, ajuste: Ajuste, *, obras=None) -> bool:
     alguna. La pregunta del dominio y de la pantalla. `obras`: las de su almacén, si ya se leyeron
     (una bandeja las lee una vez para todos)."""
     obras = obras or almacenes.las_de_su_almacen(ajuste.insumo.obra)
-    return any(
-        puede(usuario, Accion.AUTORIZAR_AJUSTES, obra, autor=ajuste.solicitado_por)
-        for obra in obras
-    )
+    return puede_en_alguna(usuario, Accion.AUTORIZAR_AJUSTES, obras, autor=ajuste.solicitado_por)
 
 
 def exigir_sin_pendientes(trabajo: libro.UnidadDeTrabajo, insumos) -> None:
