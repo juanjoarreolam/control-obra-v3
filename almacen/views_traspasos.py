@@ -20,14 +20,13 @@ from django.forms import BoundField
 from django.shortcuts import get_object_or_404, redirect, render
 
 from almacen import almacenes, libro, otra_unidad, topes, traspasos, unidades
-from almacen.acceso import ALMACEN, su_obra
+from almacen.acceso import ALMACEN, puede_en_alguna, su_obra
 from almacen.cifras import cifra
 from almacen.forms import FormularioDeEnvio, FormularioDeRecepcionDeTraspaso
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso
 from cuentas import doble_envio, enviados
 from cuentas.acciones import Accion
 from cuentas.listas import en_lista
-from cuentas.permisos import puede
 from obras.familias import Regla
 from obras.models import Obra
 from presupuesto.models import Insumo
@@ -41,7 +40,7 @@ def lista(request, obra_pk):
     contexto = {
         "obra": obra,
         "almacen": almacenes.de(obra),
-        "almacen_comun": almacenes.a_quien_surte(obra),
+        "a_quien_surte": almacenes.a_quien_surte(obra),
         "en_transito": [t for t in todos if t.en_transito],
         "recibidos": [t for t in todos if not t.en_transito],
         "envia": edita,
@@ -93,7 +92,7 @@ def enviar(request, obra_pk):
                 traspaso = traspasos.enviar(
                     request.user,
                     origen,
-                    form.cleaned_data["almacen"].sus_ligas[0].obra,
+                    form.destino(),
                     form.por_enviar(),
                     nota=form.cleaned_data["nota"],
                     token=form.cleaned_data["token"],
@@ -127,7 +126,7 @@ def enviar(request, obra_pk):
     ]
     contexto = {
         "obra": origen,
-        "almacen_comun": almacenes.de(origen) if almacenes.comparte(origen) else "",
+        "almacen_comun": almacenes.de(origen) if almacenes.comparte(origen) else None,
         "form": form,
         "filas": filas,
         "da_de_alta_unidades": any(enlaces.values()),
@@ -189,7 +188,7 @@ def traspaso(request, pk):
     del_origen, del_destino = traspasos.sus_obras(elegido)
     obra = _por_que_obra(request, ALMACEN.quien_abre, [*del_destino, *del_origen])
     recibe_en = _la_suya(request, ALMACEN.quien_edita, del_destino)
-    renglones = _renglones(request.user, elegido)
+    renglones = _renglones(request.user, elegido, [*del_origen, *del_destino])
     contexto = {
         "obra": obra,
         "traspaso": elegido,
@@ -209,12 +208,12 @@ def traspaso(request, pk):
 
 def recibir(request, pk):
     elegido = _traspaso(pk)
-    _, del_destino = traspasos.sus_obras(elegido)
+    del_origen, del_destino = traspasos.sus_obras(elegido)
     obra = _por_que_obra(request, ALMACEN.quien_edita, del_destino)
     if not elegido.en_transito:
         messages.info(request, f"El {elegido} ya se recibió.")
         return redirect(traspasos.enlace(elegido.pk, obra))
-    renglones = _renglones(request.user, elegido)
+    renglones = _renglones(request.user, elegido, [*del_origen, *del_destino])
     form = FormularioDeRecepcionDeTraspaso(
         request.POST or None, renglones=[r.renglon for r in renglones]
     )
@@ -269,9 +268,9 @@ def _traspaso(pk) -> Traspaso:
     )
 
 
-def _renglones(usuario, elegido: Traspaso) -> list[_Renglon]:
-    del_origen, del_destino = traspasos.sus_obras(elegido)
-    ve_costos = any(puede(usuario, Accion.VER_COSTOS, o) for o in (*del_origen, *del_destino))
+def _renglones(usuario, elegido: Traspaso, obras: list[Obra]) -> list[_Renglon]:
+    """`obras`: las de sus dos almacenes; con ver costos en una, van sus costos."""
+    ve_costos = puede_en_alguna(usuario, Accion.VER_COSTOS, obras)
     fuera = traspasos.fuera_de_presupuestos(elegido)
     filas = []
     for renglon in traspasos.renglones(elegido):

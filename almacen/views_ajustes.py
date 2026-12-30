@@ -51,7 +51,6 @@ from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.listas import en_lista
 from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
-from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto.buscar_insumos import que_casan
 from presupuesto.models import Insumo, que_se_compran
@@ -86,7 +85,7 @@ def ajustes_de_la_obra(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     solicita = AJUSTES.exigir(request.user, obra)
     obras = almacenes.las_de_su_almacen(obra)
-    ve_costos = _ve_costos(request.user, obras)
+    ve_costos = acceso.puede_en_alguna(request.user, Accion.VER_COSTOS, obras)
     sueltos = Ajuste.objects.filter(insumo__obra__in=obras, conteo=None).select_related(
         "insumo", "solicitado_por", "resuelto_por"
     )
@@ -103,7 +102,7 @@ def ajustes_de_la_obra(request, obra_pk):
     abierto = conteos.abierto(obra)
     contexto = {
         "obra": obra,
-        "almacen_comun": almacenes.a_quien_surte(obra),
+        "a_quien_surte": almacenes.a_quien_surte(obra),
         "solicita": solicita,
         "abierto": abierto,
         "enlace_del_abierto": conteos.enlace(abierto, obra) if abierto else "",
@@ -360,7 +359,8 @@ def _pantalla(
         elegidas=elegidas,
     )
     enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
-    ve_costos = _ve_costos(request.user, almacenes.las_de_su_almacen(obra))
+    del_almacen = almacenes.las_de_su_almacen(obra)
+    ve_costos = acceso.puede_en_alguna(request.user, Accion.VER_COSTOS, del_almacen)
     hechos = {a.insumo_id: a for a in conteo.ajustes.select_related("insumo")}
     reparte = reparto.de(conteo) if conteo.inicial else None
     importes = conteos.importes(conteo) if ve_costos and hechos else None
@@ -387,7 +387,7 @@ def _pantalla(
     volver, volver_a = _volver(conteo, obra, request.user)
     contexto = {
         "obra": obra,
-        "almacen_comun": almacenes.a_quien_surte(obra),
+        "a_quien_surte": almacenes.a_quien_surte(obra),
         "conteo": conteo,
         "reparte": reparte,
         "por_quienes": en_lista([str(o) for o in reparte.entran]) if reparte else "",
@@ -682,11 +682,6 @@ def _fila(usuario, ajuste: Ajuste, importes: dict, obras: list[Obra]) -> _Ajuste
     autoriza = ajustes.le_toca_autorizar(usuario, ajuste, obras=obras)
     por_la_obra = acceso.por_la_obra(obras[0], ajuste.insumo.obra_id)
     return _Ajuste(ajuste, importes.get(ajuste.pk), autoriza, por_la_obra)
-
-
-def _ve_costos(usuario, obras: list[Obra]) -> bool:
-    """¿Ve los importes de lo que es de todo el almacén? Basta ver costos en una de sus obras."""
-    return any(puede(usuario, Accion.VER_COSTOS, obra) for obra in obras)
 
 
 def _los_recientes(consulta) -> tuple[list, bool]:

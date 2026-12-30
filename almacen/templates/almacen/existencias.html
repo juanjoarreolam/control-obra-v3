@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load rotulos %}
 
 {% block titulo %}Existencias · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -20,13 +19,7 @@
 
   <div class="titulo">
     <h1>Existencias</h1>
-    {% if almacen_comun %}
-      {% comment %}Es lo de todas sus obras: el rótulo «De toda la obra…» se quedaría corto.{% endcomment %}
-      <p class="titulo__meta" data-de-que-almacen><span>{{ almacen_comun }}</span></p>
-    {% else %}
-      {% de_toda_la_obra obra %}
-      <p class="titulo__meta" data-de-que-almacen><span>Almacén de {{ obra.nombre }}</span></p>
-    {% endif %}
+    {% include "almacen/_de_que_almacen.html" with con_rotulo=True %}
     {% if inicial_hecho %}
       <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{{ enlace_del_inicial }}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
@@ -46,12 +39,12 @@
         {% elif inicial %}
           <button type="submit" class="boton boton--secundario">Seguir el inventario inicial</button>
         {% else %}
-          <span>¿La obra ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
+          <span>¿{% if a_quien_surte %}Alguna de las obras que surte{% else %}La obra{% endif %} ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
           <button type="submit" class="boton boton--secundario">Hacer el inventario inicial</button>
         {% endif %}
       </form>
     {% elif inicial and not inicial_hecho %}
-      <p class="tenue"><a href="{{ enlace_del_inicial }}">El inventario inicial se está capturando.</a></p>
+      <p class="tenue" data-inventario-inicial><a href="{{ enlace_del_inicial }}">El inventario inicial se está capturando.</a></p>
     {% endif %}
   {% endif %}
 

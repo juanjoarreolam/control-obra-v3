@@ -21,12 +21,7 @@
 
   <div class="titulo">
     <h1>Ajustes de inventario</h1>
-    {% if almacen_comun %}
-      {% comment %}Son de todas sus obras: el rótulo «De toda la obra…» se quedaría corto.{% endcomment %}
-      <p class="titulo__meta" data-de-que-almacen><span>{{ almacen_comun }}</span></p>
-    {% else %}
-      {% de_toda_la_obra obra %}
-    {% endif %}
+    {% if a_quien_surte %}{% include "almacen/_de_que_almacen.html" %}{% else %}{% de_toda_la_obra obra %}{% endif %}
     <p class="tenue">Un ajuste no cambia las existencias hasta que se autoriza. Un conteo físico arma un ajuste por cada diferencia y se autoriza completo.</p>
   </div>
 
