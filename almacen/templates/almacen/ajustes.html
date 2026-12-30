@@ -45,7 +45,7 @@
           </thead>
           <tbody>
             <tr>
-              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' abierto.pk %}{% if abierto.obra_id != obra.pk %}?obra={{ obra.pk }}{% endif %}">{{ abierto|capfirst }}</a></td>
+              <td class="celda--titulo"><a class="folio" href="{{ enlace_del_abierto }}">{{ abierto|capfirst }}</a></td>
               <td class="celda--estado"><span class="etiqueta etiqueta--{{ abierto.estado }}">{{ abierto.get_estado_display }}</span></td>
             </tr>
           </tbody>
@@ -133,9 +133,9 @@
             </tr>
           </thead>
           <tbody>
-            {% for c in conteos %}
+            {% for c, enlace in conteos %}
               <tr data-conteo="{{ c.pk }}">
-                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}{% if c.obra_id != obra.pk %}?obra={{ obra.pk }}{% endif %}">{{ c|capfirst }}</a></td>
+                <td class="celda--titulo"><a class="folio" href="{{ enlace }}">{{ c|capfirst }}</a></td>
                 <td class="celda--estado"><span class="etiqueta etiqueta--{{ c.estado }}">{{ c.get_estado_display }}</span></td>
               </tr>
             {% endfor %}

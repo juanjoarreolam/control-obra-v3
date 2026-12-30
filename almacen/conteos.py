@@ -567,7 +567,7 @@ def enlace(conteo: Conteo, obra=None) -> str:
     menú y a la que regresa. La dirección solo la dice si no es la del conteo; sin ella, la pantalla
     va por la primera que abra quien la pide (`acceso.su_obra`)."""
     liga = reverse("almacen:conteo", args=[conteo.pk])
-    return liga if obra is None or obra.pk == conteo.obra_id else f"{liga}?obra={obra.pk}"
+    return liga if obra is None else liga + acceso.por_la_obra(obra, conteo.obra_id)
 
 
 def _con_diferencia(conteo: Conteo) -> list[RenglonDeConteo]:
