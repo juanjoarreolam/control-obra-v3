@@ -95,6 +95,27 @@ def test_cemento_y_arena_en_distinto_orden_desde_dos_obras_terminan_las_dos(
     assert Existencia.objects.count() == 2
 
 
+def test_las_claves_nuevas_en_distinto_orden_se_dan_de_alta_sin_trabarse(cumbres):
+    """Las dos se cruzan en el alta: la prueba tiene sin confirmar la existencia de la arena, la
+    clave de en medio, y ninguna pasa de ahí. Dadas de alta en el orden en que llegan, cada una
+    tendría la clave que le falta a la otra."""
+    uno, dos = cumbres
+    claves = ("EQ-REV", "MAT-ARE", "MAT-CEM")
+    del_uno, del_dos = ([etapa.insumo(clave) for clave in claves] for etapa in cumbres)
+
+    with transaction.atomic():
+        Existencia.objects.create(almacen=almacenes.de(uno.obra), clave="MAT-ARE")
+        primera = hilos.en_otro_hilo(_entran(uno.almacenista, "3", *del_uno))
+        hilos.esperan_un_candado(1)
+        segunda = hilos.en_otro_hilo(_entran(dos.almacenista, "4", *reversed(del_dos)))
+        hilos.esperan_un_candado(2)
+        transaction.set_rollback(True)  # las dos la dan de alta ellas
+
+    primera.resultado()
+    segunda.resultado()
+    assert libro.existencias(uno.obra) == {insumo.pk: 7 for insumo in del_uno}
+
+
 def test_sin_detener_a_nadie_muchas_operaciones_cruzadas_terminan_todas(cumbres):
     """Sin la ventana abierta a mano: ocho a la vez, en los dos órdenes y desde las dos obras."""
     uno, dos = cumbres
@@ -223,16 +244,22 @@ def test_renombrar_un_almacen_no_espera_a_quien_da_de_alta_algo_con_llave_a_el()
     assert cumbres.nombre == "Bodega Cumbres"
 
 
-def test_dos_que_le_dan_su_almacen_a_la_misma_obra_le_dan_uno():
+def test_los_que_esperan_a_quien_le_da_su_almacen_a_la_obra_usan_ese():
+    """Otro se lo está dando y no ha confirmado: los tres que llegan van a darle uno con el mismo
+    nombre, esperan, y al confirmarse el primero mueven ese, sin dejar otro suelto."""
     (torre_arce,) = Obra.objects.bulk_create(  # sin la señal
         [Obra(nombre="Torre Arce", fecha_de_corte="2026-10-01", umbral_de_autorizacion=D("1"))]
     )
     cemento = _insumo(torre_arce)
     quien = crear_usuario("almacenista")
 
-    for hilo in hilos.a_la_vez(*[_entran(quien, "2", cemento)] * 4):
-        hilo.resultado()
+    with transaction.atomic():
+        almacenes.dar_a([torre_arce])
+        entradas = hilos.a_la_vez(*[_entran(quien, "2", cemento)] * 3)
+        hilos.esperan_un_candado(3)
 
-    assert libro.existencia(cemento) == 8
+    for entrada in entradas:
+        entrada.resultado()
+    assert libro.existencia(cemento) == 6
     assert almacenes.obras(almacenes.de(torre_arce)) == [torre_arce]
     assert Almacen.objects.count() == 1

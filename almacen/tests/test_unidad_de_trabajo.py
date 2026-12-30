@@ -54,11 +54,14 @@ def test_dentro_de_la_unidad_varios_movimientos_parten_cada_uno_del_anterior(alm
 
 
 @pytest.mark.django_db
-def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenista):
+@pytest.mark.parametrize("al_reves", [False, True], ids=["cemento-arena", "arena-cemento"])
+def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenista, al_reves):
     arboleda = crear_obra()
-    cemento, arena = _con_existencia(arboleda, almacenista, "MAT-CEM", "MAT-ARE")
+    insumos = _con_existencia(arboleda, almacenista, "MAT-CEM", "MAT-ARE")
+    if al_reves:
+        insumos.reverse()
 
-    with CaptureQueriesContext(connection) as consultas, libro.unidad_de_trabajo([arena, cemento]):
+    with CaptureQueriesContext(connection) as consultas, libro.unidad_de_trabajo(insumos):
         pass
 
     (candado,) = _candados(consultas)
@@ -72,11 +75,14 @@ def test_la_unidad_bloquea_sus_existencias_en_una_sola_consulta_por_pk(almacenis
     claves = re.search(r'"clave" IN \(([^)]+)\)', candado)[1]
     assert claves == "'MAT-ARE', 'MAT-CEM'"
     assert "JOIN" not in candado  # sin arrastrar el almacén ni la obra
-    # Antes, y una sola vez, la liga de su obra y su ficha, compartidas.
-    sql = [c["sql"] for c in consultas.captured_queries]
+    # Antes, y una sola vez cada una: la liga de su obra y su ficha, compartidas y por obra y pk; y
+    # el alta de las que falten, por clave, lleguen como lleguen los insumos.
+    sql = [" ".join(c["sql"].split()) for c in consultas.captured_queries]
     (compartido,) = [i for i, texto in enumerate(sql) if "FOR SHARE" in texto]
-    assert compartido < sql.index(candado)
-    assert "FOR SHARE OF s, i" in sql[compartido]
+    (alta,) = [i for i, texto in enumerate(sql) if 'INSERT INTO "almacen_existencia"' in texto]
+    assert compartido < alta < sql.index(candado)
+    assert sql[compartido].endswith("ORDER BY s.obra_id, i.id FOR SHARE OF s, i")
+    assert re.findall(r"MAT-\w+", sql[alta]) == ["MAT-ARE", "MAT-CEM"]
 
 
 @pytest.mark.django_db

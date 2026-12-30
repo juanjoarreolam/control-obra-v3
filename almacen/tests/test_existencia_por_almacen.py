@@ -14,7 +14,7 @@ from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inic
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
-from obras.tests.utiles import crear_usuario
+from obras.tests.utiles import crear_obra, crear_usuario
 from tests.almacen_compartido import comparten
 
 pytestmark = pytest.mark.django_db
@@ -69,6 +69,27 @@ def test_no_sale_mas_de_lo_que_hay_en_su_almacen_aunque_otro_tenga(dos_almacenes
     assert libro.existencia(cemento) == 15
 
 
+def test_las_claves_se_comparan_exactas():
+    """«MAT-CEM», «mat-cem» y «MAT-CEM » son tres insumos y tres existencias (ADR 0039)."""
+    obra, quien = crear_obra("Torre Arce"), crear_usuario("almacenista")
+    fichas = [_insumo(obra, clave) for clave in ("MAT-CEM", "mat-cem", "MAT-CEM ")]
+    hay, costos = [10, 3, 4], [200, 210, 190]
+
+    with libro.unidad_de_trabajo(fichas) as trabajo:
+        for ficha, cuanto, costo in zip(fichas, hay, costos, strict=True):
+            trabajo.entrada(
+                ficha, Cantidad(D(cuanto)), costo_unitario=D(costo), origen=obra, quien=quien
+            )
+        assert [trabajo.existencia(ficha) for ficha in fichas] == hay
+
+    pks = [ficha.pk for ficha in fichas]
+    assert [libro.existencia(ficha) for ficha in fichas] == hay
+    assert libro.existencias(obra) == dict(zip(pks, hay, strict=True))
+    por_ficha = dict(zip(pks, costos, strict=True))
+    assert libro.costos_promedio(obra) == libro.costos_promedio_de(fichas) == por_ficha
+    assert [almacenes.representa(obra, ficha) for ficha in fichas] == fichas
+
+
 # --- Dos obras de un almacén -------------------------------------------------------------------
 
 
@@ -95,7 +116,10 @@ def test_lo_que_entra_por_dos_obras_del_almacen_es_una_sola_existencia(cumbres):
 
 def test_lo_que_solo_tiene_ficha_en_una_obra_sale_en_la_otra_con_la_ajena(cumbres):
     uno, dos = cumbres
+    # La de otro almacén, de pk menor, no representa a la clave en este.
+    de_otro_almacen = _insumo(crear_obra("Torre Arce"), "MAT-TAB", "pza")
     tabique = _insumo(uno.obra, "MAT-TAB", "pza")
+    assert de_otro_almacen.pk < tabique.pk
     libro.registrar_entrada(
         tabique, Cantidad(D("500")), costo_unitario=D("7"), origen=uno.obra, quien=uno.almacenista
     )
@@ -187,6 +211,28 @@ def test_cada_movimiento_dice_su_existencia_y_de_que_obra_es(cumbres, cabo):
     de_una_obra = [m for m in movimientos if m not in del_almacen]
     assert all(m.obra == m.insumo.obra for m in de_una_obra)
     assert {m.obra for m in de_una_obra} == {uno.obra, dos.obra}
+
+
+def test_la_entrega_directa_de_varios_insumos_mueve_la_existencia_de_cada_uno():
+    g = obra_con_almacen("Torre Arce")
+    cemento, arena = g.entra("MAT-CEM", "10", costo="200"), g.entra("MAT-ARE", "8", costo="90")
+    muros = g.muros(1)
+
+    with libro.unidad_de_trabajo([cemento, arena]) as trabajo:
+        for insumo, costo in ((cemento, "210"), (arena, "95")):
+            entrada, salida = trabajo.entrega_directa(
+                insumo,
+                Cantidad(D("3")),
+                costo_unitario=D(costo),
+                partida=muros,
+                lote=muros.lote,
+                origen=g.obra,
+                quien=g.almacenista,
+            )
+            assert entrada.existencia.clave == salida.existencia.clave == insumo.clave
+
+    assert libro.existencias(g.obra) == {cemento.pk: 10, arena.pk: 8}
+    assert libro.costos_promedio(g.obra) == {cemento.pk: 200, arena.pk: 90}
 
 
 def test_una_existencia_sin_movimientos_no_sale_en_ninguna_lectura(cumbres):
