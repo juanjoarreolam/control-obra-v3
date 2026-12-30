@@ -294,17 +294,7 @@ def _alta_en(obra, insumo: Insumo) -> Insumo:
     """Da de alta en `obra` el insumo de la misma clave (los insumos son por obra y clave), como
     el del origen, aunque no esté en sus presupuestos. Si otro lo dio de alta mientras tanto, es
     ese (y se compara su unidad)."""
-    copia, _ = Insumo.objects.get_or_create(
-        obra=obra,
-        clave=insumo.clave,
-        defaults={
-            "descripcion": insumo.descripcion,
-            "unidad": insumo.unidad,
-            "tipo": insumo.tipo,
-            "naturaleza": insumo.naturaleza,
-            "costo": insumo.costo,
-        },
-    )
+    copia = almacenes.dar_de_alta_la_ficha(obra, insumo)
     _exigir_misma_unidad(insumo, copia, obra)
     return copia
 

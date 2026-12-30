@@ -6,7 +6,12 @@
     dar_a(obras)                          # uno propio a cada una que no tiene; repetirlo no
                                           # hace nada
     nombre_libre(nombre) -> str           # él, o «X (2)», «X (3)»… si otro almacén ya lo tiene
+    las_que_comparten(obra) -> QuerySet[Obra]  # las que surte el almacén de la obra, con ella
+    fichas(obra) -> QuerySet[Insumo]      # las de la obra y las de esas obras
     representa(obra, insumo) -> Insumo | None  # la ficha de su clave ante la obra; solo lee
+    ficha_en(obra, insumo) -> Insumo      # la de su clave en la obra; si no la tiene, su alta
+    dar_de_alta_la_ficha(obra, insumo) -> Insumo  # la copia de `insumo` en la obra, o la que haya
+    OtroAlmacen                           # la ficha no es de una obra del almacén
     fichas_de_las_demas(obra, claves) -> [Insumo]  # las de esas claves en las otras obras que surte
     con_historia(obras) -> {obra_pk}      # las que ya no pueden cambiar de almacén
     nuevo(nombre) -> Almacen              # con ese nombre o el siguiente libre; aún sin obras
@@ -29,7 +34,9 @@ necesita.
 Los insumos son de una obra; aquí se le llama **ficha** al de una obra: la descripción, la unidad y
 el costo de Opus de una clave en ella. Lo que comparten las obras de un almacén es la existencia de
 la clave, no la ficha. **La que representa** a una clave ante una obra es la de esa obra; si no la
-tiene, la de pk menor entre las obras de su almacén. El libro usa la misma regla al leer.
+tiene, la de pk menor entre las obras de su almacén. El libro usa la misma regla al leer. La obra
+que saca una clave que no tiene la da de alta como en la obra que la tiene (`ficha_en`), con el
+almacén tomado: así no choca con quien publica la clave en otra unidad.
 
 **La historia de una obra** es lo que la ata a su almacén: un movimiento suyo o de una ficha suya,
 un traspaso con ella o que vaya a entrar por una ficha suya, un conteo, un ajuste. Con ella ya no se
@@ -50,7 +57,7 @@ import re
 from collections.abc import Callable
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, Exists, OuterRef, Q, When
+from django.db.models import Case, Exists, OuterRef, Q, QuerySet, When
 
 from almacen.models import (
     Ajuste,
@@ -65,6 +72,10 @@ from obras.models import Obra
 from presupuesto.models import Insumo, que_se_compran
 
 _INTENTOS = 10  # de repetir lo que otro cambió mientras tanto: el nombre libre, la liga de la obra
+
+
+class OtroAlmacen(Exception):
+    """La ficha no es de ninguna obra del almacén: su clave no se da de alta desde ella."""
 
 
 def de(obra) -> Almacen:
@@ -177,12 +188,61 @@ def seguir_a_su_obra(almacen: Almacen, anterior: str, nuevo: str) -> None:
     _con_nombre_libre(nuevo, lo_toma, salvo=almacen)
 
 
+def las_que_comparten(obra) -> QuerySet[Obra]:
+    """Las obras a las que surte el almacén de la obra, también ella. Solo lee: ninguna si aún no
+    tiene almacén."""
+    return Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra)
+
+
+def fichas(obra) -> QuerySet[Insumo]:
+    """Las fichas de la obra y las de las demás obras de su almacén."""
+    return Insumo.objects.filter(Q(obra=obra) | Q(obra__in=las_que_comparten(obra)))
+
+
 def representa(obra, insumo) -> Insumo | None:
     """La ficha de la clave de `insumo` ante la obra: la suya o, si no la tiene, la de pk menor
     entre las obras de su almacén. None si ninguna la tiene. No da de alta nada."""
-    las_del_almacen = Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra)
-    fichas = Insumo.objects.filter(Q(obra=obra) | Q(obra__in=las_del_almacen), clave=insumo.clave)
-    return fichas.order_by(*la_que_representa(obra)).first()
+    de_la_clave = fichas(obra).filter(clave=insumo.clave)
+    return de_la_clave.order_by(*la_que_representa(obra)).first()
+
+
+def ficha_en(obra, insumo) -> Insumo:
+    """La ficha de la clave de `insumo` en la obra; si no la tiene, la da de alta como `insumo`,
+    la ficha de otra obra de su almacén (`OtroAlmacen` si no lo es). Si ya la tiene no bloquea
+    nada. Para darla de alta toma el almacén (`tomar_el_de`) y vuelve a leer las dos: quien publica
+    la clave en otra unidad ya terminó, o espera y la compara con esta. Va antes de abrir la unidad
+    de trabajo, en la misma transacción, y sin llamar a la red después."""
+    if insumo.obra_id == obra.pk:
+        return insumo
+    if not fichas(obra).filter(pk=insumo.pk).exists():
+        raise OtroAlmacen
+    de_la_obra = Insumo.objects.filter(obra=obra, clave=insumo.clave)
+    if (suya := de_la_obra.first()) is not None:
+        return suya
+    tomar_el_de(obra)
+    if (suya := de_la_obra.first()) is not None:  # otro la dio de alta mientras esperaba
+        return suya
+    if (de_la_otra := fichas(obra).filter(pk=insumo.pk).first()) is None:
+        raise OtroAlmacen
+    return dar_de_alta_la_ficha(obra, de_la_otra)
+
+
+def dar_de_alta_la_ficha(obra, insumo) -> Insumo:
+    """Da de alta en la obra la clave de `insumo`, como él (descripción, unidad, tipo y costo de
+    Opus), aunque no esté en sus presupuestos; si otro la dio de alta mientras tanto, es esa. Quien
+    llama responde de que la unidad no choque: con el almacén tomado (`ficha_en`) o comparándola."""
+    ficha, _ = Insumo.objects.get_or_create(
+        obra=obra,
+        clave=insumo.clave,
+        defaults={
+            "descripcion": insumo.descripcion,
+            "unidad": insumo.unidad,
+            "tipo": insumo.tipo,
+            "naturaleza": insumo.naturaleza,
+            "costo": insumo.costo,
+        },
+    )
+    return ficha
 
 
 def la_que_representa(obra) -> tuple:
