@@ -37,7 +37,7 @@ def lista(request, obra_pk):
     """Los que envió o le enviaron al almacén de la obra: primero los que están en tránsito."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = ALMACEN.exigir(request.user, obra)
-    todos = list(traspasos.de_la_obra(obra))
+    todos = list(traspasos.del_almacen_de(obra))
     contexto = {
         "obra": obra,
         "almacen": almacenes.de(obra),

@@ -77,7 +77,7 @@ def _consultas(client, url) -> tuple[int, str]:
     return len(consultas.captured_queries), respuesta.content.decode()
 
 
-def test_enviar_a_otra_obra_consulta_lo_mismo_con_mas_insumos_y_unidades(
+def test_enviar_a_otro_almacen_consulta_lo_mismo_con_mas_insumos_y_unidades(
     client, obras, de_arboleda
 ):
     """Lo que acepta el almacén en cada unidad (el tope del aviso) es una cuenta, sin consultas:
@@ -196,7 +196,7 @@ def test_el_envio_avisa_contra_lo_que_acepta_el_almacen_y_60_piezas_se_envian(
     assert libro.existencia(piso) == 0
 
 
-def test_con_un_factor_minimo_enviar_a_otra_obra_abre(client, obras, de_arboleda):
+def test_con_un_factor_minimo_enviar_a_otro_almacen_abre(client, obras, de_arboleda):
     """«1 mg = 0.000000001 TON», un error de dedo, con 10 TON de varilla: «Enviar a otro almacén»
     abre, y en mg su máx son los 10,000,000,000 mg de la existencia, y lo que acepta el almacén, a
     los 10 decimales del campo, 0.0000499999 mg más."""
@@ -289,7 +289,7 @@ def test_enviar_mas_de_la_existencia_se_rechaza_en_la_pantalla(client, obras, de
 
     assert respuesta.status_code == 200
     assert "Sale más de la existencia" in _texto(respuesta)
-    assert not traspasos.de_la_obra(arboleda).exists()
+    assert not traspasos.del_almacen_de(arboleda).exists()
 
 
 def test_un_insumo_capturado_que_se_quedo_sin_existencia_rechaza_todo_el_envio(
@@ -322,7 +322,7 @@ def test_un_insumo_capturado_que_se_quedo_sin_existencia_rechaza_todo_el_envio(
 
     assert respuesta.status_code == 200
     assert "Sale más de la existencia" in _texto(respuesta)
-    assert not traspasos.de_la_obra(arboleda).exists()
+    assert not traspasos.del_almacen_de(arboleda).exists()
     assert libro.existencia(varilla) == D("10")
     assert libro.existencia(cemento) == 0
 
@@ -384,7 +384,7 @@ def test_quien_no_edita_el_almacen_de_origen_no_envia(client, obras, de_arboleda
     assert lista.status_code == 200
     assert (formulario.status_code, envio.status_code) == (403, 403)
     assert libro.existencia(cemento) == D("3")
-    assert not traspasos.de_la_obra(arboleda).exists()
+    assert not traspasos.del_almacen_de(arboleda).exists()
 
 
 def test_quien_no_tiene_rol_en_la_obra_de_origen_no_envia(client, obras, de_alameda):

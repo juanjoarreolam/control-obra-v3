@@ -249,7 +249,7 @@ def test_la_unidad_dada_de_alta_con_el_campo_vacio_tambien_espera_sus_cifras(sal
 # ───── «Enviar a otro almacén» y «Solicitar ajuste» ─────
 
 
-def test_enviar_a_otra_obra_no_envia_mientras_convierte_y_envia_lo_convertido(
+def test_enviar_a_otro_almacen_no_envia_mientras_convierte_y_envia_lo_convertido(
     navegador, g, cemento, caja
 ):
     alameda = obra_con_almacen("Alameda")
