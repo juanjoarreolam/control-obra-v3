@@ -10,8 +10,8 @@ import pytest
 from django.db import transaction
 
 from almacen import almacenes, conexiones, libro, traspasos
+from almacen.tests.cumbres import con_tabique
 from almacen.tests.test_libro import _insumo
-from almacen.tests.test_salidas_de_un_almacen_comun import con_tabique
 from almacen.unidades import Cantidad
 from obras.tests.utiles import crear_administrador, crear_obra
 from presupuesto.models import Insumo

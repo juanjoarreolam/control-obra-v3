@@ -16,9 +16,8 @@ from django.urls import reverse
 
 from almacen import almacenes, conexiones, libro, traspasos
 from almacen.models import RenglonDeTraspaso, Traspaso
-from almacen.tests.cumbres import Cumbres, Pantallas
+from almacen.tests.cumbres import Cumbres, Pantallas, con_tabique
 from almacen.tests.test_libro import _insumo
-from almacen.tests.test_salidas_de_un_almacen_comun import con_tabique
 from almacen.unidades import Cantidad
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto

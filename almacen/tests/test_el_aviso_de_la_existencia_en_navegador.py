@@ -173,7 +173,7 @@ def test_en_kilo_750_0001_avisan_con_750_y_750_no(navegador, g, cemento):
 # ───── Lo mismo en «Enviar a otro almacén» y en una unidad recién dada de alta ─────
 
 
-def test_enviar_a_otra_obra_61_piezas_avisan_y_60_se_envian(navegador, g, piso):
+def test_enviar_a_otro_almacen_61_piezas_avisan_y_60_se_envian(navegador, g, piso):
     insumo, pza = piso
     alameda = obra_con_almacen("Alameda")
     pagina = navegador(g.almacenista)

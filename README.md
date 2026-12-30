@@ -1044,7 +1044,8 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   salen a él y nunca rebasan la existencia: la que va en una unidad de compra y la cubre salvo el
   residuo de convertir (el tope del resto, `unidades.TOPE_DEL_RESTO`) se la lleva toda
   (`trabajo.lo_que_sale`). Cada movimiento lleva su imputación (una partida de
-  control y su lote, fijados el día del registro; vacía = la obra) y una referencia genérica a
+  control y su lote, fijados el día del registro; vacía = sin partida: de la obra o, el de un
+  traspaso, un ajuste o un conteo, del almacén) y una referencia genérica a
   su origen (aquí, el renglón de recepción): no conoce a compras. El lote lo manda quien
   registra (el de hoy de la partida en la salida, el de la salida en su devolución, el de la
   requisición en la entrega directa); con partida, `lote=` se escribe siempre.
@@ -1121,7 +1122,7 @@ registra.
   cubre salvo el residuo de convertir, que nunca pasa de 0.00005 de esa unidad ni de la de Opus
   (60 PZA de «1 PZA = 0.1666666667 M2», 10.000000002 M2, con 10 M2; 60.0001 PZA se rechazan), se
   la lleva toda y la deja en cero, y guarda lo que salió. Igual el envío a varias
-  partidas (la última se lleva lo que queda), «Enviar a otra obra» (si llega todo, el destino
+  partidas (la última se lleva lo que queda), «Enviar a otro almacén» (si llega todo, el destino
   recibe lo que salió), el ajuste en menos y la devolución a proveedor; devolver al almacén todo
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida

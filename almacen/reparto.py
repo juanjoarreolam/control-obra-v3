@@ -48,6 +48,7 @@ from django.db.models.functions import TruncDate
 
 from almacen import libro, unidades
 from almacen.models import (
+    INVENTARIO_INICIAL_HECHO,
     Conteo,
     Movimiento,
     ObraEnInventarioInicial,
@@ -152,14 +153,10 @@ class Reparto:
 def de(conteo: Conteo) -> Reparto:
     """El de ese inventario inicial, con lo comprado hasta ahora. Uno ya resuelto se lee como
     cuando se hizo: con las que entraron en él, sin contar los que se hicieron después."""
-    entradas = ObraEnInventarioInicial.objects.filter(conteo__almacen=conteo.almacen_id)
-    en_cual = dict(entradas.values_list("obra", "conteo"))
+    del_almacen = Obra.objects.filter(en_su_almacen__almacen=conteo.almacen_id).order_by("pk")
+    en_cual = _en_cual_entraron(del_almacen)
     es_el_primero = not any(otro < conteo.pk for otro in en_cual.values())
-    entran = [
-        obra
-        for obra in Obra.objects.filter(en_su_almacen__almacen=conteo.almacen_id).order_by("pk")
-        if en_cual.get(obra.pk, conteo.pk) >= conteo.pk
-    ]
+    entran = [obra for obra in del_almacen if en_cual.get(obra.pk, conteo.pk) >= conteo.pk]
     if conteo.pk in en_cual.values():
         entran = [obra for obra in entran if en_cual.get(obra.pk) == conteo.pk]
     return Reparto(conteo, es_el_primero, entran, _comprado_por(entran))
@@ -168,11 +165,23 @@ def de(conteo: Conteo) -> Reparto:
 def faltan(obra) -> list[Obra]:
     """Las obras del almacén de `obra` con compras previas que no han entrado en ningún inventario
     inicial, por nombre. Por ellas se hace otro en el almacén que ya hizo el suyo."""
-    del_almacen = Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra)
-    ya_entraron = ObraEnInventarioInicial.objects.filter(obra__in=del_almacen)
-    sin_entrar = list(del_almacen.exclude(pk__in=ya_entraron.values("obra")).order_by("nombre"))
+    del_almacen = Obra.objects.filter(en_su_almacen__almacen__surte__obra=obra).order_by("nombre")
+    ya_entraron = _en_cual_entraron(del_almacen)
+    sin_entrar = [suya for suya in del_almacen if suya.pk not in ya_entraron]
     con_compras = {de_quien for de_quien, _ in _comprado_por(sin_entrar)}
     return [suya for suya in sin_entrar if suya.pk in con_compras]
+
+
+def _en_cual_entraron(obras) -> dict[int, int]:
+    """{pk de la obra: pk del inventario inicial en que entró}, de las que ya entraron en uno hecho.
+    La obra desde la que se abrió entró en él aunque no esté anotada: así queda el que la versión
+    anterior cierra, sin diferencias, mientras se despliega (ADR 0039). Si se abrieron varios desde
+    ella, en el primero."""
+    hechos = Conteo.objects.filter(
+        obra__in=obras, inicial=True, estado__in=INVENTARIO_INICIAL_HECHO
+    ).order_by("-pk")
+    anotadas = ObraEnInventarioInicial.objects.filter(obra__in=obras)
+    return dict(hechos.values_list("obra", "pk")) | dict(anotadas.values_list("obra", "conteo"))
 
 
 def sobrantes(obra) -> dict[str, Sobrante]:

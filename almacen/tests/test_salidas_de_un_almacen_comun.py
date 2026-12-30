@@ -9,21 +9,27 @@ Etapa 1 recibió 100 bulto de cemento a $200.00 y Etapa 2, 20 a $230.00: hay 120
 tabique (MAT-TAB) solo está en Etapa 1, donde Muros de cada edificio lleva 80 pza."""
 
 import re
+import uuid
 from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
-from almacen import almacenes, conexiones, libro, salidas, unidades
-from almacen.tests.salida_una_vez import a_la_partida, a_varios_conceptos, abierta, errores
+from almacen import libro, salidas, unidades
+from almacen.tests.cumbres import LasTresObras, con_tabique
+from almacen.tests.salida_una_vez import (
+    YA_ENVIADA,
+    a_la_partida,
+    a_varios_conceptos,
+    abierta,
+    en_la_salida,
+    errores,
+)
 from almacen.tests.test_libro import _insumo
-from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
-from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from cuentas import doble_envio
+from obras.tests.utiles import asignar, crear_usuario
 from presupuesto.models import Insumo
-from presupuesto.tests import opus_sintetico
-from presupuesto.tests.utiles import archivo_sintetico
-from tests.almacen_compartido import comparten
 from tests.elementos import elemento, elementos, mensajes, texto
 from tests.envio import envio_al_abrir
 
@@ -32,62 +38,39 @@ pytestmark = pytest.mark.django_db
 NO_ESTA = "No está en los presupuestos de Cumbres Etapa 2"
 
 
-def con_tabique(unidad: str = "pza") -> bytes:
-    """El sintético con 2 de tabique por m2 de muro: 80 en Muros de cada edificio."""
-    recurso, linea = opus_sintetico.recurso, opus_sintetico.linea
-    return archivo_sintetico(
-        recursos=[
-            *opus_sintetico.recursos(),
-            recurso(103, "MAT-TAB", "Tabique rojo", unidad, 1, "0"),
-        ],
-        componentes=[*opus_sintetico.componentes(), linea(701, 103, "2", "0")],
-    )
-
-
-class Mundo:
-    """Las tres obras. Tomás es almacenista de todas y Carla ve costos en las dos etapas."""
+class Mundo(LasTresObras):
+    """Tomás es almacenista de las tres obras y Carla ve costos en ellas."""
 
     def __init__(self, client):
-        self._client = client
-        self.uno = obra_con_almacen("Cumbres Etapa 1", con_tabique())
-        self.dos = obra_con_almacen("Cumbres Etapa 2")
-        self.fresnos = obra_con_almacen("Los Fresnos")
-        comparten(self.dos.obra, con=self.uno.obra)
-        conexiones.renombrar(crear_administrador("ines"), almacenes.de(self.uno.obra), "Cumbres")
-        self.tomas, self.carla = crear_usuario("tomas"), crear_usuario("carla")
-        for g in (self.uno, self.dos, self.fresnos):
-            asignar(self.tomas, "almacenista", g.obra)
-            asignar(self.carla, "compras", g.obra)
+        super().__init__(client, con_tabique())
+        self.tomas = self.en_las_tres("tomas", "almacenista")
+        self.carla = self.en_las_tres("carla", "compras")
         self.cemento, self.cemento_2 = self.uno.insumo("MAT-CEM"), self.dos.insumo("MAT-CEM")
         self.tabique = self.uno.insumo("MAT-TAB")
-
-    def abre(self, url, quien=None):
-        self._client.force_login(quien or self.tomas)
-        return self._client.get(url)
 
     def paso(self, g, **consulta):
         """Un paso de la nueva salida de la obra de `g`."""
         url = reverse("almacen:nueva_salida", args=[g.obra.pk])
-        return self.abre(url + "?" + "&".join(f"{k}={v}" for k, v in consulta.items()))
+        return self.sigue(self.tomas, url + "?" + "&".join(f"{k}={v}" for k, v in consulta.items()))
 
     def captura(self, g, insumo, partida, cantidad, **mas) -> tuple[str, dict]:
         """La captura de la salida a `partida`, abierta y sin mandar: a dónde va y qué manda."""
-        self._client.force_login(self.tomas)
+        self.client.force_login(self.tomas)
         url = a_la_partida(g, insumo, partida)
-        return url, abierta(self._client, url, {"cantidad": cantidad, **mas})
+        return url, abierta(self.client, url, {"cantidad": cantidad, **mas})
 
-    def manda(self, url, envio):
+    def envia(self, url, envio):
         """Lo manda Tomás."""
-        self._client.force_login(self.tomas)
-        return self._client.post(url, envio, follow=True)
+        self.client.force_login(self.tomas)
+        return self.client.post(url, envio, follow=True)
 
     def saca(self, g, insumo, partida, cantidad, **mas):
         """Tomás saca `cantidad` a `partida` en la pantalla de la obra de `g`."""
-        return self.manda(*self.captura(g, insumo, partida, cantidad, **mas))
+        return self.envia(*self.captura(g, insumo, partida, cantidad, **mas))
 
     def lee(self, g, clave="MAT-CEM") -> list[str]:
         """La existencia y el importe de `clave` en Existencias de la obra de `g`."""
-        pagina = self.abre(reverse("almacen:existencias", args=[g.obra.pk]), self.carla).text
+        pagina = self.abre(self.carla, "existencias", g.obra.pk).text
         for fila in elementos(pagina, "[data-existencia]"):
             celdas = [texto(celda) for celda in re.findall(r"<td\b.*?</td>", fila, re.S)]
             if celdas[1] == clave:
@@ -219,8 +202,8 @@ def test_dos_capturas_abiertas_antes_de_que_la_obra_tuviera_la_clave_registran_l
     una = m.captura(m.dos, m.tabique, m.dos.muros(1), "40")
     otra = m.captura(m.dos, m.tabique, m.dos.muros(2), "30")
 
-    m.manda(*una)
-    m.manda(*otra)
+    m.envia(*una)
+    m.envia(*otra)
 
     assert _registradas(m.dos) == [
         ("MAT-TAB", m.dos.muros(1), D("40"), True),
@@ -235,8 +218,8 @@ def test_la_captura_abierta_antes_de_que_se_acabara_conserva_lo_escrito(m):
     una = m.captura(m.dos, m.tabique, m.dos.muros(1), "40")
     otra = m.captura(m.dos, m.tabique, m.dos.muros(2), "30", nota="Para el pretil")
 
-    m.manda(*una)
-    rechazada = m.manda(*otra)
+    m.envia(*una)
+    rechazada = m.envia(*otra)
 
     assert any("hay 0 pza" in error for error in errores(rechazada))
     captura = elemento(rechazada.text, "[data-captura]")
@@ -265,14 +248,50 @@ def test_quien_solo_esta_en_etapa_2_convierte_el_tabique_y_no_le_da_de_alta_unid
 
     def convierte(quien):
         url = reverse("almacen:convertir_unidad", args=[m.tabique.pk])
-        return m.abre(f"{url}?de={millar.pk}&a=&decimales=4&cantidad=0.04", quien)
+        return m.sigue(quien, f"{url}?de={millar.pk}&a=&decimales=4&cantidad=0.04")
 
     assert convierte(rosa).json() == {"nombre": "pza", "cantidad": "40"}
     assert convierte(luis).status_code == 403
     # Dar de alta una unidad sigue siendo de la obra del insumo.
     alta = reverse("almacen:catalogo_de_unidades", args=[m.tabique.pk])
-    assert m.abre(alta, rosa).status_code == 403
-    assert m.abre(alta, m.tomas).status_code == 200
+    assert m.sigue(rosa, alta).status_code == 403
+    assert m.sigue(m.tomas, alta).status_code == 200
+
+
+# --- Un formulario registra una sola vez, también con la ficha de la otra obra --------------------
+
+
+def test_la_misma_captura_mandada_dos_veces_saca_el_tabique_una_vez(con_tabiques):
+    m = con_tabiques
+    captura = m.captura(m.dos, m.tabique, m.dos.muros(1), "40")
+
+    m.envia(*captura)
+    segundo = m.envia(*captura)
+
+    (salida,) = salidas.de_la_obra(m.dos.obra)
+    assert en_la_salida(segundo, salida)
+    assert mensajes(segundo.text) == [YA_ENVIADA[0]]
+    assert libro.existencia(m.tabique) == D("460")
+
+
+def test_el_mismo_envio_a_varios_conceptos_con_la_ficha_de_cada_obra_saca_una_vez(con_tabiques):
+    """En el dominio: la pantalla a varios conceptos solo se abre con la ficha de su obra."""
+    m = con_tabiques
+    token = uuid.uuid4()
+    reparto = {m.dos.muros(1): D("40"), m.dos.muros(2): D("30")}
+
+    def envia(tabique):
+        salidas.registrar_envio(
+            m.tomas, tabique, reparto, obra=m.dos.obra, recibe="Don Chuy", token=token
+        )
+
+    envia(m.tabique)
+    for tabique in (m.tabique, m.dos.insumo("MAT-TAB")):  # Etapa 2 ya tiene la suya
+        with pytest.raises(doble_envio.YaSeEnvio):
+            envia(tabique)
+
+    assert [s[2] for s in _registradas(m.dos)] == [D("40"), D("30")]
+    assert libro.existencia(m.tabique) == D("430")
 
 
 # --- El costo es de la obra que usa el material --------------------------------------------------
@@ -334,7 +353,7 @@ def test_el_envio_a_varios_conceptos_no_rebasa_la_existencia_comun(m, client):
     def envia(a_muros_1, a_muros_2):
         campos = {f"cantidad-{m.dos.muros(1).pk}": a_muros_1}
         campos[f"cantidad-{m.dos.muros(2).pk}"] = a_muros_2
-        return m.manda(url, abierta(client, url, campos))
+        return m.envia(url, abierta(client, url, campos))
 
     rechazado = envia("6", "5")
 
@@ -393,7 +412,7 @@ def test_una_salida_de_etapa_2_a_una_partida_de_etapa_1_no_saca_nada(con_cemento
     url, envio = m.captura(m.dos, m.cemento_2, m.dos.muros(1), "5")
     ajena = m.uno.muros(1)
 
-    m.manda(url.replace(f"&p={m.dos.muros(1).pk}", f"&p={ajena.pk}"), envio)
+    m.envia(url.replace(f"&p={m.dos.muros(1).pk}", f"&p={ajena.pk}"), envio)
     with pytest.raises(salidas.SalidaRechazada, match="es de otra obra"):
         salidas.registrar(m.tomas, m.cemento, ajena, D("5"), obra=m.dos.obra, recibe="Don Chuy")
     with pytest.raises(salidas.SalidaRechazada, match="es de otra obra"):
@@ -404,7 +423,7 @@ def test_una_salida_de_etapa_2_a_una_partida_de_etapa_1_no_saca_nada(con_cemento
     assert _registradas(m.uno) == _registradas(m.dos) == []
     assert m.lee(m.dos)[0] == "120 bulto"
     # Control: el mismo envío, a la partida de Etapa 2, sale.
-    m.manda(url, envio)
+    m.envia(url, envio)
     assert _registradas(m.dos) == [("MAT-CEM", m.dos.muros(1), D("5"), True)]
 
 
@@ -435,10 +454,10 @@ def test_quien_edita_el_almacen_solo_en_etapa_1_no_saca_ni_devuelve_en_etapa_2(c
     url, envio = m.captura(m.dos, m.cemento_2, m.dos.muros(1), "5")
     m.tomas.asignaciones.exclude(obra=m.uno.obra).delete()
 
-    assert m.manda(url, envio).status_code == 403
+    assert m.envia(url, envio).status_code == 403
     assert m.paso(m.dos).status_code == 403
     devolver = reverse("almacen:devolver", args=[de_etapa_2.pk])
-    assert m.manda(devolver, {"cantidad": "8"}).status_code == 403
+    assert m.envia(devolver, {"cantidad": "8"}).status_code == 403
     m.saca(m.uno, m.cemento, m.uno.muros(1), "60")
 
     assert [s[2] for s in _registradas(m.uno)] == [D("60")]
@@ -458,7 +477,7 @@ def test_lo_que_regresa_se_resta_a_la_obra_que_lo_uso(con_cemento, client):
     def devuelve(cantidad):
         envio = envio_al_abrir(client, reverse("almacen:salida", args=[salida.pk]))
         url = reverse("almacen:devolver", args=[salida.pk])
-        return m.manda(url, envio | {"cantidad": cantidad})
+        return m.envia(url, envio | {"cantidad": cantidad})
 
     rechazada = devuelve("51")
     assert "Quedan 50 bulto por devolver" in " ".join(mensajes(rechazada.text))

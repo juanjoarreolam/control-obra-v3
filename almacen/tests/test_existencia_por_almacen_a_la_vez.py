@@ -1,13 +1,14 @@
 """Dos movimientos a la vez de la misma clave en un almacén se forman en fila, también desde dos
 obras y con la clave que aún no tiene existencia (spec #210, ticket #211; ADR 0010, enmienda del
-2026-12-29). La primera operación se detiene al entrar a la unidad de trabajo, con todo tomado."""
+2026-12-29). La primera operación se detiene al entrar a la unidad de trabajo, con todo tomado. Dos
+salidas que juntas rebasan la existencia, en `test_salidas_de_un_almacen_comun_a_la_vez.py`."""
 
 from decimal import Decimal as D
 
 import pytest
 from django.db import connection, transaction
 
-from almacen import almacenes, libro, salidas, traspasos
+from almacen import almacenes, libro, traspasos
 from almacen.models import Almacen, Existencia, ObraDelAlmacen
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
@@ -48,25 +49,6 @@ def _entran(quien, cuanto, *insumos):
                 )
 
     return operacion
-
-
-def test_dos_salidas_a_la_vez_desde_dos_obras_del_almacen_no_rebasan_la_existencia(
-    cumbres, detenida
-):
-    uno, dos = cumbres
-    cabo = crear_usuario("cabo")
-    uno.entra("MAT-CEM", "10")
-
-    def sale_6(etapa):
-        cemento, muros = etapa.insumo("MAT-CEM"), etapa.muros(1)
-        return lambda: salidas.registrar(etapa.almacenista, cemento, muros, D("6"), recibe=cabo)
-
-    primera, segunda = hilos.la_segunda_espera(detenida, sale_6(uno), sale_6(dos))
-
-    primera.resultado()
-    with pytest.raises(libro.MovimientoRechazado, match="hay 4 bulto"):
-        segunda.resultado()
-    assert libro.existencia(uno.insumo("MAT-CEM")) == 4
 
 
 @pytest.mark.parametrize("ya_habia", [True, False], ids=["con-existencia", "sin-existencia"])
