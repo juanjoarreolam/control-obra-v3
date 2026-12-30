@@ -71,9 +71,8 @@ from subcontratos.models import (
 _EN_SESION = "obra_actual"
 
 # Pantallas sin `obra_pk` en la ruta: el registro de su `pk` dice de qué obra son. Un traspaso
-# es de dos obras: su pantalla pone en `obra` la de la lista de donde se viene (`?obra=`), que gana
-# a este respaldo; sin ella, va primero el destino y después el origen, la primera que el usuario
-# puede ver.
+# es de dos almacenes: sus pantallas ponen en `obra` una de las que surten y que el usuario abre (la
+# de la lista de donde se viene, `?obra=`, o la primera suya), que gana a este respaldo.
 _REGISTROS = {
     **dict.fromkeys(
         ["compras:requisicion", "compras:agregar", "compras:enviar"], (Requisicion, ["obra"])

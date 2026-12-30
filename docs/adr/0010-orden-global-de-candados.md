@@ -77,6 +77,10 @@
 >
 > Lo vigilan `almacen/tests/test_salidas_de_un_almacen_comun_a_la_vez.py` (dos primeras salidas de la clave; salida y publicación, en los dos órdenes) y `almacen/tests/test_salidas_con_fotos.py` (las fotos antes del almacén). Las enmiendas de arriba se conservan.
 
+> **Enmienda del 2026-12-29** (spec #210, ticket #217). **Enviar un traspaso** toma, además de lo que dice la enmienda del ticket #212, el almacén de destino (`almacenes.tomar_el_de`) si surte a varias obras y ninguna tiene una de las claves, que el envío da de alta al final. Lo sabe de cierto con las ligas ya tomadas; como el almacén va antes que ellas, las suelta (deshace su punto de guardado) y vuelve a empezar por él. El token ya está apartado y no entra al orden. Las unidades de Opus se comparan con las fichas de la clave en todas las obras del destino, que entran a la unidad de trabajo. A un almacén de una sola obra no se le toma: dos envíos que le dan de alta las mismas claves no se esperan.
+>
+> Lo vigilan `almacen/tests/test_traspasos_de_un_almacen_comun_a_la_vez.py` (publicar en el destino la clave en otra unidad, en los dos órdenes; dos envíos que la dan de alta; el destino que se conecta mientras se espera) y `almacen/tests/test_bloqueo_en_orden.py`. Las enmiendas de arriba se conservan.
+
 Toda operación que bloquea filas lo hace en este orden, y cada tipo de fila lo bloquea solo el module que es su dueño:
 
 1. el **documento** de la operación (pedido, recepción, salida, traspaso, conteo, ajuste; el **presupuesto** al relotificar, cambiar sus partidas de control o sus viviendas; el **contrato** en todo lo del cobro al cliente), siempre solo su fila (`of=("self",)`);

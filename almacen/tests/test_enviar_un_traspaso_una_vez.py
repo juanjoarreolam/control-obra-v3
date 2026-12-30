@@ -15,7 +15,7 @@ import pytest
 from django.db import transaction
 from django.urls import reverse
 
-from almacen import libro, traspasos
+from almacen import almacenes, libro, traspasos
 from almacen.models import Traspaso
 from almacen.tests.test_salidas import obra_con_almacen
 from cuentas import doble_envio
@@ -74,7 +74,7 @@ def _envia(client, obra, envio, insumo, cantidad: str, destino, **cambios):
     sigue la redirección."""
     datos = {
         **envio,
-        "destino": str(destino.pk),
+        "almacen": str(almacenes.de(destino).pk),
         f"cantidad-{insumo.pk}": cantidad,
         **cambios,
     }
@@ -222,7 +222,8 @@ def test_quien_solo_ve_el_almacen_recibe_403_aunque_el_formulario_ya_se_haya_env
 
     client.force_login(residente)
     respuesta = client.post(
-        _url(g.obra), {**envio, "destino": str(cumbres.obra.pk), f"cantidad-{cemento.pk}": "1"}
+        _url(g.obra),
+        {**envio, "almacen": str(almacenes.de(cumbres.obra).pk), f"cantidad-{cemento.pk}": "1"},
     )
     despues = client.get(reverse("almacen:traspasos", args=[g.obra.pk])).content.decode()
 

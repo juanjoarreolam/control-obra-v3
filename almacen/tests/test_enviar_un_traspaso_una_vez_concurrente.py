@@ -9,7 +9,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import libro
+from almacen import almacenes, libro
 from almacen.models import Traspaso
 from almacen.tests.test_salidas import obra_con_almacen
 from cuentas import doble_envio
@@ -54,7 +54,11 @@ def _url(g) -> str:
 
 def _abierto(cliente, g, cemento, cumbres, cantidad: str) -> dict:
     envio = envio_al_abrir(cliente, _url(g))
-    return {**envio, "destino": str(cumbres.obra.pk), f"cantidad-{cemento.pk}": cantidad}
+    return {
+        **envio,
+        "almacen": str(almacenes.de(cumbres.obra).pk),
+        f"cantidad-{cemento.pk}": cantidad,
+    }
 
 
 def _liga(traspaso, g) -> str:

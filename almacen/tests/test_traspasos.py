@@ -161,7 +161,7 @@ def test_no_se_envia_a_la_misma_obra_ni_sin_insumos(almacenista):
     cemento = _insumo(arboleda)
     _con_existencia(cemento, almacenista, "3", "4000")
 
-    with pytest.raises(traspasos.TraspasoRechazado, match="otra obra"):
+    with pytest.raises(traspasos.TraspasoRechazado, match="otro almacén"):
         traspasos.enviar(almacenista, arboleda, arboleda, [traspasos.PorEnviar(cemento, D("1"))])
     with pytest.raises(traspasos.TraspasoRechazado, match="ningún insumo"):
         traspasos.enviar(almacenista, arboleda, alameda, [])

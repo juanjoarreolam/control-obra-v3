@@ -14,7 +14,8 @@ que no es de ninguna obra lo dice):
   salvo el pedido que creó o al que ligó cualquiera de sus facturas ligadas, cuente o no
   (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
-- Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
+- Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en alguna de las obras que surte el almacén
+  de destino. Sale una sola vez, por una obra donde puede, como el ajuste y el conteo (abajo).
 - Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo el
   ajuste que solicitó o el conteo que abrió, contó o envió (dirección sí). Los ajustes de un
   conteo se autorizan con él: no van sueltos.
@@ -86,9 +87,10 @@ from django.db.models import (
 )
 from django.urls import reverse
 
-from almacen import ajustes, conteos, unidades
+from almacen import ajustes, conteos, traspasos, unidades
 from almacen.acceso import (
     ADMINISTRAN_UNIDADES,
+    ALMACEN,
     AUTORIZAN_AJUSTES,
     conteos_que_captura,
     del_conteo,
@@ -379,7 +381,7 @@ def _armar_facturado_de_mas(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _pedidos_por_recibir(quien: _Quien, obra) -> QuerySet[Pedido]:
     emitidos = Pedido.objects.filter(estado=EstadoDePedido.EMITIDO)
-    return _en(quien.donde_puede(Accion.EDITAR_ALMACEN, emitidos), obra)
+    return _en(quien.donde_vale(ALMACEN.quien_edita, emitidos), obra)
 
 
 def _armar_pedidos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
@@ -474,16 +476,20 @@ def _medidor(insumos, falta):
 
 
 def _traspasos_por_recibir(quien: _Quien, obra) -> QuerySet[Traspaso]:
-    en_transito = Traspaso.objects.filter(recibido_en__isnull=True)
-    consulta = quien.donde_puede(Accion.EDITAR_ALMACEN, en_transito, "destino")
-    return _en(consulta, obra, "destino")
+    return Traspaso.objects.filter(
+        recibido_en__isnull=True,
+        destino__en_su_almacen__almacen__in=quien.almacenes(ALMACEN.quien_edita),
+    )
 
 
 def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
     pendientes = []
-    for traspaso in consulta.select_related("origen", "destino", "enviado_por").prefetch_related(
+    for traspaso in consulta.select_related(
+        "origen__en_su_almacen__almacen", "destino__en_su_almacen", "enviado_por"
+    ).prefetch_related(
         Prefetch("renglones", queryset=RenglonDeTraspaso.objects.select_related("insumo"))
     ):
+        obra = quien.por_su_obra(ALMACEN.quien_edita, traspaso.destino)
         renglones = list(traspaso.renglones.all())
         if len(renglones) == 1:
             cuanto, unidad = cifra(renglones[0].enviada), renglones[0].nombre_de_unidad
@@ -491,14 +497,14 @@ def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
             cuanto, unidad = str(len(renglones)), _de(len(renglones), "insumo", "insumos")
         pendientes.append(
             Pendiente(
-                obra=traspaso.destino,
+                obra=obra,
                 folio="",
                 que="Traspaso por recibir",
-                titulo=f"De {traspaso.origen}",
+                titulo=f"De {traspaso.almacen_de_origen}",
                 detalle=_resumen(r.insumo.descripcion for r in renglones),
                 cifra=cuanto,
                 unidad=unidad,
-                url=reverse("almacen:recibir_traspaso", args=[traspaso.pk]),
+                url=traspasos.enlace_para_recibirlo(traspaso, obra),
                 accion="Recibir traspaso",
                 firmas=(
                     Firma("Envió", _nombre(traspaso.enviado_por), traspaso.enviado_en, False),

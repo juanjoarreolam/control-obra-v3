@@ -1075,21 +1075,23 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   compras previas, pedidos y recepciones. Nadie más multiplica ni divide por un factor
   (`tests/test_un_solo_redondeo.py`).
 
-### Traspasos entre obras
+### Traspasos entre almacenes
 
 **Inicio → Traspasos** (`almacen:traspasos`, `almacen.traspasos`). El almacenista del origen
-(`EDITAR_ALMACEN` ahí) envía a cualquier otra obra, aunque no tenga rol en ella: sale de sus
-existencias al costo promedio y queda **en tránsito**, a la vista de las dos obras. El almacenista
-del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
-a ese mismo costo; el **faltante** queda a la vista de ambas y no vuelve a ningún almacén. Sin
+(`EDITAR_ALMACEN` en una de sus obras) envía a cualquier otro almacén, aunque no tenga rol en las
+obras que surte; las de su mismo almacén no se ofrecen. Sale de sus existencias al costo promedio y
+queda **en tránsito**, a la vista de todas las obras de los dos almacenes. El almacenista de
+cualquiera de las obras del destino lo recibe una vez, con lo que llegó (en la unidad en que se
+envió, nunca más), y entra a la existencia común, sin ser de ninguna obra, a ese mismo costo; el
+**faltante** queda a la vista de ambos lados y no vuelve a ningún almacén. Sin
 autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
 nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
-solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
-llegaron incompletos y por qué, con la liga al traspaso desde el origen (a quien no abre el
-almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
-no se avisa. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
-se señala mientras no esté en sus presupuestos vigentes (`vigente.insumos(obra)`); si la tiene en
-otra unidad de Opus, el envío se rechaza.
+solo aviso a cada quien, sin importes, les dice a quienes autorizan ajustes en alguna obra del
+origen cuántos renglones llegaron incompletos y por qué, con la liga al traspaso desde una obra suya
+(a quien no abre el almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
+no se avisa. Si ninguna obra del destino tiene la clave del insumo, el envío la da de alta en una y
+el renglón se señala mientras no esté en los presupuestos vigentes de ninguna
+(`vigente.insumos(obra)`); si alguna la tiene en otra unidad de Opus, el envío se rechaza.
 
 ### Salidas, devoluciones y entregas directas
 

@@ -1,4 +1,4 @@
-"""El aviso «Rebasa la existencia» de la salida a una partida (paso 3) y de «Enviar a otra obra»,
+"""El aviso «Rebasa la existencia» de la salida a una partida (paso 3) y de «Enviar a otro almacén»,
 en Chromium (fixture `navegador`; #781, D7): compara lo tecleado con lo que acepta el almacén en la
 unidad elegida (data-acepta, static/js/capturas.js) y escribe esa cifra hacia abajo a 4 decimales,
 con su equivalente en Opus. «Máx» sigue escribiendo el tope hacia abajo a los 10 decimales del
@@ -16,7 +16,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import libro, salidas, traspasos, unidades
+from almacen import almacenes, libro, salidas, traspasos, unidades
 from almacen.tests.test_salidas import _piso, obra_con_almacen
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -170,7 +170,7 @@ def test_en_kilo_750_0001_avisan_con_750_y_750_no(navegador, g, cemento):
     _avisa(captura, "750", None)
 
 
-# ───── Lo mismo en «Enviar a otra obra» y en una unidad recién dada de alta ─────
+# ───── Lo mismo en «Enviar a otro almacén» y en una unidad recién dada de alta ─────
 
 
 def test_enviar_a_otra_obra_61_piezas_avisan_y_60_se_envian(navegador, g, piso):
@@ -180,7 +180,7 @@ def test_enviar_a_otra_obra_61_piezas_avisan_y_60_se_envian(navegador, g, piso):
     pagina.goto(reverse("almacen:enviar_traspaso", args=[g.obra.pk]))
     selector = pagina.locator(f"[data-selector-de-unidad='{insumo.pk}']")
     renglon = pagina.locator("tr[data-captura]").filter(has=selector)
-    pagina.locator("select[name=destino]").select_option(str(alameda.obra.pk))
+    pagina.locator("select[name=almacen]").select_option(str(almacenes.de(alameda.obra).pk))
     renglon.locator("select").select_option(str(pza.pk))
 
     _avisa(renglon, "61", DEL_PISO)

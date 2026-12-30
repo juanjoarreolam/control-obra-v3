@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block titulo %}Recibir {{ traspaso }} · {{ traspaso.destino }} · Control de Obra{% endblock %}
+{% block titulo %}Recibir {{ traspaso }} · {{ traspaso.almacen_de_destino }} · Control de Obra{% endblock %}
 
 {% block contenido %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li>Almacén</li>
-        <li><a href="{% url 'almacen:traspaso' traspaso.pk %}?obra={{ traspaso.destino.pk }}">{{ traspaso }}</a></li>
+        <li><a href="{% url 'almacen:traspaso' traspaso.pk %}?obra={{ obra.pk }}">{{ traspaso }}</a></li>
         <li><span aria-current="page">Recibir</span></li>
       </ol>
     </nav>
@@ -15,8 +15,8 @@
 
   <div class="titulo">
     <h1>Recibir {{ traspaso }}</h1>
-    <p class="titulo__meta"><span>De {{ traspaso.origen }} a {{ traspaso.destino }}</span><span>enviado por {{ traspaso.enviado_por }} el {{ traspaso.enviado_en|date:"j M Y" }}</span></p>
-    <p class="tenue">Escribe lo que de verdad llegó. Lo que falte queda a la vista de las dos obras y no vuelve a ningún almacén. Si algo llegó incompleto, escribe por qué: se les avisa a quienes autorizan ajustes en la obra que lo envió.</p>
+    <p class="titulo__meta"><span>De {{ traspaso.almacen_de_origen }} a {{ traspaso.almacen_de_destino }}</span><span>enviado por {{ traspaso.enviado_por }} el {{ traspaso.enviado_en|date:"j M Y" }}</span></p>
+    <p class="tenue">Escribe lo que de verdad llegó. Lo que falte queda a la vista de los dos almacenes y no vuelve a ningún almacén. Si algo llegó incompleto, escribe por qué: se les avisa a quienes autorizan ajustes en el almacén que lo envió.</p>
   </div>
 
   <form method="post" class="formulario" data-recibir-traspaso>

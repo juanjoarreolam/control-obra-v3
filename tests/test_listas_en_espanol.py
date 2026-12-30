@@ -30,7 +30,7 @@ RAIZ = Path(settings.BASE_DIR)
     [
         (FormularioDelContratoConElCliente, "empresa", "Elige una opción"),
         (FormularioDelSubcontrato, "contratista", "Elige una opción"),
-        (FormularioDeEnvio, "destino", "Elige una opción"),
+        (FormularioDeEnvio, "almacen", "Elige una opción"),
         (FormularioDeAsignacion, "rol", "Elige una opción"),
         # Vacío es «sin convenio»: lleva su propia etiqueta.
         (FormularioDeConcepto, "convenio", "Ninguno"),
