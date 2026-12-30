@@ -338,8 +338,9 @@ def test_con_las_dos_fuera_el_paso_de_partida_hace_las_consultas_de_antes(client
         html = client.get(_nueva(g.obra, f"?insumo={cemento.pk}")).text
 
     assert len(_filas(html, uno.pk)) == 2
-    # Contadas antes del cambio, con estos mismos datos: 24, con una lectura de las partidas.
-    assert (len(consultas), contar(consultas)) == (24, Conteo(arboles=0, lecturas=1))
+    # Contadas antes del cambio, con estos mismos datos: 24, con una lectura de las partidas. Desde
+    # la spec #210, una más: si el almacén surte a otras obras.
+    assert (len(consultas), contar(consultas)) == (25, Conteo(arboles=0, lecturas=1))
 
 
 def test_con_dos_fuera_y_una_en_su_lote_la_fila_avisa_en_plural(client):
