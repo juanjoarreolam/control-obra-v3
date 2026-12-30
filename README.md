@@ -498,6 +498,10 @@ que se almacena con las de las demás obras que surte (`presupuesto.publicacion`
 Opus es un conflicto que solo se resuelve conservando la del almacén (bulto y saco) o corrigiendo
 el archivo en Opus, y otra descripción se avisa sin impedir publicar.
 
+La requisición propuesta de una obra que comparte almacén no resta la existencia
+(`programa/propuestas.py`): cada insumo dice cuánto hay en el almacén común y que no se restó, y el
+programa de suministros, que esa existencia es del almacén común.
+
 ### Empresas y pedidos
 
 El administrador da de alta las **empresas** del grupo en **Inicio → Empresas**

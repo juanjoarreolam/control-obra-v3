@@ -216,6 +216,7 @@ def _por_insumo(request, contexto, *, por_que=None):
     insumos = por_insumo.por_insumo(
         contexto["renglones"],
         marcados=revision.renglones if revision is not None else frozenset(),
+        existencias=propuestas.existencia_sin_restar(contexto["requisicion"]),
     )
     insumo, lote = por_insumo.elegir(
         insumos, insumo=request.GET.get("insumo"), lote=request.GET.get("lote")

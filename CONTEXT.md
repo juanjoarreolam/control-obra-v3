@@ -279,7 +279,7 @@ Solicitud de insumos que un residente envía a compras para una obra. Cada rengl
 _Avoid_: Solicitud, pedido (así le dicen en obra; en la app el pedido es el de compras al proveedor)
 
 **Requisición propuesta**:
-Requisición que la app arma desde el programa de suministros de una semana, a lo más una por obra y semana y sin dueño, con cada insumo cargado a las partidas de control y lotes de las actividades que lo piden y con cantidad = necesidad de la semana − existencia − pedido sin recibir. Se edita como un borrador, salvo los cargos de lo propuesto, mostrando junto a cada renglón lo que el programa propuso; si el programa cambia, se regenera descartando las ediciones. Enviada, es una requisición como cualquier otra con origen «programa».
+Requisición que la app arma desde el programa de suministros de una semana, a lo más una por obra y semana y sin dueño, con cada insumo cargado a las partidas de control y lotes de las actividades que lo piden y con cantidad = necesidad de la semana − existencia − pedido sin recibir. Si la obra comparte almacén, la existencia no se resta: cada insumo dice cuánto hay en el almacén común y el residente decide. Se edita como un borrador, salvo los cargos de lo propuesto, mostrando junto a cada renglón lo que el programa propuso; si el programa cambia, se regenera descartando las ediciones. Enviada, es una requisición como cualquier otra con origen «programa».
 _Avoid_: Requisición automática, borrador del programa
 
 **Bolsa de la obra**:

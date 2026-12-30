@@ -2,10 +2,11 @@
 partidas ya sumados y ordenados. No guarda nada ni pregunta por permisos: recibe los renglones
 y la pantalla lo pinta.
 
-- `por_insumo(renglones) -> list[DeInsumo]`: los insumos por clave. Cada uno con sus `lotes`
-  (`EnLote`, en el orden de los lotes del árbol) y sus `partidas` (`EnPartida`, en el orden del
-  árbol), el orden de las bandas de hoy (`presupuesto.por_partida`): la partida retirada al final,
-  rotulada «· retirada», y el lote retirado al final de los de su presupuesto, «· retirado».
+- `por_insumo(renglones, marcados=, existencias=) -> list[DeInsumo]`: los insumos por clave. Cada
+  uno con sus `lotes` (`EnLote`, en el orden de los lotes del árbol) y sus `partidas`
+  (`EnPartida`, en el orden del árbol), el orden de las bandas de hoy
+  (`presupuesto.por_partida`): la partida retirada al final, rotulada «· retirada», y el lote
+  retirado al final de los de su presupuesto, «· retirado».
 - Una partida es su posición: «Muros» en siete lotes es una.
 - Los renglones sin lote van en un `EnLote` por presupuesto, en el lugar de su presupuesto: en
   un presupuesto sin lotes, con el nombre del presupuesto; en uno con lotes (lo cargado a una
@@ -30,6 +31,8 @@ y la pantalla lo pinta.
 - Las marcas (`Marcas`) del insumo y de cada lote: si alguno de sus renglones rebasa el saldo
   (`RenglonDeRequisicion.dice_que_rebasa`: sin enviar, lo que rebasa hoy; enviado, lo que
   registró al enviarse) y si alguno lo marca la revisión de la propuesta (`marcados`).
+- `DeInsumo.en_el_almacen_comun`: con `existencias` (`propuestas.existencia_sin_restar`), cuánto
+  hay del insumo en el almacén común, en unidad de Opus.
 - `lugar_en_el_arbol(renglones)`: el lugar de cada renglón en el orden del árbol, el lote y luego
   la partida (`LugarEnElArbol`), con la clave y el nombre de su lote y de su partida como aquí;
   con él `compras.insumo_del_pedido` ordena el reparto y lee el insumo del pedido por lote y
@@ -43,7 +46,7 @@ la consulta de la pantalla: aparte, las de `por_partida_y_lote` (unas cuantas po
 una para el lugar de los lotes, no una por renglón.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from almacen.unidades import en_una_sola
@@ -181,7 +184,8 @@ class Marcas:
 @dataclass(frozen=True)
 class DeInsumo:
     """`propuesto`: lo que propuso el programa en sus renglones, en `unidad`; None si ninguno es
-    propuesto (un borrador, o solo lo agregado a mano)."""
+    propuesto (un borrador, o solo lo agregado a mano). `en_el_almacen_comun`: lo que hay en el
+    almacén que la obra comparte, en unidad de Opus, si la propuesta no lo restó; si no, None."""
 
     insumo: object
     unidad: str
@@ -191,6 +195,7 @@ class DeInsumo:
     partidas: list[EnPartida]
     marcas: Marcas
     propuesto: Decimal | None
+    en_el_almacen_comun: Decimal | None = None
 
     def lote(self, clave: str | None) -> EnLote | None:
         return next((lote for lote in self.lotes if lote.clave == clave), None)
@@ -220,8 +225,12 @@ class DeInsumo:
         return sum(1 for r in self.renglones if r.pedido_en_parte)
 
 
-def por_insumo(renglones, *, marcados=frozenset()) -> list[DeInsumo]:
-    """`marcados`: los pk de los renglones que marca la revisión de la propuesta."""
+def por_insumo(
+    renglones, *, marcados=frozenset(), existencias: dict[int, Decimal] | None = None
+) -> list[DeInsumo]:
+    """`marcados`: los pk de los renglones que marca la revisión de la propuesta. `existencias`: las
+    del almacén común por pk del insumo, si la propuesta no las restó
+    (`propuestas.existencia_sin_restar`); el insumo que no sale no tiene."""
     renglones = list(renglones)
     if not renglones:
         return []
@@ -234,6 +243,10 @@ def por_insumo(renglones, *, marcados=frozenset()) -> list[DeInsumo]:
     for renglon in sorted(renglones, key=en_orden):
         por_su_insumo.setdefault(renglon.insumo_id, []).append(renglon)
     insumos = [_de_insumo(suyos, partida_de, lote_de, marcados) for suyos in por_su_insumo.values()]
+    if existencias is not None:
+        insumos = [
+            replace(d, en_el_almacen_comun=existencias.get(d.insumo.pk, CERO)) for d in insumos
+        ]
     return sorted(insumos, key=lambda d: d.insumo.clave)
 
 
