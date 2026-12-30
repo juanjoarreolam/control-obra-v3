@@ -1,0 +1,31 @@
+{% load cantidades reporte %}{% comment %}«Material entre obras», si la obra comparte almacén: `material` (`reportes.costo.MaterialEntreObras`) y sus `textos` (`reportes.notas.EntreObras`). Una fila por insumo y obra.{% endcomment %}
+<section class="seccion" aria-labelledby="entre-obras" data-material-entre-obras>
+  <div class="seccion__cab"><h2 id="entre-obras">{{ textos.titulo }}</h2></div>
+  {% if textos.sin_el_cuadre %}<p class="tenue texto-corrido" data-sin-el-cuadre>{{ textos.sin_el_cuadre }}</p>{% endif %}
+  {% if textos.vacio %}
+    <p class="vacio">{{ textos.vacio }}</p>
+  {% else %}
+    <div class="tabla tabla--costo">
+      <table>
+        <thead>
+          <tr><th scope="col">Insumo</th><th scope="col">Obra</th><th scope="col" class="numero">Entró</th><th scope="col" class="numero">Usó</th><th scope="col" class="numero">Tomó de las demás</th><th scope="col" class="numero">Importe de lo que tomó</th></tr>
+        </thead>
+        <tbody>
+          {% for renglon in material.renglones %}
+            {% with unidad=renglon.insumo.unidad %}
+              <tr data-material-de-la-obra>
+                <td class="costo__que">{{ renglon.insumo.descripcion }} <span class="tenue">· {{ renglon.insumo.clave }}</span></td>
+                <td data-etiqueta="Obra">{{ renglon.obra.nombre }}</td>
+                <td class="numero" data-etiqueta="Entró">{{ renglon.entro|cifra }} {{ unidad }}</td>
+                <td class="numero" data-etiqueta="Usó">{{ renglon.uso|cifra }} {{ unidad }}</td>
+                <td class="numero" data-etiqueta="Tomó">{{ renglon.tomo|cifra }} {{ unidad }}</td>
+                <td class="numero" data-etiqueta="Importe">{{ renglon.importe|pesos }}</td>
+              </tr>
+            {% endwith %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  <p class="tenue texto-corrido">{{ textos.nota }}</p>
+</section>

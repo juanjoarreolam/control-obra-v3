@@ -16,6 +16,9 @@ POR_PAGAR_A_CONTRATISTAS  # todo en él son montos: lo abre, en una obra, quien 
 
 ve_la_bolsa(usuario, obra) -> bool  # ¿lee el reporte de costo con la bolsa? Sin ella, la vista de
                                     # la obra y la de por semana van sin sus montos
+donde_ve_costos(usuario, obras) -> [Obra]  # de esas, las que le dejan ver costos: del almacén que
+                                          # surte a varias, el reporte de costo enseña lo de ellas,
+                                          # y su cuadre solo si son todas
 liga_al_reporte_de_la_bolsa(usuario, obra) -> url | None  # a quien lo abre; se registra en
                                                           # `compras.bolsa.OTRAS_LIGAS` al arrancar
 a_la_consulta_de_indirectos(obra) -> url  # la de la bolsa de indirectos; se registra en
@@ -27,11 +30,14 @@ from django.urls import reverse
 
 from cuentas.acciones import Accion
 from obras.familias import Con, Familia
+from obras.models import Obra
 from subcontratos.pantallas import PAGOS_DEL_CONTRATO
+
+_VE_COSTOS = Con(Accion.VER_COSTOS)
 
 REPORTE_DE_COSTO = Familia(
     "Reporte de costo",
-    abre=Con(Accion.VER_REPORTES) & Con(Accion.VER_COSTOS),
+    abre=Con(Accion.VER_REPORTES) & _VE_COSTOS,
 )
 
 REPORTE_DE_LA_BOLSA = Familia("Reporte de la bolsa", abre=Con(Accion.VER_BOLSA))
@@ -49,6 +55,10 @@ POR_PAGAR_A_CONTRATISTAS = Familia(
 
 def ve_la_bolsa(usuario, obra) -> bool:
     return REPORTE_DE_LA_BOLSA.abre(usuario, obra)
+
+
+def donde_ve_costos(usuario, obras) -> list[Obra]:
+    return [obra for obra in obras if _VE_COSTOS.en(usuario, obra)]
 
 
 def liga_al_reporte_de_la_bolsa(usuario, obra) -> str | None:

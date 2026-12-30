@@ -662,7 +662,7 @@ Los insumos que pide el programa semanal, semana por semana: la explosión de ca
 ### Reportes
 
 **Reporte de costo**:
-Consulta por obra que compara el costo real contra el presupuesto ganado, en tres vistas: la obra (por tipo de insumo, con el cuadre del almacén), cada partida de control (filtrable por lote) y cada semana de la obra (con acumulados y una primera fila con lo de antes de la app). Se calcula al consultar, con la versión vigente, acumulado a una fecha que elige quien consulta; se exporta a Excel. Lo ven dirección, control de obra y contabilidad; exige ver costos, y quien no ve la bolsa lo lee sin ella.
+Consulta por obra que compara el costo real contra el presupuesto ganado, en tres vistas: la obra (por tipo de insumo, con el cuadre del almacén y, si lo comparte con otras, el material entre obras), cada partida de control (filtrable por lote) y cada semana de la obra (con acumulados y una primera fila con lo de antes de la app). Se calcula al consultar, con la versión vigente, acumulado a una fecha que elige quien consulta; se exporta a Excel. Lo ven dirección, control de obra y contabilidad; exige ver costos, y quien no ve la bolsa lo lee sin ella. En una obra que comparte almacén, el cuadre es el del almacén con todas las obras que surte y solo lo ve quien ve costos en todas.
 _Avoid_: Reporte físico-financiero (sin cobro al cliente son las mismas dos curvas), costos (a secas)
 
 **Bolsa de indirectos**:
@@ -697,8 +697,12 @@ Los tres renglones en que el reporte de costo junta los tipos de recurso de Opus
 _Avoid_: Tipo de recurso (es el de Opus, con el que se filtra la explosión de insumos)
 
 **Consumo**:
-El material que salió del almacén a una partida de control en un lote, valuado a costo promedio, menos lo que volvió por devolución al almacén; más las compras previas, en su partida de control y lote cuando los llevan, y, sin partida de control, el faltante del inventario inicial y las compras previas que no la llevan. De las compras previas, con partida o sin ella, se descuenta lo que seguía en el almacén al cerrar el inventario inicial, que cuenta cuando sale. Es de una obra: si comparte el almacén con otras, del faltante y del sobrante del inventario inicial cuenta solo la parte que le tocó. Cuadra con lo comprado: comprado más compras previas, traspasos y ajustes, menos lo que queda en almacén, es lo consumido; ni el faltante del inventario inicial ni el sobrante que se descuenta de las compras previas son ajustes.
+El material que salió del almacén a una partida de control en un lote, valuado a costo promedio, menos lo que volvió por devolución al almacén; más las compras previas, en su partida de control y lote cuando los llevan, y, sin partida de control, el faltante del inventario inicial y las compras previas que no la llevan. De las compras previas, con partida o sin ella, se descuenta lo que seguía en el almacén al cerrar el inventario inicial, que cuenta cuando sale. Es de una obra: si comparte el almacén con otras, del faltante y del sobrante del inventario inicial cuenta solo la parte que le tocó. Cuadra con lo comprado, entre todas las obras que surte el almacén: comprado más compras previas, traspasos y ajustes, menos lo que queda en almacén, es lo consumido; ni el faltante del inventario inicial ni el sobrante que se descuenta de las compras previas son ajustes.
 _Avoid_: Salidas (es el registro), gasto de material
+
+**Material entre obras**:
+Cuánto material tomó una obra de las demás que surte su mismo almacén, por insumo y a una fecha: lo que usó de más sobre lo que entró por ella, en cantidad y al costo promedio de lo que usó, sin IVA; nunca es negativo. Entró lo recibido de sus pedidos en el almacén, menos lo devuelto a proveedor, más su parte del sobrante del inventario inicial; usó sus salidas, menos sus devoluciones al almacén, más su parte del faltante. Lo que llega directo al frente no pasa por la bodega y no cuenta. Solo informa: no es un movimiento, no cambia el costo de ninguna obra ni se cobra, y no dice de cuál obra vino. Quien no ve costos en todas las obras del almacén solo ve lo de las suyas.
+_Avoid_: Traspaso (es entre almacenes), préstamo, deuda entre obras
 
 **Devengado de contratista**:
 Lo que un contratista ya ganó por su avance, estimado o no: el precio de cada posición de su alcance por el incremento de su avance desde su avance base, sin IVA; es lo mismo que la app propone en su estimación de subcontrato. Es el costo real de los subcontratos y destajos; lo estimado y lo pagado se muestran a su lado.

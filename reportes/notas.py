@@ -13,7 +13,9 @@ pie.
 
     de_la_obra.cuadre / .bolsa -> Bloque   # .titulo y .cifras: [Cifra], en su orden; `.bolsa` es
                                            # None a quien no la ve
-    de_la_obra.pagado -> Cifra             # con su nota: no se resta
+    de_la_obra.pagado -> Cifra             # con su nota: no se resta. Los dos, None a quien no ve
+                                           # costos en todas las obras del almacén
+    de_la_obra.entre_obras -> EntreObras | None  # None si no comparte almacén
     cifra.rotulo / .monto / .nota
 
     pesos(monto) -> str              # el de `cuentas.pesos` («$1,234.57»), con la raya sin
@@ -117,32 +119,83 @@ class Bloque:
 
 @dataclass(frozen=True)
 class DeLaObra:
-    cuadre: Bloque  # el del almacén: la última cifra es lo consumido
-    pagado: Cifra  # lo pagado de pedidos, al lado del cuadre
+    # Los dos, None: quien pregunta no ve costos en todas las obras que surte el almacén.
+    cuadre: Bloque | None  # el del almacén: la última cifra es lo consumido
+    pagado: Cifra | None  # lo pagado de pedidos, al lado del cuadre
+    entre_obras: "EntreObras | None"  # None: el almacén surte solo a esta obra
     bolsa: Bloque | None  # None: quien pregunta no la ve
     redondeo_de_opus: str | None  # si el de Opus difiere de su explosión con la bolsa al centavo
     devengados: str  # bajo la tabla de los contratistas o, sin contratos, en su lugar
 
 
+@dataclass(frozen=True)
+class EntreObras:
+    """Los textos de «Material entre obras»."""
+
+    titulo: str
+    del_almacen: str | None  # qué obras surte; None a quien no ve costos en todas
+    sin_el_cuadre: str | None  # a quien no los ve en todas: por qué no está el cuadre
+    vacio: str | None  # si no hay ningún renglón
+    nota: str
+
+
+def _entre_obras(reporte) -> EntreObras | None:
+    material = reporte.material_entre_obras
+    if material is None:
+        return None
+    return EntreObras(
+        titulo="Material entre obras",
+        del_almacen=material.a_quien_surte and f"{material.a_quien_surte}.",
+        sin_el_cuadre=None
+        if reporte.cuadre
+        else (
+            "El almacén surte también a otras obras. Su cuadre es de todas juntas: lo ve quien ve "
+            "costos en todas."
+        ),
+        vacio=None
+        if material.renglones
+        else f"Al {fecha(reporte.al)} no ha entrado ni salido material del almacén.",
+        nota=(
+            "Entró: lo recibido de sus pedidos en el almacén, menos lo devuelto a proveedor, más "
+            "su parte del sobrante del inventario inicial. Usó: sus salidas menos sus devoluciones "
+            "al almacén, más su parte del faltante. Tomó: lo que usó de más sobre lo que entró, al "
+            "costo promedio de lo que usó, sin IVA. Lo que llega directo al frente no pasa por la "
+            "bodega y no cuenta."
+        ),
+    )
+
+
+def _cuadre(cuadre) -> Bloque:
+    return Bloque(
+        "Cuadre del almacén",
+        [
+            Cifra("Comprado, sin IVA", cuadre.comprado),
+            Cifra("Más compras previas", cuadre.compras_previas),
+            Cifra("Más traspasos netos (recibidos menos enviados)", cuadre.traspasos),
+            Cifra("Más ajustes netos", cuadre.ajustes),
+            Cifra("Menos lo que queda en almacén", cuadre.en_almacen),
+            Cifra("Consumido", cuadre.consumido),
+        ],
+    )
+
+
+def _pagado(cuadre, *, de_varias: bool) -> Cifra:
+    return Cifra(
+        "Pagado de pedidos, con IVA",
+        cuadre.pagado,
+        "Es de los pedidos de todas las obras del almacén. Es información: no se resta del costo."
+        if de_varias
+        else "Es información: no se resta del costo.",
+    )
+
+
 def de_la_obra(reporte) -> DeLaObra:
     cuadre = reporte.cuadre
+    comparte = reporte.material_entre_obras is not None
     return DeLaObra(
-        cuadre=Bloque(
-            "Cuadre del almacén",
-            [
-                Cifra("Comprado, sin IVA", cuadre.comprado),
-                Cifra("Más compras previas", cuadre.compras_previas),
-                Cifra("Más traspasos netos (recibidos menos enviados)", cuadre.traspasos),
-                Cifra("Más ajustes netos", cuadre.ajustes),
-                Cifra("Menos lo que queda en almacén", cuadre.en_almacen),
-                Cifra("Consumido", cuadre.consumido),
-            ],
-        ),
-        pagado=Cifra(
-            "Pagado de pedidos, con IVA",
-            cuadre.pagado,
-            "Es información: no se resta del costo.",
-        ),
+        cuadre=_cuadre(cuadre) if cuadre else None,
+        pagado=_pagado(cuadre, de_varias=comparte) if cuadre else None,
+        entre_obras=_entre_obras(reporte),
         bolsa=(
             Bloque(
                 reporte.bolsa.nombre,
