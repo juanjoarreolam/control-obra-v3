@@ -13,10 +13,12 @@ from django.test.utils import CaptureQueriesContext
 
 import archivos
 from almacen import libro, salidas
-from almacen.models import FotoDeSalida, Movimiento
+from almacen.models import Almacen, Existencia, FotoDeSalida, Movimiento
 from almacen.tests.fotos_de_salidas import foto_de_salida
+from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
-from presupuesto.models import Insumo
+from almacen.unidades import Cantidad
+from tests.almacen_compartido import comparten
 
 pytestmark = pytest.mark.django_db
 
@@ -244,12 +246,12 @@ def test_si_el_almacenamiento_no_responde_no_se_registra(g, archivos_en_memoria)
     assert libro.existencia(cemento) == D("10")
 
 
-# Con el insumo bloqueado no se llama a la red (ADR 0010): cada foto se confirma con el
+# Con la existencia bloqueada no se llama a la red (ADR 0010): cada foto se confirma con el
 # almacenamiento antes de tomar la unidad de trabajo.
 
 
 @pytest.mark.parametrize("como", ["salida", "envio"])
-def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo(
+def test_las_fotos_se_confirman_antes_de_bloquear_la_existencia(
     g, archivos_en_memoria, monkeypatch, como
 ):
     cemento = g.entra("MAT-CEM", "10")
@@ -281,10 +283,56 @@ def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo(
 
     sql = [consulta["sql"] for consulta in consultas]
     (candado,) = [i for i, texto in enumerate(sql) if "FOR NO KEY UPDATE" in texto]
-    assert f'"{Insumo._meta.db_table}"' in sql[candado]  # es el del insumo
+    assert f'"{Existencia._meta.db_table}"' in sql[candado]  # es el de la existencia
+    # El primer candado de la unidad es el compartido de la liga y la ficha.
+    primero = next(i for i, texto in enumerate(sql) if "FOR SHARE" in texto)
+    assert primero < candado
     assert len(confirmaciones) == 3
-    assert all(hechas <= candado for hechas in confirmaciones)
+    assert all(hechas <= primero for hechas in confirmaciones)
     # Control: cada salida guarda las 3.
     claves = list(archivos_en_memoria.objetos)
     assert [_claves_de(salida) for salida in registradas] == [claves] * len(registradas)
     assert len(claves) == 3
+
+
+@pytest.mark.parametrize("como", ["salida", "envio"])
+def test_la_clave_que_la_obra_no_tiene_se_da_de_alta_despues_de_confirmar_las_fotos(
+    g, archivos_en_memoria, monkeypatch, como
+):
+    """El alta toma el almacén (spec #210, ticket #214): con él tomado tampoco se llama a la red."""
+    otra = obra_con_almacen("Cumbres Etapa 1")
+    comparten(g.obra, con=otra.obra)
+    clavo = _insumo(otra.obra, "MAT-CLA", "kg")
+    libro.registrar_entrada(
+        clavo, Cantidad(D("10")), costo_unitario=D("40"), origen=otra.obra, quien=g.almacenista
+    )
+    fichas = _subir(archivos_en_memoria, g.obra, 3)
+    confirmar, confirmaciones = archivos.confirmar, []
+
+    with CaptureQueriesContext(connection) as consultas:
+
+        def anotada(*args, **kwargs):
+            confirmaciones.append(len(consultas))
+            return confirmar(*args, **kwargs)
+
+        monkeypatch.setattr(archivos, "confirmar", anotada)
+        opciones = {"obra": g.obra, "recibe": RECIBE, "fotos": fichas}
+        if como == "salida":
+            registradas = [salidas.registrar(g.almacenista, clavo, g.muros(1), D("3"), **opciones)]
+        else:
+            registradas = salidas.registrar_envio(
+                g.almacenista, clavo, {g.muros(1): D("3"), g.muros(2): D("2")}, **opciones
+            )
+
+    sql = [consulta["sql"] for consulta in consultas]
+    tablas = f'"{Almacen._meta.db_table}"', f'"{Existencia._meta.db_table}"'
+    candados = [t for t in sql if "FOR NO KEY UPDATE" in t]
+    assert [tabla in candado for tabla, candado in zip(tablas, candados, strict=True)] == [True] * 2
+    del_almacen = sql.index(candados[0])
+    (alta,) = [i for i, t in enumerate(sql) if t.startswith('INSERT INTO "presupuesto_insumo"')]
+    assert del_almacen < alta < sql.index(candados[1])
+    assert len(confirmaciones) == 3
+    assert all(hechas <= del_almacen for hechas in confirmaciones)
+    # Las fotos son de la obra de la salida, que ya tiene la clave.
+    assert {s.insumo.obra for s in registradas} == {g.obra}
+    assert all(len(_claves_de(s)) == 3 for s in registradas)

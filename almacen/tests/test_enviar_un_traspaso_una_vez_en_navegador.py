@@ -1,8 +1,8 @@
-"""Con JavaScript, el botón de «Enviar a otra obra» se deshabilita al enviar solo si el envío salió
-(spec #61, ticket #69), en Chromium (fixture `navegador`): mientras la app convierte la unidad, la
-espera de la conversión (static/js/capturas.js) cancela el envío y el botón sigue habilitado; al
-terminar la conversión, un toque envía el traspaso. Es solo una ayuda: la garantía es el registro
-común del doble envío (ADR 0032; `test_enviar_un_traspaso_una_vez`).
+"""Con JavaScript, el botón de «Enviar a otro almacén» se deshabilita al enviar solo si el envío
+salió (spec #61, ticket #69), en Chromium (fixture `navegador`): mientras la app convierte la
+unidad, la espera de la conversión (static/js/capturas.js) cancela el envío y el botón sigue
+habilitado; al terminar la conversión, un toque envía el traspaso. Es solo una ayuda: la garantía es
+el registro común del doble envío (ADR 0032; `test_enviar_un_traspaso_una_vez`).
 
 Datos: Bosques Arboleda tiene 3 bultos de «Cemento gris», con la unidad «kilo» (1 kilo = 0.02
 bulto), y los envía a Cumbres, cuyo cemento también va en bultos; Cumbres tiene 2 bultos."""
@@ -13,7 +13,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import traspasos, unidades
+from almacen import almacenes, traspasos, unidades
 from almacen.tests.test_salidas import obra_con_almacen
 from tests.conversion_detenida import detener, esperar, marcar, no_se_recargo, soltar
 from tests.envio_retenido import correr_los_temporizadores, deshabilitado, retener, vigilar
@@ -47,10 +47,10 @@ def kilo(g, cemento):
 
 
 def _abrir(navegador, g, cemento, kilo, cumbres):
-    """«Enviar a otra obra» de Arboleda, con 50 kilo de cemento a Cumbres, sin enviar."""
+    """«Enviar a otro almacén» de Arboleda, con 50 kilo de cemento a Cumbres, sin enviar."""
     pagina = navegador(g.almacenista)
     pagina.goto(reverse("almacen:enviar_traspaso", args=[g.obra.pk]))
-    pagina.locator("select[name=destino]").select_option(str(cumbres.obra.pk))
+    pagina.locator("select[name=almacen]").select_option(str(almacenes.de(cumbres.obra).pk))
     renglon = _renglon(pagina, cemento)
     renglon.locator("select").select_option(str(kilo.pk))
     renglon.locator("input[name^=cantidad]").fill("50")

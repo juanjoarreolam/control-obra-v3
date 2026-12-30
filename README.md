@@ -420,8 +420,8 @@ si no, se rechaza en su fila (`compras.libro_de_previas`, `compras.previas`).
   `saldo.DESCUENTOS`). Sin ella quedan a nivel obra: la captura de la requisición muestra el
   **saldo de la obra** del insumo (`saldo.de_la_obra`: explosión de todo el presupuesto −
   requisitado − compras previas) y avisa cuando se agota.
-- `previas.precio_por_insumo(obra)`: su precio promedio por unidad de Opus, para el inventario
-  inicial y el costo real.
+- `previas.comprado(obras)`: su importe y su cantidad en unidad de Opus, por obra y clave, para el
+  precio y el reparto del inventario inicial.
 
 ### Bolsa de la obra
 
@@ -481,6 +481,29 @@ insumo: se pide igual. Precios y costo de Opus solo llegan a la plantilla de qui
 `VER_COSTOS`. Quien ve costos ve las ofertas de la más barata a la más cara; a quien no, la pantalla
 (`compras.views_cotizaciones._vista`) se las ordena por nombre del proveedor, sin distinguir
 mayúsculas ni acentos, porque el orden también diría cuál cotizó más barato (ADR 0002).
+
+### Almacenes
+
+Cada obra nace con su almacén. Si dos obras usan la misma bodega, quien administra obras las conecta
+al mismo en **Administración → Almacenes** (`almacen.conexiones`,
+[ADR 0039](docs/adr/0039-un-almacen-surte-a-una-o-varias-obras.md)), que lista cada almacén con las
+obras que surte; ahí también le cambia el nombre y separa la que conectó por error. Se conecta o se
+separa solo una obra sin movimientos de almacén, traspasos, conteos ni ajustes, y ninguna entra ni
+sale con un conteo abierto; el presupuesto, los pedidos sin recibir y las compras previas no lo
+impiden. Una clave en otra unidad de Opus impide conectar, y si trae otra descripción se enseñan las
+dos para confirmar. Cada cambio queda en el historial, también el almacén que se crea al dar de alta
+una obra y el que toma el nombre nuevo de la suya.
+
+Al publicar un presupuesto en una obra que comparte almacén, la revisión compara las claves de lo
+que se almacena con las de las demás obras que surte (`presupuesto.publicacion`): otra unidad de
+Opus es un conflicto que solo se resuelve conservando la del almacén (bulto y saco) o corrigiendo
+el archivo en Opus, y otra descripción se avisa sin impedir publicar. Si la clave no se almacenaba
+en la obra (mano de obra, por ejemplo) y el archivo la trae como material en la unidad del almacén,
+un choque con lo que la obra ya tenía solo se resuelve tomando la del archivo.
+
+La requisición propuesta de una obra que comparte almacén no resta la existencia
+(`programa/propuestas.py`): cada insumo dice cuánto hay en el almacén común y que no se restó, y el
+programa de suministros, que esa existencia es del almacén común.
 
 ### Empresas y pedidos
 
@@ -988,7 +1011,8 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   (`compras.comprometido`): nunca vuelve más de lo requisitado. Un pedido con recepciones ya no se
   cancela.
 - El almacenista o compras registran una **devolución a proveedor** desde la recepción
-  (`compras.devoluciones`), con motivo: lo devuelto sale del almacén al costo promedio, vuelve a
+  (`compras.devoluciones`), con motivo: lo devuelto sale del almacén al costo promedio (solo lo que
+  sigue en la bodega: lo que ya sacó otra de las obras que surte tampoco se devuelve), vuelve a
   quedar por pedir (como el faltante, sin el excedente del pedido) y deja de contar en el pedido:
   baja su importe y, con él, lo por facturar. Lo que ya está facturado se sigue debiendo hasta que
   llega el egreso del proveedor (su nota de crédito, ADR 0029); si ya estaba pagado, entonces queda
@@ -1008,7 +1032,10 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   ninguna, solo en la de Opus). «Ver en» la cambia, renglón por renglón, a la de Opus o a
   cualquiera de las que le aplican, y «Otra unidad…» da de alta una nueva en la ventana (quien
   edita el almacén, los pedidos o las requisiciones). Dar de alta no cambia en cuál arranca. El
-  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan.
+  costo promedio y el importe solo los ve quien ve costos. «Buscar» deja los que casan. En un
+  almacén que surte a varias obras sale lo mismo desde cualquiera de ellas (todo lo que hay, lo haya
+  comprado la que sea) y arriba dice cuál es: «Almacén Cumbres: surte a Cumbres Etapa 1 y Cumbres
+  Etapa 2»; lo ve, y con costos o sin ellos, quien lo ve en la obra desde la que entra.
 - **Buscar un insumo** es la misma búsqueda en Existencias, la salida, el ajuste, el conteo y «¿Otro
   insumo de la obra?» de la requisición (`presupuesto.buscar_insumos.que_casan`): salen los que
   llevan todas las palabras escritas, en cualquier orden, sin distinguir acentos ni mayúsculas, en
@@ -1019,13 +1046,14 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   salen a él y nunca rebasan la existencia: la que va en una unidad de compra y la cubre salvo el
   residuo de convertir (el tope del resto, `unidades.TOPE_DEL_RESTO`) se la lleva toda
   (`trabajo.lo_que_sale`). Cada movimiento lleva su imputación (una partida de
-  control y su lote, fijados el día del registro; vacía = la obra) y una referencia genérica a
+  control y su lote, fijados el día del registro; vacía = sin partida: de la obra o, el de un
+  traspaso, un ajuste o un conteo, del almacén) y una referencia genérica a
   su origen (aquí, el renglón de recepción): no conoce a compras. El lote lo manda quien
   registra (el de hoy de la partida en la salida, el de la salida en su devolución, el de la
   requisición en la entrega directa); con partida, `lote=` se escribe siempre.
 - Toda operación que mueve el almacén abre la **unidad de trabajo** del libro
   (`with libro.unidad_de_trabajo(insumos) as trabajo:`) con todos los insumos que va a tocar:
-  los bloquea de entrada y por pk (ADR 0010), y dentro mueve (`trabajo.salida`, `.entrada`,
+  bloquea sus existencias de entrada y por pk (ADR 0010), y dentro mueve (`trabajo.salida`, `.entrada`,
   `.entrega_directa`) y lee saldos ya bloqueados. Es reentrante (una anidada que ya está
   cubierta se une sin volver a bloquear) y tiene un solo rechazo, `libro.MovimientoRechazado`,
   que nombra el insumo y la causa: nadie lo traduce, lo atrapa cada vista (y arma su mensaje
@@ -1033,7 +1061,7 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   ya existen en el destino entran de entrada; las altas, al final por clave), los ajustes y el
   conteo físico (con los insumos de sus diferencias; sus ajustes se unen a ella), la recepción
   (después del pedido) y la devolución a proveedor (que regresa lo comprometido dentro). Es la
-  única que bloquea insumos; los `registrar_*` del libro son atajos de un insumo para las
+  única que bloquea existencias; los `registrar_*` del libro son atajos de un insumo para las
   pruebas.
 - La cantidad de un movimiento va en su unidad: el valor `almacen.unidades.Cantidad` (cantidad,
   unidad y factor; la unidad de Opus es una más, con factor 1, y vacía en el traspaso) convierte
@@ -1051,21 +1079,23 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   compras previas, pedidos y recepciones. Nadie más multiplica ni divide por un factor
   (`tests/test_un_solo_redondeo.py`).
 
-### Traspasos entre obras
+### Traspasos entre almacenes
 
 **Inicio → Traspasos** (`almacen:traspasos`, `almacen.traspasos`). El almacenista del origen
-(`EDITAR_ALMACEN` ahí) envía a cualquier otra obra, aunque no tenga rol en ella: sale de sus
-existencias al costo promedio y queda **en tránsito**, a la vista de las dos obras. El almacenista
-del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
-a ese mismo costo; el **faltante** queda a la vista de ambas y no vuelve a ningún almacén. Sin
+(`EDITAR_ALMACEN` en una de sus obras) envía a cualquier otro almacén, aunque no tenga rol en las
+obras que surte; las de su mismo almacén no se ofrecen. Sale de sus existencias al costo promedio y
+queda **en tránsito**, a la vista de todas las obras de los dos almacenes. El almacenista de
+cualquiera de las obras del destino lo recibe una vez, con lo que llegó (en la unidad en que se
+envió, nunca más), y entra a la existencia común, sin ser de ninguna obra, a ese mismo costo; el
+**faltante** queda a la vista de ambos lados y no vuelve a ningún almacén. Sin
 autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
 nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
-solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
-llegaron incompletos y por qué, con la liga al traspaso desde el origen (a quien no abre el
-almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
-no se avisa. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
-se señala mientras no esté en sus presupuestos vigentes (`vigente.insumos(obra)`); si la tiene en
-otra unidad de Opus, el envío se rechaza.
+solo aviso a cada quien, sin importes, les dice a quienes autorizan ajustes en alguna obra del
+origen cuántos renglones llegaron incompletos y por qué, con la liga al traspaso desde una obra suya
+(a quien no abre el almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
+no se avisa. Si ninguna obra del destino tiene la clave del insumo, el envío la da de alta en una y
+el renglón se señala mientras no esté en los presupuestos vigentes de ninguna
+(`vigente.insumos(obra)`); si alguna la tiene en otra unidad de Opus, el envío se rechaza.
 
 ### Salidas, devoluciones y entregas directas
 
@@ -1081,6 +1111,12 @@ persona», con su nombre escrito; el selector abre en «Elige quién recibe» (`
 Con una cantidad ya escrita, «Agregar otra partida» pregunta antes de irse: lo escrito aún no se
 registra.
 
+- En un **almacén que surte a varias obras**, la nueva salida de cada obra ofrece todo lo que hay en
+  él y carga solo a las partidas de esa obra, con el permiso de esa obra; sale al costo promedio
+  común y cuenta en el consumo de la obra que lo usa, y entre todas no sacan más de lo que hay. De lo
+  que no está en los presupuestos de la obra lo dice en cada paso; si la obra no tiene la clave, la
+  salida la da de alta en ella como en la otra obra (`almacenes.ficha_en`) y queda «fuera de
+  explosión». Las partidas que propone son las de las requisiciones de esa obra.
 - Si algo falta o no alcanza, el rechazo lo dice todo junto: el error de quién recibe va en su
   campo y el de la existencia en la cantidad, la página lleva al primero, y lo escrito se conserva.
   También la devolución al almacén que se rechaza vuelve con su cantidad y su nota.
@@ -1088,7 +1124,7 @@ registra.
   cubre salvo el residuo de convertir, que nunca pasa de 0.00005 de esa unidad ni de la de Opus
   (60 PZA de «1 PZA = 0.1666666667 M2», 10.000000002 M2, con 10 M2; 60.0001 PZA se rechazan), se
   la lleva toda y la deja en cero, y guarda lo que salió. Igual el envío a varias
-  partidas (la última se lleva lo que queda), «Enviar a otra obra» (si llega todo, el destino
+  partidas (la última se lleva lo que queda), «Enviar a otro almacén» (si llega todo, el destino
   recibe lo que salió), el ajuste en menos y la devolución a proveedor; devolver al almacén todo
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
@@ -1130,6 +1166,14 @@ unidad, con motivo (merma, robo, error de captura) y detalle. **No mueve existen
 alguien con `AUTORIZAR_AJUSTES` lo autoriza desde la misma bandeja; nadie autoriza el suyo, salvo
 dirección (`almacen.ajustes`).
 
+Los ajustes y los conteos **son del almacén** ([ADR 0039](docs/adr/0039-un-almacen-surte-a-una-o-varias-obras.md)):
+si surte a varias obras, son los mismos desde el menú de cualquiera. Basta el permiso en una de esas
+obras para solicitarlos, capturarlos, enviarlos o autorizarlos, y ver costos en una para ver sus
+importes (`acceso.puede_en_alguna`); el autor solo autoriza lo suyo con Dirección en alguna. El
+aviso y el pendiente salen una vez por persona, por una obra donde puede (`avisos.avisar_en`,
+`acceso.su_obra`), y las pantallas dicen por cuál obra se entró con `?obra=`. El renglón del
+historial de cambios nombra todas las obras del almacén (`ajustes.en_el_historial`).
+
 - Se ajusta y se cuenta el insumo que se almacena (el que se requisita,
   `presupuesto.models.se_compra`) o el que ya tiene existencia, aunque su tipo de recurso
   haya cambiado al publicar una versión (`almacen.ajustes.pasa_por_el_almacen`). Las
@@ -1137,16 +1181,16 @@ dirección (`almacen.ajustes`).
   y las operaciones lo exigen: solicitar un ajuste y agregar al conteo rechazan lo demás, y
   la URL tecleada con otro insumo responde 404.
 - Al autorizarse, el ajuste en menos sale al costo promedio y el ajuste en más entra al costo
-  promedio (o al costo de Opus si el insumo nunca ha entrado); ambos van a la obra, sin partida.
-  Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
-  existencia, y un insumo no tiene dos ajustes por autorizar a la vez.
+  promedio (o, si el insumo nunca ha entrado, al costo de Opus de la obra desde la que se pidió);
+  ambos mueven la existencia del almacén y no son costo de ninguna obra. Queda en el historial de cambios y avisa a quien lo pidió. Un ajuste en menos no rebasa la
+  existencia, y un insumo del almacén no tiene dos ajustes por autorizar a la vez.
 - **Conteo físico** (`almacen.conteos`): de todo el almacén o de algunos insumos (se agregan
   buscándolos). Se captura a ciegas, sin ver lo registrado; al enviarlo, la app arma un ajuste por
   cada diferencia contra la existencia **al momento de capturar** cada insumo (lo que salga mientras
   se autoriza no se pierde), salvo la de 0.00005 o menos en la unidad de Opus, que en pantalla se
   lee 0 y casi siempre es el resto de convertir, y el conteo se autoriza o rechaza **completo**: si
   un ajuste ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se
-  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta
+  envía con renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por almacén. No se cuenta
   un insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
   conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó o
   vació un renglón; guardar sin cambios o cambiar solo la unidad no cuenta) y quien lo envió no lo
@@ -1181,7 +1225,7 @@ no lo hacen.
 El almacenista (`EDITAR_ALMACEN`) lo abre en **Existencias → Hacer el inventario inicial**: es
 un `Conteo` con `inicial`, que arranca con todos los insumos que tienen existencia registrada,
 admite otros y se captura en la misma pantalla que el conteo físico. No se envía con renglones
-vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por obra: al enviarlo,
+vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por almacén: al enviarlo,
 cada diferencia contra lo registrado al capturar cada insumo queda como un ajuste por autorizar,
 y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que abrió, contó o envió,
 salvo dirección: `conteos.le_toca_autorizar`) lo autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el
@@ -1198,14 +1242,22 @@ autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
 - El **faltante** es consumo previo al conteo: sale al costo promedio, cargado a la obra sin
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
-  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
-  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
-  registra ese precio en su `AppConfig.ready` (`conteos.registrar_precios_previos`), porque
+  ponderado, `previas.comprado`) o, si no las tiene, al costo de Opus; a ese precio lo
+  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras` registra lo
+  que se compró en su `AppConfig.ready` (`reparto.registrar_lo_comprado_antes`), porque
   `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
   reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
   cuando sale (ADR 0016).
+- **Si el almacén surte a varias obras** entran todas y cada diferencia se reparte entre ellas al
+  autorizarlo (`almacen.reparto`): el sobrante, según lo que cada una compró antes de la app, y el
+  faltante, según lo que recibió en el almacén menos lo devuelto a proveedor. Las partes quedan
+  fijas (`ParteDelInventarioInicial`). A cada obra se le descuenta su parte del sobrante hasta lo
+  que compró; lo que rebase, a las demás (`previas.importes`).
+- **Uno más** solo se ofrece si después del suyo se le conectó al almacén una obra con compras
+  previas (`conteos.por_quienes_toca_otro`). En ese, el sobrante de lo que ella compró es suyo, y lo
+  demás es un ajuste del almacén, que no es costo de ninguna obra.
 - La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
-  diferencias). Desde entonces toda salida se registra: no hay otro inventario inicial, y un
+  diferencias). Desde entonces toda salida se registra: un
   faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las
   existencias muestran «Inventario inicial del …». Los que se cerraban sin autorización antes de
   esta regla (conteo «cerrado», ajustes «aplicado») siguen siendo el de su obra.
@@ -1526,7 +1578,7 @@ avisos.avisar(
 | `obras/` (cont.) | El % de indirectos de la obra (`obras/indirectos.py`, ADR 0030), de 0 a 100 con dos decimales: lo fija en la casa de la obra quien tiene ahí «Fijar el % de indirectos», y el dominio lo vuelve a preguntar. El total de la bolsa de indirectos, que pide el presupuesto, le llega a la casa de la obra por `config/navegacion.py`. |
 | `presupuesto/` | Presupuestos publicados, lotes y partidas de control. El costo de Opus de cada insumo en la versión vigente de un presupuesto, leído del archivo con que se publicó (`presupuesto/costos_de_opus.py`), es el que congela cada renglón de pedido. El tipo de cada presupuesto (vivienda o urbanización, spec #525): `presupuesto/tipo_de_presupuesto.py` da la regla del orden en que se listan, su agrupación por tipo y sus rótulos, para esta app y las que los muestran; la lista de los de una obra, ya en ese orden, se pide a `vigente.lista_de_presupuestos` (`tests/test_un_solo_orden_de_presupuestos.py`). La explosión de insumos con opciones (spec #515): `presupuesto/explosion.py` es el único lugar que la filtra por tipo de recurso, la divide (por partida de Opus, por concepto o por partida de control) y la suma, de un renglón o de la obra, con la mano de obra a salario base, a salario real o a ambos; la pantalla, su Excel (`presupuesto/excel_de_la_explosion.py`, sobre la hoja común de los Excel, `presupuesto/hoja_de_excel.py`, que también usa `reportes`) y su hoja de impresión sin menú, que el navegador imprime o guarda como PDF, leen de ahí. Lo que se le dice al usuario cuando a una versión le falta el salario base de su mano de obra (se publicó antes de que el importador leyera salarios, o a tal categoría le falta en Opus) está escrito una vez, en `presupuesto/notas.py`: de ahí lo toman la explosión, su Excel, la revisión antes de publicar, Pagado contra ganado y, en un destajo cuyo importe de Opus va a salario real, el detalle del contrato y la pantalla de su renglón. Qué presupuestos mandan la mano de obra de la obra a salario real lo dice una sola regla, `vigente.les_falta_el_salario_base`, que leen la explosión de la obra, el valor ganado de mano de obra y el importe de Opus del alcance de un destajo. También ahí, la mano de obra con más de un salario base para la misma clave (spec #725): el aviso y sus pesos, que leen la revisión antes de publicar (`presupuesto/templatetags/varios_salarios.py`) y el importador. Si la obra tiene abierto su saldo inicial de avance, para que la revisión avise de la partida de la rama modelo que quedará fuera de los lotes, lo registra `avance` en `presupuesto/publicacion.py` (`registrar_saldo_inicial_abierto`). La medida del avance de cada partida de control en su lote (su total y su unidad, ADR 0031) la da `vigente.medidas`, y el nombre corto con que la hoja de avance la lista, `presupuesto/nombre_abreviado.py`. El importe de Opus de toda la obra, la suma de sus conceptos en los presupuestos vigentes con la bolsa de la obra o sin ella, lo da `vigente.importe_de_opus`: lo leen el reporte de costo y la bolsa de indirectos. Al publicar una versión, `presupuesto/avisos.py` avisa a quien elige las partidas de control en la obra lo que la versión le deja (cuántas partidas de control pendientes y conceptos sin partida; en la versión base, que elija sus partidas), en la bandeja de `obras/avisos.py`. |
 | `compras/` | Requisiciones (sin enviar y enviadas, leídas por insumo en `compras/por_insumo.py`, y las celdas de «Agregar por insumo» en `compras/captura_por_insumo.py`), saldo por requisitar, bolsa de la obra y artículos de indirectos (los que se piden a la bolsa de indirectos, con la misma numeración y la marca de su bolsa, `BolsaDelArticulo`, y no cuentan en la bolsa de la obra), proveedores, cotizaciones, compras previas, empresas (su logo, reducido para el PDF en `compras/imagenes.py`, que con `abrir` es además el único que decodifica una imagen subida, también las de `cobro/`: solo en los formatos que se le piden y hasta 25 megapíxeles, o 40 un plano de conjunto sin transparencia; lo vigila `tests/test_un_solo_abridor_de_imagenes.py`), la firma de autorización de cada obra (`compras/firmas_de_autorizacion.py`), pedidos (leídos por insumo en `compras/insumo_del_pedido.py`, con el reparto en orden y la división del excedente del pedido en proporción de `compras/reparto.py` y lo que dirección lee al autorizarlos en `compras/autorizacion_del_pedido.py`), el SKU del proveedor que el pedido recuerda por proveedor, clave de insumo y unidad para el siguiente (`compras/skus.py`, spec #86), recepciones (lo recibido por insumo en `compras/recibido_por_insumo.py`; lo que las apps de arriba revisan tras cada recepción lo registran en `compras.recepciones.TRAS_RECIBIR`) y facturas de los proveedores: subirlas, ligarlas y su estatus (`compras/facturas.py`), la bandeja de facturas (`compras/bandeja.py`), el cuadre de cada pedido (`compras/cuadre.py`), ligar desde «Pedidos por facturar», con lo que tiene el pedido (`compras/lo_que_tiene_el_pedido.py`), lo que se tiene marcado, desplegado y filtrado ahí (`compras/estado_de_la_pestana.py`), la suma de lo marcado (`compras/lo_marcado.py`), la comparación por línea (`compras/comparacion_por_linea.py`, ADR 0034) y los pares de su barra (`compras/tabla_de_la_comparacion.py`) y «Tomar como SKU» (`compras/tomar_el_sku.py`), y el token del script del SAT (`compras/token_del_script.py`). |
-| `almacen/` | Libro de movimientos del almacén de cada obra (`almacen/libro.py`), existencias, costo promedio y unidades de compra (`almacen/unidades.py`). |
+| `almacen/` | Qué almacén surte a cada obra (`almacen/almacenes.py`): cada una nace con el suyo y uno puede surtir a varias ([ADR 0039](docs/adr/0039-un-almacen-surte-a-una-o-varias-obras.md)); conectarlas, separarlas y renombrarlo, en `almacen/conexiones.py`. Libro de movimientos (`almacen/libro.py`), con la existencia y el costo promedio por almacén y clave, y unidades de compra (`almacen/unidades.py`). La división en proporción que usan el inventario inicial de varias obras, el excedente del pedido y las compras previas, en `almacen/proporcion.py`. |
 | `almacen/` (cont.) | Las unidades de compra son de la clave, compartidas entre obras (ADR 0019): el catálogo de unidades (`NombreDeUnidad`, su página `almacen:catalogo` en General), la corrección de factor que propone compras y autoriza el administrador, y la unidad por omisión con que arranca cada captura (`UnidadPorOmision`). La ventana «Otra unidad…» es un componente del almacén (`almacen/_selector_de_unidad.html`, `almacen/_ventana_de_unidad.html`, sus rutas JSON en `almacen/views_unidades.py` y el enlace sin JavaScript en `almacen/otra_unidad.py`). |
 | `avance/` | Capturas de avance por partida de control y lote (con el maistro mayor en lo que no es de un contratista), porcentajes y saldo inicial de avance. El avance es un % entero que se captura en % o en la cantidad de la medida del avance de la partida (ADR 0031): la conversión vive en `avance/reglas.py`, y el navegador la repite para el % en vivo (`static/js/avance-en-vivo.js`). La hoja de avance de un lote (`avance/hoja.py`) se captura en una rejilla que registra todo en un solo envío (`avance/rejilla.py`). |
 | `cobro/` | Cobro al cliente: contratos con sus lotes, anticipos, apoyo complementario, convenios modificatorios, firmantes y planos de conjunto; el catálogo del contrato con sus conceptos ligados a posiciones y sus unidades de conteo terminadas; el borrador de estimación al cliente (unidades estimables, conceptos a mano, fotos) y su carátula (sus fotos, JPEG, PNG o WebP, y sus planos, PNG o PDF, los abre `compras.imagenes.abrir`; lo que no abre sale en el PDF como ilegible); emitir (PDF definitivo guardado), cancelar y el historial del contrato. Apagado de momento, con el programa de entregas: lo enciende `COBRO_AL_CLIENTE` (ver «Variables de entorno»). |
@@ -1537,7 +1589,7 @@ avisos.avisar(
 | `nomina/` | La mano de obra propia (corte 7, ADR 0015): la pantalla de maistros mayores (alta, edición, baja lógica y obras) con «mantener los maistros», que de cada uno solo nombra las obras donde quien la abre los mantiene: el nombre, la categoría y la baja de uno que está en varias obras los cambia quien los mantiene en todas, quien los mantiene en parte solo lo pone o lo quita en las suyas, y su ficha dice quién lo cambió al último; la nómina semanal, un monto por obra, maistro y semana de la obra guardado en masa (`nomina/semanal.py`), y la nómina previa de la obra (`nomina/previa.py`), sin estados ni autorización. El valor ganado de mano de obra se calcula al consultar, por semana y maistro, con la versión vigente (`nomina/valor_ganado.py`: importe de mano de obra de Opus sin `(%)mo` a salario base, y al lado a salario real, × incremento de paso, redondeado a centavos una vez por semana y maistro, no por captura; si a alguna versión vigente de la obra le falta el salario base de alguna categoría (`vigente.les_falta_el_salario_base`), toda la obra va a salario real; lo capturado sin maistro cuenta «sin maistro» si no lleva la marca de un contratista (`de_contratista`, que la captura guarda si la partida × lote era de uno al capturar); el saldo inicial, que no la lleva, cuenta si la partida × lote no es hoy de un contratista), y la pantalla de pagado contra ganado lo compara con lo pagado (`nomina/comparacion.py`: semanas, acumulados por maistro, total de la obra y nómina previa contra el saldo inicial, la diferencia contra el ganado a salario base, o a salario real con un aviso que dice de cada presupuesto al que le falta el salario base su causa: se publicó antes de que el importador leyera salarios, o a tal categoría le falta el salario en Opus; el ganado y la diferencia piden «ver costos»). Una obra con nóminas semanales ya no cambia los días de su semana (lo registra `nomina` en `obras/ficha.py`). Las cuotas de mano de obra (`nomina/cuotas.py`, spec #36): lo pagado en un mes de IMSS, de Infonavit y de impuesto sobre nómina por obra, ya repartido entre obras, guardado en masa por obra y mes como la nómina semanal; cuentan en el costo real de mano de obra desde el último día de su mes. |
 | `pagos/` | Pagos, de General (spec #35): lo por pagar de todas las obras donde el usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos (`pagos/acceso.py`). `pagos/lo_por_pagar.py` lo junta con los filtros de empresa y de obra: un renglón por cada factura con saldo y uno por lo por facturar de cada pedido con folio y vigente, leídos de `compras.por_pagar`, y uno por cada estimación de subcontrato autorizada con saldo y cada anticipo al contratista que cuenta con saldo, de `subcontratos.pagos`; cada renglón con su fecha de vencimiento, su fecha programada, su proximidad (vencido, esta semana, la próxima o después) y el monto que propone la página donde se registra su pago; aparte, lo a favor de cada pedido y de cada contrato, también el de un pedido cancelado con pagos. Las fechas de cada documento y moverlas, en `pagos/fechas.py`. «Registrar pago» de una empresa a un proveedor (spec #172, `pagos/registrar_pago.py`, con su formulario en `pagos/forms.py`): sus documentos con saldo en las obras donde quien paga registra pagos, los que llegan marcados y su captura, que registra `compras.pagos.registrar_transferencia`; se registra una sola vez (ADR 0032). `pagos/lo_retenido.py` lee lo retenido a los contratistas de esas obras (`subcontratos.retenido`) con los mismos filtros; el filtro de empresa (`pagos/filtro.py`) ofrece las empresas con algo por pagar, pagado o retenido, y «Sin empresa» si algún contrato con contratista de esas obras aún no la tiene; pedir en la dirección una obra que el filtro no ofrece da 404, como una que no existe, y con una empresa que no ofrece la pantalla se abre sin ese filtro y lo dice (el Excel del reporte lleva a su pantalla). El reporte de pagos de una semana o una quincena (`pagos/reporte.py`) y su Excel (`pagos/excel.py`). |
 | `pagos/` (cont.) | Los gastos indirectos de cada obra (spec #36), su único modelo (`GastoIndirecto`): lo que contabilidad carga a la bolsa de indirectos sin pasar por un pedido, ya pagado y sin IVA, así que no son por pagar; los captura, corrige y quita quien registra pagos en la obra (`pagos/gastos_indirectos.py`); la captura se registra una sola vez (ADR 0032). La bolsa de indirectos de una obra (`pagos/bolsa_de_indirectos.py`, ADR 0030): su total (el % de la obra sobre su importe de Opus sin la bolsa de la obra), lo cargado (lo recibido de los artículos de indirectos, menos lo devuelto, y los gastos indirectos, todo sin IVA), lo disponible, lo cargado a una fecha para el reporte de costo y el aviso de rebase, que revisa también cada recepción (`compras.recepciones.TRAS_RECIBIR`) y liga a la consulta que `reportes` le registra al arrancar. |
-| `reportes/` | El reporte de costo de cada obra (corte 8, ADR 0016), sin modelos: todo se calcula al consultar con la versión vigente, sin IVA y acumulado a la fecha que elige quien consulta («Acumulado al»; `reportes/costo.py`), con las notas de pantalla y Excel en `reportes/notas.py`. La vista de la obra compara por tipo de insumo (materiales y equipo, mano de obra, subcontrato) el presupuesto de las partidas de control, el presupuesto ganado (importe de Opus × paso validado) y el costo real (el consumo del almacén; las compras previas, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta cuando sale; la nómina previa, las semanales y las cuotas de mano de obra; el devengado de contratistas con lo ya estimado), con la bolsa, el renglón «Indirectos» (el total de la bolsa de indirectos, sin ganado, contra lo cargado a ella a la fecha), lo que no cubre ninguna partida y el cuadre del almacén (comprado + compras previas + traspasos + ajustes − en almacén = consumido, con lo consumido calculado aparte: el consumo y las compras previas; el sobrante que se les descuenta sale de los ajustes). Cada app dueña da su parte a una fecha: `almacen.libro.consumo` (por imputación) y `almacen.libro.consumo_por_dia` (el de la vista por semana, por día, en una lectura), `almacen.libro.cuadre` (las demás cifras del cuadre), `compras.recepciones.valuado`, `compras.previas.importes`, `subcontratos.devengado`, `nomina.semanal.por_semana`, `nomina.previa.monto_al`, `nomina.cuotas.por_ultimo_dia`, `pagos.bolsa_de_indirectos.cargado_al`. Lo ve quien tiene «ver reportes» y «ver costos». El reporte de la bolsa (`reportes/de_la_bolsa.py`) dice su total por presupuesto e insumo, lo comprometido y lo disponible de hoy, y lo recibido a una fecha y por semana de la obra; lo ve quien tiene «ver la bolsa». La consulta de la bolsa de indirectos de una obra (la vista `indirectos`, spec #36), sin Excel: su total, lo cargado y lo disponible, sus gastos y sus artículos con lo pedido y lo recibido; la abre quien abre el reporte de costo de la obra. El de ahorro de compra (`reportes/ahorro_de_compra.py`, spec #2) suma por pedido y por insumo el ahorro de compra de los pedidos emitidos o cerrados de la obra, con su Excel; lo ve quien tiene «ver costos» y además «ver reportes» o «ver la bolsa» (de serie, dirección, control de obra, contabilidad y compras; residente no). «Por pagar a contratistas», de General (`reportes/por_pagar.py`, su PDF con ReportLab en `reportes/pdf_por_pagar.py` y sus pantallas en `reportes/views_por_pagar.py`), lleva por obra lo que hay que pagarles a los contratistas en una semana de lunes a domingo, desde los saldos de `subcontratos.pagos`; lo ve quien abre los pagos de un contrato y ve costos en la obra. |
+| `reportes/` | El reporte de costo de cada obra (corte 8, ADR 0016), sin modelos: todo se calcula al consultar con la versión vigente, sin IVA y acumulado a la fecha que elige quien consulta («Acumulado al»; `reportes/costo.py`), con las notas de pantalla y Excel en `reportes/notas.py`. La vista de la obra compara por tipo de insumo (materiales y equipo, mano de obra, subcontrato) el presupuesto de las partidas de control, el presupuesto ganado (importe de Opus × paso validado) y el costo real (el consumo del almacén; las compras previas, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta cuando sale; la nómina previa, las semanales y las cuotas de mano de obra; el devengado de contratistas con lo ya estimado), con la bolsa, el renglón «Indirectos» (el total de la bolsa de indirectos, sin ganado, contra lo cargado a ella a la fecha), lo que no cubre ninguna partida y el cuadre del almacén (comprado + compras previas + traspasos + ajustes − en almacén = consumido, con lo consumido calculado aparte: el consumo y las compras previas; el sobrante que se les descuenta sale de los ajustes). Si la obra comparte almacén, el cuadre es el de todas las que surte y lo ve quien ve costos en todas; a su lado, «Material entre obras» (`almacen.libro.entre_obras`) dice por insumo cuánto entró, usó y tomó de las demás cada obra donde quien lo abre ve costos (`reportes.acceso.donde_ve_costos`). Cada app dueña da su parte a una fecha: `almacen.libro.consumo` (por imputación) y `almacen.libro.consumo_por_dia` (el de la vista por semana, por día, en una lectura), `almacen.libro.cuadre` (las demás cifras del cuadre), `compras.recepciones.valuado`, `compras.previas.importes`, `subcontratos.devengado`, `nomina.semanal.por_semana`, `nomina.previa.monto_al`, `nomina.cuotas.por_ultimo_dia`, `pagos.bolsa_de_indirectos.cargado_al`. Lo ve quien tiene «ver reportes» y «ver costos». El reporte de la bolsa (`reportes/de_la_bolsa.py`) dice su total por presupuesto e insumo, lo comprometido y lo disponible de hoy, y lo recibido a una fecha y por semana de la obra; lo ve quien tiene «ver la bolsa». La consulta de la bolsa de indirectos de una obra (la vista `indirectos`, spec #36), sin Excel: su total, lo cargado y lo disponible, sus gastos y sus artículos con lo pedido y lo recibido; la abre quien abre el reporte de costo de la obra. El de ahorro de compra (`reportes/ahorro_de_compra.py`, spec #2) suma por pedido y por insumo el ahorro de compra de los pedidos emitidos o cerrados de la obra, con su Excel; lo ve quien tiene «ver costos» y además «ver reportes» o «ver la bolsa» (de serie, dirección, control de obra, contabilidad y compras; residente no). «Por pagar a contratistas», de General (`reportes/por_pagar.py`, su PDF con ReportLab en `reportes/pdf_por_pagar.py` y sus pantallas en `reportes/views_por_pagar.py`), lleva por obra lo que hay que pagarles a los contratistas en una semana de lunes a domingo, desde los saldos de `subcontratos.pagos`; lo ve quien abre los pagos de un contrato y ve costos en la obra. |
 | `archivos/` | Fotos, planos y firmas en el bucket (R2) con subida directa firmada; cada quien pide su formato (`FOTOS`, `PLANOS`, `FIRMAS`; el del logo de la empresa, `LOGOS`, vive en `compras.empresas`). El servidor guarda además los PDF emitidos y los XML de las facturas. `archivos/zips.py` abre los ZIP que alguien sube, con hasta 1,000 entradas, contadas antes de abrirlo, y todas sin comprimir o con deflate, y `archivos/xlsx.py` lee una hoja de un libro de Excel que alguien sube sin armar el libro: solo las partes que hacen falta, cada una una vez. No es app de Django ni capa: no conoce a ninguna. |
 | `cfdi/` | El CFDI 4.0 de los proveedores: el lector (`cfdi/lector.py`) da, de los bytes de un XML, el comprobante con sus conceptos, sus relacionados y los documentos que paga, o el motivo del rechazo; la consulta de su estatus en el SAT (`cfdi/estatus.py`), con el cliente SOAP de verdad (`cfdi/soap.py`) y su doble para las pruebas (`cfdi/memoria.py`). No importa Django ni otro paquete del repo: lo usa también el script local de descarga (lo vigila `tests/test_arquitectura.py`). |
 | `templates/` | `base.html` (mobile-first), `inicio.html` y los parciales que comparten varias apps (`_banda_de_grupo.html`, `_filtro_de_lotes.html`, `_paginas.html`, `_sin_partidas.html`…). Las de cada app van en `<app>/templates/<app>/`. |

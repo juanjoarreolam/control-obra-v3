@@ -90,7 +90,7 @@ def test_el_insumo_que_se_agota_mientras_se_solicita_su_ajuste_ya_no_pasa_por_el
 def test_no_se_cuenta_un_insumo_mientras_se_solicita_su_ajuste(monkeypatch, arboleda, almacenista):
     """La solicitud ya revisó el conteo y avisa (sin terminar, con el insumo bloqueado) cuando
     el conteo agrega el insumo y lo cuenta."""
-    ya_avisa = hilos.detener(monkeypatch, avisos, "avisar")
+    ya_avisa = hilos.detener(monkeypatch, avisos, "avisar_en")
     cemento = _con_existencia(arboleda, almacenista, "10")
     conteo = conteos.crear(almacenista, arboleda)
     renglon = conteos.agregar(conteo.creado_por, conteo, cemento)

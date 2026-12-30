@@ -1,9 +1,9 @@
 """Pantallas del reporte de costo (ADR 0016), del reporte de la bolsa, del de ahorro de compra y de
 la consulta de la bolsa de indirectos.
 
-    obra     -> la vista de la obra: por tipo de insumo, el cuadre del almacén, la bolsa, los
-                indirectos, los contratistas y la nómina, acumulados al día que se pide (`?al=`,
-                hoy por omisión)
+    obra     -> la vista de la obra: por tipo de insumo, el cuadre del almacén, el material
+                entre obras si comparte almacén, la bolsa, los indirectos, los contratistas y la
+                nómina, acumulados al día que se pide (`?al=`, hoy por omisión)
     partidas -> por partida de control, de la obra, de un tipo (`?tipo=vivienda`, si la obra trae
                 los dos), de un presupuesto (`?presupuesto=`) o de un lote (`?lote=`, que pone su
                 presupuesto; si llega con otro presupuesto, se ve ese presupuesto); un
@@ -32,7 +32,9 @@ reporte no es nada. Lo que no cubre ninguna partida liga a «Por revisar», en l
 control, solo a quien las abre (`presupuesto.acceso.PARTIDAS`), y su renglón de la bolsa, al reporte
 de la bolsa a ese mismo día, solo a quien lo abre: quien ve los montos de la bolsa. Quien no los ve
 (`acceso.ve_la_bolsa`) lee la vista de la obra, la de por semana y sus Excel sin ella, y la de por
-partida con notas que no la nombran.
+partida con notas que no la nombran. Si la obra comparte almacén, el cuadre es para quien ve costos
+en todas las que surte, y «Material entre obras» lleva solo las obras donde los ve
+(`acceso.donde_ve_costos`).
 """
 
 import datetime
@@ -44,6 +46,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from almacen import almacenes
 from cuentas import enviados
 from obras.models import Obra
 from pagos import bolsa_de_indirectos
@@ -56,7 +59,7 @@ from reportes import acceso, ahorro_de_compra, costo, de_la_bolsa, excel, notas
 def obra(request, obra_pk):
     obra = _del_reporte(request, obra_pk)
     al = _acumulado_al(request)
-    reporte = costo.de_la_obra(obra, al, con_bolsa=acceso.ve_la_bolsa(request.user, obra))
+    reporte = _de_la_obra(request, obra, al)
     contexto = {
         "obra": obra,
         "reporte": reporte,
@@ -76,10 +79,19 @@ def obra(request, obra_pk):
 
 def obra_excel(request, obra_pk):
     obra = _del_reporte(request, obra_pk)
-    reporte = costo.de_la_obra(
-        obra, _acumulado_al(request), con_bolsa=acceso.ve_la_bolsa(request.user, obra)
-    )
+    reporte = _de_la_obra(request, obra, _acumulado_al(request))
     return _descarga(excel.de_la_obra(reporte), reporte, "obra")
+
+
+def _de_la_obra(request, obra, al) -> costo.DeLaObra:
+    """La vista de la obra, para la pantalla y su Excel, con lo que quien la pide puede ver: la
+    bolsa y, si comparte almacén, lo de las demás obras donde ve costos."""
+    return costo.de_la_obra(
+        obra,
+        al,
+        con_bolsa=acceso.ve_la_bolsa(request.user, obra),
+        costos_en=acceso.donde_ve_costos(request.user, almacenes.las_de_su_almacen(obra)),
+    )
 
 
 def partidas(request, obra_pk):

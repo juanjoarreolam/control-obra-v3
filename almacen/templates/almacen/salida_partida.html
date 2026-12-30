@@ -7,7 +7,7 @@
   {% include "almacen/_pasos_de_salida.html" with paso="2 de 3" %}
   <div class="titulo">
     <h1>{{ insumo.descripcion }}: ¿a qué partida?</h1>
-    <p class="titulo__meta"><span class="folio">{{ insumo.clave }}</span><span>hay {{ existencia|cifra }} {{ insumo.unidad }}</span>{% if por_concepto %}<a href="{{ por_concepto }}" data-por-concepto>Volver a las partidas de sus requisiciones</a>{% endif %}</p>
+    <p class="titulo__meta"><span class="folio">{{ insumo.clave }}</span><span>hay {{ existencia|cifra }} {{ insumo.unidad }}</span>{% if fuera_de_presupuestos %}{% include "almacen/_fuera_de_presupuestos.html" %}{% endif %}{% if por_concepto %}<a href="{{ por_concepto }}" data-por-concepto>Volver a las partidas de sus requisiciones</a>{% endif %}</p>
   </div>
 
   {% if propuestas %}

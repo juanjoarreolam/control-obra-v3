@@ -1,6 +1,6 @@
 """En las capturas por renglón del almacén, el nombre de cada campo dice de qué insumo es
 (`aria-label`): se oye con el lector de pantalla y se pide por voz. Empieza con el texto que se
-ve, que no cambia. Existencias («Ver en»), «Enviar a otra obra» y recibir un traspaso."""
+ve, que no cambia. Existencias («Ver en»), «Enviar a otro almacén» y recibir un traspaso."""
 
 import re
 from decimal import Decimal as D
@@ -41,7 +41,7 @@ def _pagina(client, quien, ruta: str, pk) -> str:
     return client.get(reverse(ruta, args=[pk])).text
 
 
-def test_en_enviar_a_otra_obra_la_cantidad_y_la_unidad(client, g, insumos):
+def test_en_enviar_a_otro_almacen_la_cantidad_y_la_unidad(client, g, insumos):
     html = _pagina(client, g.almacenista, "almacen:enviar_traspaso", g.obra.pk)
 
     for insumo in insumos:

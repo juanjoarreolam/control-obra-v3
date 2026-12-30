@@ -459,8 +459,9 @@ def _tope_del_resto(unidad: Unidad) -> Decimal:
 
 def hacia_abajo(tope: Decimal, decimales: int) -> Decimal:
     """Un tope a `decimales`, hacia abajo: lo que se capture o se diga hasta él no lo rebasa. El
-    único redondeo hacia abajo: el de `Unidad.tope_desde_opus` y el de la cifra que dice el aviso
-    contra la existencia (`almacen.topes.en_el_aviso`)."""
+    único redondeo hacia abajo: el de `Unidad.tope_desde_opus`, el de la cifra que dice el aviso
+    contra la existencia (`almacen.topes.en_el_aviso`) y el de las partes de un reparto
+    (`almacen.reparto.repartir`)."""
     return Decimal(tope).quantize(UNO.scaleb(-decimales), ROUND_FLOOR)
 
 

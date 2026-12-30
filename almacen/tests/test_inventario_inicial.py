@@ -15,7 +15,11 @@ import pytest
 
 from almacen import conteos, libro
 from almacen.models import EstadoDeAjuste, EstadoDeConteo
-from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
+from almacen.tests.inventario_inicial import (
+    con_compras_previas,
+    direccion_de,
+    hacer_inventario_inicial,
+)
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -38,10 +42,8 @@ def almacenista(arboleda):
 @pytest.fixture
 def precios_previos():
     """Doble del precio de las compras previas por insumo ({pk del insumo: precio})."""
-    precios = {}
-    anterior = conteos.registrar_precios_previos(lambda obra: precios)
-    yield precios
-    conteos.registrar_precios_previos(anterior)
+    with con_compras_previas({}) as precios:
+        yield precios
 
 
 def _contar(conteo, cantidades: dict):

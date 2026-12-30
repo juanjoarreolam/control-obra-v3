@@ -1,9 +1,9 @@
 """Salidas del almacén a la obra y devoluciones al almacén.
 
-    registrar(quien, insumo, partida, cantidad, *, recibe, unidad=None, nota="", fotos=(),
-              token=None) -> Salida                 # token: del registro común
-    registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="",
-                    fotos=(), token=None) -> [Salida]  # una por partida, todo o nada
+    registrar(quien, insumo, partida, cantidad, *, recibe, obra=None, unidad=None, nota="",
+              fotos=(), token=None) -> Salida       # token: del registro común
+    registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, obra=None, unidad=None,
+                    nota="", fotos=(), token=None) -> [Salida]  # una por partida, todo o nada
     formulario_de_la_salida_a_una_partida(obra_pk) -> Formulario      # los suyos en el registro
     formulario_de_la_salida_a_varios_conceptos(obra_pk) -> Formulario  # común
     de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero; `con_fotos`
@@ -36,9 +36,15 @@ está en la explosión se marca siempre (`_rebasa`). 60 PZA de 0.1666666667 M2 n
 PZA, de una salida o directo al frente, y luego 5 M2. Quién puede lo decide la vista
 (`EDITAR_ALMACEN`).
 
+**Un almacén que surte a varias obras** (ADR 0039): la salida es de una sola (`obra`): suyos son la
+partida, el formulario, las fotos y el consumo. El insumo puede llegar como la ficha de otra obra
+del almacén. La salida lleva siempre la de la suya: la que tenga con esa clave, aunque la pantalla
+haya mandado otra, o la que se da de alta en ese momento, que al no estar en sus presupuestos
+queda «fuera de explosión». La existencia es la común y el costo, el promedio común.
+
 Un **envío** a varios conceptos (`registrar_envio`) es una salida por partida con la misma unidad
 y el mismo «quién recibe», en una sola transacción: todo o nada. Entre todas no rebasan la
-existencia, que es una sola para toda la obra: se le pregunta al libro por la suma y, si la cubre
+existencia, que es una sola para todo el almacén: se le pregunta al libro por la suma y, si la cubre
 salvo el residuo de convertir, la última partida se lleva lo que queda. Lo que una salida lee (si
 la partida admite cargos, su explosión, lo cargado y el saldo) el envío lo lee una vez para todas
 (`trabajo.en_fila`): sus consultas no crecen con sus partidas.
@@ -69,11 +75,12 @@ vez (`doble_envio.YaSeEnvio`); el de otro formulario, caducó (`doble_envio.Cadu
 devuelve como siempre.
 
 **Fotos** (spec #1): la salida y el envío llevan, si el almacenista quiere, de cero a cinco
-fotos (`fotos`: las fichas de las subidas al bucket, `archivos`), como la captura de avance.
+fotos (`fotos`: las fichas de las subidas al bucket, `archivos`; en este párrafo, «ficha» es ese
+comprobante y no la de un insumo), como la captura de avance.
 Más de cinco se rechaza antes de todo; la ficha que va dos veces es la misma foto y se guarda una
-vez. Cada ficha se confirma con el almacenamiento antes de tomar la unidad de trabajo (con el
-insumo bloqueado no se llama a la red), y solo sirve la de una subida con el prefijo de la obra
-del insumo (`prefijo_de_fotos`): la de otra obra se rechaza. Las fotos nunca impiden sacar
+vez. Cada ficha se confirma con el almacenamiento antes de tomar la unidad de trabajo (con la
+existencia bloqueada no se llama a la red), y solo sirve la de una subida con el prefijo de la obra
+de la salida (`prefijo_de_fotos`): la de otra obra se rechaza. Las fotos nunca impiden sacar
 material: la que ya lleva otra salida sirve igual. La ficha no hace de token: lo que evita
 registrar dos veces el mismo formulario es su token. Las claves se guardan en la misma
 transacción: si la salida o el envío se rechazan, no queda ninguna foto y las fichas sirven para
@@ -100,7 +107,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, QuerySet, Sum
 
 import archivos
-from almacen import libro, unidades
+from almacen import almacenes, libro, unidades
 from almacen.cifras import exacta
 from almacen.models import DevolucionAlAlmacen, FotoDeSalida, Salida, TipoDeDocumento
 from cuentas import doble_envio
@@ -145,13 +152,16 @@ def registrar(
     cantidad: Decimal,
     *,
     recibe,
+    obra=None,
     unidad=None,
     nota="",
     fotos=(),
     token=None,
 ) -> Salida:
     """Saca `cantidad` (en `unidad`, o en la de Opus si es None) del insumo y la carga a
-    `partida`, con sus `fotos` (fichas de subidas de la obra, a lo más `FOTOS`). Si con ella lo
+    `partida`, de `obra` (sin ella, la del insumo), con sus `fotos` (fichas de subidas de la obra,
+    a lo más `FOTOS`). El insumo puede ser el de otra obra del mismo almacén: la salida lleva el de
+    la suya, que se da de alta si no lo tiene (`almacenes.ficha_en`). Si con ella lo
     cargado a la partida rebasa su explosión (o el insumo no está en ella) se registra igual,
     marcada «fuera de explosión» (`_rebasa`).
 
@@ -160,12 +170,14 @@ def registrar(
     lanza `doble_envio.YaSeEnvio` sin registrar nada, y si lo apartó otro, `doble_envio.Caduco`.
     Anota la salida, a la que lleva el segundo envío. Un rechazo deshace lo apartado. Sin token no
     aparta nada."""
-    doble_envio.apartar(token, formulario_de_la_salida_a_una_partida(insumo.obra_id), quien)
+    obra = obra or insumo.obra
+    doble_envio.apartar(token, formulario_de_la_salida_a_una_partida(obra.pk), quien)
     fichas = _hasta_el_tope(fotos)
-    _validar_partidas(insumo, [partida])
+    _validar_partidas(obra, [partida])
     _validar_unidad(insumo, unidad)
     _validar_cantidad(cantidad)
-    claves = _confirmar(insumo.obra_id, fichas)
+    claves = _confirmar(obra, fichas)
+    insumo = _el_de_la_obra(obra, insumo, unidad)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
         salida = _sacar(
             trabajo.en_fila(insumo),
@@ -187,14 +199,23 @@ def registrar(
 
 @transaction.atomic
 def registrar_envio(
-    quien, insumo, cantidades: dict, *, recibe, unidad=None, nota="", fotos=(), token=None
+    quien,
+    insumo,
+    cantidades: dict,
+    *,
+    recibe,
+    obra=None,
+    unidad=None,
+    nota="",
+    fotos=(),
+    token=None,
 ) -> list[Salida]:
     """Un envío a varios conceptos en sus lotes: una salida por cada partida de `cantidades`
-    ({partida: cantidad}, en `unidad`), como las de `registrar` y en ese orden, todas con el
-    mismo `recibe`, la misma `nota` y las mismas `fotos`. Todo o nada: si una se rechaza, no
-    queda ninguna (ni sus fotos). Entre todas no rebasan la existencia, según el libro
-    (`trabajo.en_fila`, con el insumo ya bloqueado, así que nadie la cambia mientras tanto): si
-    la cubren salvo el residuo de convertir, la última se lleva lo que queda.
+    ({partida: cantidad}, en `unidad`), como las de `registrar` (también en `obra` y el insumo)
+    y en ese orden, todas con el mismo `recibe`, la misma `nota` y las mismas `fotos`. Todo o nada:
+    si una se rechaza, no queda ninguna (ni sus fotos). Entre todas no rebasan la existencia, según
+    el libro (`trabajo.en_fila`, con la existencia ya bloqueada, así que nadie la cambia mientras
+    tanto): si la cubren salvo el residuo de convertir, la última se lleva lo que queda.
 
     Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
     saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida y
@@ -203,19 +224,21 @@ def registrar_envio(
 
     `token`: el de su formulario (`formulario_de_la_salida_a_varios_conceptos`), que se aparta
     como en `registrar`. No anota nada: el segundo envío lleva a la lista de salidas de la obra."""
-    doble_envio.apartar(token, formulario_de_la_salida_a_varios_conceptos(insumo.obra_id), quien)
+    obra = obra or insumo.obra
+    doble_envio.apartar(token, formulario_de_la_salida_a_varios_conceptos(obra.pk), quien)
     fichas = _hasta_el_tope(fotos)
     if not cantidades:
         raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
     for cantidad in cantidades.values():
         _validar_cantidad(cantidad)
     _validar_unidad(insumo, unidad)
-    claves = _confirmar(insumo.obra_id, fichas)
+    claves = _confirmar(obra, fichas)
+    insumo = _el_de_la_obra(obra, insumo, unidad)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
         fila = trabajo.en_fila(insumo)
         _exigir_que_alcance(fila, insumo, cantidades.values(), unidad)
         partidas = list(cantidades)
-        _validar_partidas(insumo, partidas)
+        _validar_partidas(obra, partidas)
         explosion = vigente.explosion_por_partida(partidas)
         cargado = trabajo.cargado_a(partidas, insumo)
         quien_recibe = _quien_recibe(recibe)
@@ -484,10 +507,26 @@ def _del_insumo(explosion, insumo) -> Decimal | None:
     return next((e.cantidad for e in explosion if e.insumo.pk == insumo.pk), None)
 
 
-def _validar_partidas(insumo, partidas) -> None:
-    """Que cada partida admita cargos en la obra del insumo; rechaza con la primera que no, en
+def _el_de_la_obra(obra, insumo, unidad) -> Insumo:
+    """El insumo que lleva la salida: el de la clave en `obra`. Si la obra no la tiene, la da de
+    alta con el almacén tomado: por eso va después de confirmar las fotos, que llama a la red, y
+    justo antes de la unidad de trabajo. Si la salida se rechaza, el alta se deshace con ella."""
+    try:
+        suyo = almacenes.ficha_en(obra, insumo)
+    except almacenes.OtroAlmacen:
+        raise SalidaRechazada(
+            f"{insumo.descripcion} no está en el almacén de {obra.nombre}."
+        ) from None
+    # Otra vez, con el suyo: si esperó a quien publicaba la clave, quizá ya está en otra unidad de
+    # Opus, y el factor de `unidad` no va contra ella.
+    _validar_unidad(suyo, unidad)
+    return suyo
+
+
+def _validar_partidas(obra, partidas) -> None:
+    """Que cada partida admita cargos en la obra de la salida; rechaza con la primera que no, en
     su orden. Una lectura para todas."""
-    cargos = vigente.admite_cargos(insumo.obra_id, partidas)
+    cargos = vigente.admite_cargos(obra.pk, partidas)
     for partida in partidas:
         if cargos[partida] is Cargo.DE_OTRA_OBRA:
             raise SalidaRechazada(f"«{partida}» es de otra obra.")
@@ -521,11 +560,7 @@ def _quien_recibe(recibe) -> dict:
 def prefijo_de_fotos(obra) -> str:
     """Dónde van en el bucket las fotos de las salidas de la obra: la ficha de una subida con este
     prefijo no sirve en otra obra."""
-    return _prefijo(obra.pk)
-
-
-def _prefijo(obra_pk: int) -> str:
-    return f"fotos/salidas/obra-{obra_pk}/"
+    return f"fotos/salidas/obra-{obra.pk}/"
 
 
 def _hasta_el_tope(fotos) -> list[str]:
@@ -537,7 +572,7 @@ def _hasta_el_tope(fotos) -> list[str]:
     return fichas
 
 
-def _confirmar(obra_pk: int, fichas: list[str]) -> list[str]:
+def _confirmar(obra, fichas: list[str]) -> list[str]:
     """La clave de cada ficha, en orden, si es de una subida para la obra que llegó al bucket:
     una consulta al almacenamiento por ficha, antes de tomar la unidad de trabajo. Para en la
     primera que no sirve, con su rechazo, y las que siguen no se consultan. Cada subida firma una
@@ -545,7 +580,7 @@ def _confirmar(obra_pk: int, fichas: list[str]) -> list[str]:
     claves = []
     for ficha in fichas:
         try:
-            claves.append(archivos.confirmar(ficha, _prefijo(obra_pk)))
+            claves.append(archivos.confirmar(ficha, prefijo_de_fotos(obra)))
         except archivos.AlmacenamientoNoDisponible as rechazo:
             raise SinAlmacenamiento(str(rechazo)) from None
         except archivos.ArchivoRechazado as rechazo:

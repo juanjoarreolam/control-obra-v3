@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load del_almacen static %}
 
-{% block titulo %}Enviar a otra obra · {{ obra.nombre }} · Control de Obra{% endblock %}
+{% block titulo %}Enviar a otro almacén · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
   <header class="cabecera">
@@ -9,14 +9,14 @@
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
         <li><a href="{% url 'almacen:traspasos' obra.pk %}">Traspasos</a></li>
-        <li><span aria-current="page">Enviar a otra obra</span></li>
+        <li><span aria-current="page">Enviar a otro almacén</span></li>
       </ol>
     </nav>
   </header>
 
   <div class="titulo">
-    <h1>Enviar a otra obra</h1>
-    <p class="tenue">Sale del almacén de {{ obra.nombre }} al enviarlo y entra al de destino cuando allá lo reciban.</p>
+    <h1>Enviar a otro almacén</h1>
+    <p class="tenue" data-de-que-almacen>Sale del almacén {% if almacen_comun %}{{ almacen_comun }}{% else %}de {{ obra.nombre }}{% endif %} al enviarlo y entra al de destino cuando allá lo reciban.</p>
   </div>
 
   {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura): con JavaScript, la existencia y el máx siguen a la unidad elegida y lo escrito se convierte al cambiarla, sin pasar de la existencia. Cada renglón lleva el selector aunque el insumo aún no tenga unidades de compra, con «Otra unidad…»: da de alta una en la ventana sin perder el destino, las cantidades ni la nota (static/js/otra-unidad.js, con el molde de la existencia en ella); sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
@@ -25,7 +25,7 @@
     {{ form.token }}
     {% if form.non_field_errors %}<div data-errores-del-envio>{{ form.non_field_errors }}</div>{% endif %}
     <div class="campos">
-      <div>{{ form.destino.as_field_group }}</div>
+      <div>{{ form.almacen.as_field_group }}</div>
     </div>
     {% if filas %}
       <div class="tabla tabla--insumos tabla--captura">
@@ -40,7 +40,7 @@
           </thead>
           <tbody>
             {% for fila in filas %}{% with insumo=fila.insumo %}
-              <tr data-captura>
+              <tr data-captura data-insumo="{{ insumo.pk }}">
                 <td class="celda--insumo">
                   <strong>{{ insumo.descripcion }}</strong>
                   <span class="tenue">{{ insumo.clave }}</span>

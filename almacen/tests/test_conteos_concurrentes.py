@@ -79,7 +79,7 @@ def test_capturar_un_renglon_mientras_otro_envia_el_conteo_se_rechaza(
     renglon = RenglonDeConteo.objects.select_related("conteo", "insumo").get(insumo=arena)
 
     resultado = _mientras(
-        detener(avisos, "avisar"),
+        detener(avisos, "avisar_en"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
         lambda: conteos.contar(renglon.conteo.creado_por, renglon, D("5")),
     )
@@ -98,7 +98,7 @@ def test_agregar_un_insumo_mientras_otro_envia_el_conteo_se_rechaza(detener, arb
     visto = Conteo.objects.get(pk=conteo.pk)
 
     resultado = _mientras(
-        detener(avisos, "avisar"),
+        detener(avisos, "avisar_en"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
         lambda: conteos.agregar(visto.creado_por, visto, grava),
     )
@@ -113,7 +113,7 @@ def test_quitar_un_renglon_mientras_otro_envia_el_conteo_se_rechaza(detener, arb
     renglon = RenglonDeConteo.objects.select_related("conteo").get(insumo=cemento)
 
     resultado = _mientras(
-        detener(avisos, "avisar"),
+        detener(avisos, "avisar_en"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
         lambda: conteos.quitar(renglon.conteo.creado_por, renglon),
     )
@@ -128,7 +128,7 @@ def test_descartar_un_conteo_mientras_otro_lo_envia_se_rechaza(detener, arboleda
     visto = Conteo.objects.get(pk=conteo.pk)
 
     resultado = _mientras(
-        detener(avisos, "avisar"),
+        detener(avisos, "avisar_en"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
         lambda: conteos.descartar(visto),
     )
@@ -149,7 +149,7 @@ def test_descartar_el_inventario_inicial_mientras_otro_lo_envia_se_rechaza_y_no_
     visto = Conteo.objects.get(pk=inicial.pk)
 
     resultado = _mientras(
-        detener(avisos, "avisar"),
+        detener(avisos, "avisar_en"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=inicial.pk)),
         lambda: conteos.descartar(visto),
     )

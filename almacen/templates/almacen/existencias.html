@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load rotulos %}
 
 {% block titulo %}Existencias · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -14,36 +13,38 @@
     </nav>
     <div class="cabecera__acciones">
       <a class="boton boton--secundario" href="{% url 'almacen:salidas' obra.pk %}">Salidas</a>
-      <a class="boton boton--secundario" href="{% url 'almacen:traspasos' obra.pk %}">Traspasos con otras obras</a>
+      <a class="boton boton--secundario" href="{% url 'almacen:traspasos' obra.pk %}">Traspasos con otros almacenes</a>
     </div>
   </header>
 
   <div class="titulo">
     <h1>Existencias</h1>
-    {% de_toda_la_obra obra %}
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    {% include "almacen/_de_que_almacen.html" with con_rotulo=True %}
     {% if inicial_hecho %}
-      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
+      <p class="tenue" data-inventario-hecho>En unidad de Opus y en una unidad de compra. <a href="{{ enlace_del_inicial }}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
       <p class="tenue">En unidad de Opus y en una unidad de compra. Solo cuenta lo recibido desde la fecha de corte.</p>
     {% endif %}
   </div>
 
   {% if inicial.estado == "por_autorizar" %}
-    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial espera autorización.</a></p>
-  {% elif not inicial_hecho %}
+    <p class="tenue" data-inventario-inicial><a href="{{ enlace_del_inicial }}">El inventario inicial espera autorización.</a></p>
+  {% elif not inicial_hecho or por_quienes_otro %}
     {% if abre_inventario %}
       <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
         {% csrf_token %}
-        {% if inicial %}
+        {% if por_quienes_otro %}
+          <span>{{ por_quienes_otro }} {% if son_varias %}llegaron{% else %}llegó{% endif %} al almacén con compras previas después del inventario inicial. Cuenta una vez más lo que hay para fijar las existencias.</span>
+          <button type="submit" class="boton boton--secundario">Hacer otro inventario inicial</button>
+        {% elif inicial %}
           <button type="submit" class="boton boton--secundario">Seguir el inventario inicial</button>
         {% else %}
-          <span>¿La obra ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
+          <span>¿{% if a_quien_surte %}Alguna de las obras que surte{% else %}La obra{% endif %} ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
           <button type="submit" class="boton boton--secundario">Hacer el inventario inicial</button>
         {% endif %}
       </form>
-    {% elif inicial %}
-      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial se está capturando.</a></p>
+    {% elif inicial and not inicial_hecho %}
+      <p class="tenue" data-inventario-inicial><a href="{{ enlace_del_inicial }}">El inventario inicial se está capturando.</a></p>
     {% endif %}
   {% endif %}
 

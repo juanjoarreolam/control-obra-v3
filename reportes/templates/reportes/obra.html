@@ -39,6 +39,10 @@
         </section>
       {% endwith %}
 
+      {% if notas.entre_obras %}
+        {% include "reportes/_material_entre_obras.html" with material=reporte.material_entre_obras textos=notas.entre_obras %}
+      {% endif %}
+
       {% if reporte.sin_partida_desglosada %}
         {% include "reportes/_sin_partida_desglosada.html" %}
       {% endif %}
@@ -72,16 +76,19 @@
       </section>
     </div>
 
-    <aside class="hoja__lado" aria-label="Cuadre del almacén{% if notas.bolsa %}, bolsa{% endif %} y nómina">
-      <section class="lado__bloque" aria-labelledby="cuadre">
-        <h2 id="cuadre">{{ notas.cuadre.titulo }}</h2>
-        <dl class="propiedades" data-cuadre>
-          {% for cifra in notas.cuadre.cifras %}
-            <dt>{{ cifra.rotulo }}</dt><dd>{% if forloop.last %}<strong>{{ cifra.monto|pesos }}</strong>{% else %}{{ cifra.monto|pesos }}{% endif %}</dd>
-          {% endfor %}
-        </dl>
-        {% with pagado=notas.pagado %}<p class="tenue">{{ pagado.rotulo }}: {{ pagado.monto|pesos }}. {{ pagado.nota }}</p>{% endwith %}
-      </section>
+    <aside class="hoja__lado" aria-label="{% if notas.cuadre %}Cuadre del almacén{% if notas.bolsa %}, bolsa{% endif %} y nómina{% elif notas.bolsa %}Bolsa y nómina{% else %}Nómina{% endif %}">
+      {% if notas.cuadre %}
+        <section class="lado__bloque" aria-labelledby="cuadre">
+          <h2 id="cuadre">{{ notas.cuadre.titulo }}</h2>
+          {% if notas.entre_obras %}<p class="tenue" data-del-almacen>{{ notas.entre_obras.del_almacen }}</p>{% endif %}
+          <dl class="propiedades" data-cuadre>
+            {% for cifra in notas.cuadre.cifras %}
+              <dt>{{ cifra.rotulo }}</dt><dd>{% if forloop.last %}<strong>{{ cifra.monto|pesos }}</strong>{% else %}{{ cifra.monto|pesos }}{% endif %}</dd>
+            {% endfor %}
+          </dl>
+          {% with pagado=notas.pagado %}<p class="tenue" data-pagado-de-pedidos>{{ pagado.rotulo }}: {{ pagado.monto|pesos }}. {{ pagado.nota }}</p>{% endwith %}
+        </section>
+      {% endif %}
 
       {% if notas.bolsa %}
         <section class="lado__bloque" aria-labelledby="bolsa">

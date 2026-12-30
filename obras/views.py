@@ -76,7 +76,8 @@ def nueva(request):
     exigir(request.user, Accion.ADMINISTRAR_OBRAS)
     form = FormularioDeObra(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        creada = form.save()
+        creada = form.save(commit=False)
+        parametros.dar_de_alta(request.user, creada)
         messages.success(
             request,
             f"Obra {creada} dada de alta. Sigue: publicar su presupuesto y dar los roles.",

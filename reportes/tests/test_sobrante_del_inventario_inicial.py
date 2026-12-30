@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
-from almacen import conteos, salidas
+from almacen import conteos, reparto, salidas
 from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from compras import previas
 from reportes import costo, notas
@@ -217,8 +217,8 @@ def test_con_precio_periodico_se_descuenta_el_importe_del_movimiento_sin_redonde
     _el_dia(time_machine, HOY)
     _sale_la_arena(g, almacenista, cabo)
 
-    (sobrante,) = conteos.sobrante_del_inventario_inicial(g.obra).values()
-    assert sobrante.importe == D("2933.3333333336")
+    (sobrante,) = reparto.sobrantes(g.obra).values()
+    assert sobrante.por_obra == {g.obra.pk: D("2933.3333333336")}
     assert _cuadre(g.obra, LUNES_19)[3] == 0  # a centavos quedaría en 0.0033333336
     assert sum(_materiales(g.obra, HOY)) == D("11000")  # a centavos, 11,000.0033333336
 

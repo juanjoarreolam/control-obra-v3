@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load rotulos %}
 
 {% block titulo %}Traspasos · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -14,14 +13,13 @@
     </nav>
     <div class="cabecera__acciones">
       <a class="boton boton--secundario" href="{% url 'almacen:existencias' obra.pk %}">Existencias</a>
-      {% if envia %}<a class="boton" href="{% url 'almacen:enviar_traspaso' obra.pk %}">Enviar a otra obra</a>{% endif %}
+      {% if envia %}<a class="boton" href="{% url 'almacen:enviar_traspaso' obra.pk %}">Enviar a otro almacén</a>{% endif %}
     </div>
   </header>
 
   <div class="titulo">
     <h1>Traspasos</h1>
-    {% de_toda_la_obra obra %}
-    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    {% include "almacen/_de_que_almacen.html" with con_rotulo=True %}
   </div>
 
   <section class="seccion" aria-labelledby="en-transito">
@@ -34,7 +32,7 @@
           <thead>
             <tr>
               <th scope="col">Folio</th>
-              <th scope="col">Obra</th>
+              <th scope="col">Almacén</th>
               <th scope="col">Estado</th>
               <th scope="col">Seguimiento</th>
               <th scope="col">Enviado</th>
@@ -60,7 +58,7 @@
           <thead>
             <tr>
               <th scope="col">Folio</th>
-              <th scope="col">Obra</th>
+              <th scope="col">Almacén</th>
               <th scope="col">Estado</th>
               <th scope="col">Seguimiento</th>
               <th scope="col">Enviado</th>

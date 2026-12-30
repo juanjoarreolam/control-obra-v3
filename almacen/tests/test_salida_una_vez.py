@@ -362,7 +362,7 @@ def test_el_token_de_una_salida_de_cumbres_en_arboleda_caduca_y_no_lleva_a_ella(
 def test_el_token_apartado_por_el_traspaso_que_envia_arboleda_caduca(
     almacenista, g, de_requisiciones, cual
 ):
-    """El token que el registro tiene apartado por «Enviar a otra obra» de Arboleda (ticket #69),
+    """El token que el registro tiene apartado por «Enviar a otro almacén» de Arboleda (ticket #69),
     con el formulario que le da `traspasos`."""
     cemento = g.entra("MAT-CEM", _EXISTENCIA[cual])
     url, datos = _pantalla(g, cemento, cual)

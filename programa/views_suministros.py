@@ -7,13 +7,15 @@
                    orden del árbol); filtro por texto del insumo (`?q=`). A quien edita
                    requisiciones, el botón para generar la requisición propuesta de la semana
                    (#217) o el enlace a la que ya hay. Con el saldo inicial de avance abierto
-                   lo avisa (`reglas.SALDO_ABIERTO`) y no ofrece generarla, ni de nuevo
+                   lo avisa (`reglas.SALDO_ABIERTO`) y no ofrece generarla, ni de nuevo. Si la obra
+                   comparte almacén, la existencia es la de todo él y lo dice
 
 La ve quien tiene «ver el programa». Sin importes para nadie, vea o no costos (ADR 0004).
 """
 
 from django.shortcuts import get_object_or_404, render
 
+from almacen import almacenes
 from compras import acceso as de_compras
 from compras import propuestas
 from cuentas import enviados
@@ -39,6 +41,7 @@ def suministros_de_la_obra(request, obra_pk):
         "filas": coinciden,
         "renglones": list(zip(coinciden, suministros.por_partida(obra, coinciden), strict=True)),
         "insumos": len(filas),
+        "comparte": almacenes.comparte(obra),
         "aviso_del_saldo": reglas.aviso_del_saldo(conocido),
         "propuesta": propuestas.de(obra, semana.inicio) if genera else None,
         # Con el saldo inicial abierto no se genera, ni de nuevo (`programa.propuestas`).

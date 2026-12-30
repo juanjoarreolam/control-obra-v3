@@ -5,7 +5,8 @@ equivalencia que se escribe, dar de alta una unidad de compra y convertir lo esc
 unidad. Las cuentas las hace `almacen.unidades`: el navegador nunca convierte ni redondea. Las
 de la ventana las usa quien da de alta unidades en la obra del insumo (la regla única,
 `almacen.acceso.da_de_alta_unidades`); la de convertir, quien abre ahí una captura con el
-selector (`almacen.acceso.convierte_unidades`), aunque no dé de alta. A los demás, 403.
+selector (`almacen.acceso.convierte_unidades`) o en otra obra de su almacén, aunque no dé de alta. A
+los demás, 403.
 
 Convertir va en dos rutas: la de una cantidad (`convertir`, por GET, con el molde y el precio),
 para las capturas de un campo, y la de varias (`convertir_cantidades`, por POST y en JSON), para las
@@ -23,7 +24,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
-from almacen import topes, unidades
+from almacen import almacenes, topes, unidades
 from almacen.acceso import convierte_unidades, da_de_alta_unidades
 from almacen.cifras import cifra, equivale, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
@@ -362,7 +363,13 @@ def _del_que_da_de_alta(request, insumo_pk) -> Insumo:
 
 
 def _del_que_convierte(request, insumo_pk) -> Insumo:
-    return _el_insumo(request, insumo_pk, convierte_unidades)
+    return _el_insumo(request, insumo_pk, _convierte_en_su_almacen)
+
+
+def _convierte_en_su_almacen(usuario, obra) -> bool:
+    """¿Convierte en la obra o en otra de su almacén? La salida de una obra puede llevar el insumo
+    de otra que comparte su almacén, y quien la captura quizá no está en esa."""
+    return any(convierte_unidades(usuario, suya) for suya in almacenes.las_de_su_almacen(obra))
 
 
 def _el_insumo(request, insumo_pk, puede_en_la_obra) -> Insumo:

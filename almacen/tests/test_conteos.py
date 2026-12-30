@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from almacen import acceso, ajustes, conteos, libro, unidades
 from almacen.models import Conteo, EstadoDeAjuste, EstadoDeConteo, MotivoDeAjuste
-from almacen.tests.inventario_inicial import hacer_inventario_inicial
+from almacen.tests.inventario_inicial import con_compras_previas, hacer_inventario_inicial
 from almacen.tests.test_ajustes import ARENA, _con_existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -327,14 +327,11 @@ def test_autorizar_el_inventario_inicial_fija_las_existencias(arboleda, almaceni
     cemento = _con_existencia(arboleda, almacenista, "50", "4100", clave="MAT-CEM")
     arena = _con_existencia(arboleda, almacenista, "6", "300", clave="MAT-ARE")
     grava = _con_existencia(arboleda, almacenista, "2", "250", clave="MAT-GRA")
-    anterior = conteos.registrar_precios_previos(lambda obra: {arena.pk: D("350")})
-    try:
+    with con_compras_previas({arena.pk: D("350")}):
         conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
         _contar(conteo, {cemento: "30", arena: "10", grava: "3"})
 
         hacer_inventario_inicial(almacenista, conteo)
-    finally:
-        conteos.registrar_precios_previos(anterior)
 
     assert conteo.estado == EstadoDeConteo.AUTORIZADO and conteo.resuelto_en
     assert libro.existencias(arboleda) == {cemento.pk: D("30"), arena.pk: D("10"), grava.pk: D("3")}

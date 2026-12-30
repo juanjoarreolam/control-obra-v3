@@ -1921,6 +1921,10 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__marcas { display: flex; flex-wrap: wrap; gap: 0 0.75rem; font-size: var(--t-chico); }
 .por-insumo__insumo .por-insumo__marcas { grid-column: 1 / -1; }
 .por-insumo__propuesto { grid-column: 2; font-size: var(--t-chico); text-align: right; white-space: nowrap; }
+/* Lo que hay en el almacén común y no se restó de lo propuesto: a lo ancho, en la lista y debajo del
+   encabezado del insumo elegido. */
+.por-insumo__en-el-almacen { grid-column: 1 / -1; font-size: var(--t-chico); }
+.por-insumo__cab .por-insumo__en-el-almacen { flex-basis: 100%; }
 /* La enviada: cuántos renglones del insumo siguen por pedir, debajo de todo en la lista, y el
    estado de los renglones de cada lote. El lote con algo cancelado o rechazado no se apaga
    entero, como el renglón cancelado: sus etiquetas dicen cuántos. */
@@ -3608,6 +3612,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .tabla--suministros .suministros__necesidad .cantidad { margin: 0; font-weight: 650; }
 .tabla--suministros .suministros__dato dl, .tabla--suministros .suministros__dato dd { margin: 0; }
 .tabla--suministros .suministros__saldo dd { font-weight: 600; }
+.tabla--suministros .suministros__comun { margin: 0; font-size: var(--t-chico); text-align: right; }
 @media (min-width: 40rem) {
   .tabla--suministros .suministros__dato dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

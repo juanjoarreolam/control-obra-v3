@@ -23,7 +23,8 @@ class DiaDeLaSemana(models.IntegerChoices):
 
 
 class Obra(models.Model):
-    """Desarrollo físico contratado, con un único almacén en sitio; todo cuelga de una obra."""
+    """Desarrollo físico contratado. La surte exactamente un almacén, que puede surtir a otras obras
+    (`almacen.almacenes`, ADR 0039); de una obra cuelga todo lo demás."""
 
     nombre = models.CharField(max_length=120, unique=True)
     fecha_de_corte = models.DateField(

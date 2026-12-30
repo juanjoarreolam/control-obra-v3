@@ -1,7 +1,7 @@
 """La pantalla de un traspaso dice en el menú y en la barra la obra de la lista de donde se viene
 (spec #819, H2): para quien ve sus dos obras, la de «Traspasos» desde la que lo abrió, el origen
-tras «Enviar a otra obra» y el destino tras «Recibir». Sin la obra en la liga, o con una que no es
-del traspaso, el destino, como hoy. Quien ve una sola de las dos ve la suya.
+tras «Enviar a otro almacén» y el destino tras «Recibir». Sin la obra en la liga, o con una que no
+es del traspaso, el destino, como hoy. Quien ve una sola de las dos ve la suya.
 
 Caso base: Bosques Arboleda, con 3 m3 de arena en su almacén, y Real de Minas. «almacen-dos»,
 almacenista en las dos y en Alameda, una tercera obra; «almacen-bg», solo en Bosques Arboleda;
@@ -18,7 +18,7 @@ from html import unescape
 import pytest
 from django.urls import reverse
 
-from almacen import libro, traspasos
+from almacen import almacenes, libro, traspasos
 from almacen.unidades import Cantidad
 from compras.tests.utiles import arboleda
 from config.tests.menu import abierto, destinos_marcados, obra_de_la_barra, obra_del_menu
@@ -165,7 +165,7 @@ def test_despues_de_abrirlo_desde_arboleda_pendientes_dice_arboleda(client, caso
     _el_menu_y_la_barra_dicen(pendientes, BG, RM)
 
 
-# Tras «Enviar a otra obra», el menú dice el origen; tras «Recibir», el destino.
+# Tras «Enviar a otro almacén», el menú dice el origen; tras «Recibir», el destino.
 
 
 def test_tras_enviar_el_menu_sigue_en_el_origen(client, caso):
@@ -179,7 +179,7 @@ def test_tras_enviar_el_menu_sigue_en_el_origen(client, caso):
         url,
         {
             **envio,
-            "destino": caso.real_de_minas.pk,
+            "almacen": almacenes.de(caso.real_de_minas).pk,
             f"cantidad-{arena.pk}": "0.5",
             f"unidad-{arena.pk}": "",
         },

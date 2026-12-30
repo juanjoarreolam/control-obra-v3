@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block titulo %}Almacenes · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Almacenes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Almacenes</h1>
+    <p class="tenue">Cada obra nace con su almacén. Dos obras que usan la misma bodega se conectan al mismo: comparten sus existencias y su costo promedio.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="los-almacenes">
+    <div class="seccion__cab">
+      <h2 id="los-almacenes">Almacenes y sus obras{% if almacenes %} <span class="seccion__cuenta">{{ almacenes|length }}</span>{% endif %}</h2>
+    </div>
+    {% if almacenes %}
+      <div class="tabla tabla--apilada">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Almacén</th>
+              <th scope="col">Obras que surte</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for almacen in almacenes %}
+              <tr data-almacen="{{ almacen.pk }}">
+                <td class="celda--titulo"><a class="folio" data-nombre href="{% url 'almacen:almacen' almacen.pk %}">{{ almacen.nombre }}</a></td>
+                <td data-etiqueta="Surte a"><span>{% for liga in almacen.sus_ligas %}<span data-surte-a>{{ liga.obra.nombre }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Sin almacenes todavía: el primero nace con la primera obra.</p>
+    {% endif %}
+  </section>
+{% endblock %}
