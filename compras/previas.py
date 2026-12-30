@@ -68,7 +68,7 @@ ya no cambia su fecha de corte.
 
 import datetime
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from functools import cached_property
 from itertools import islice
 
@@ -558,7 +558,8 @@ class Importes:
 # Lo que se descuenta a cada compra, menos a la última del insumo, que se lleva lo que falta: a la
 # precisión de su importe (los decimales de la cantidad más los del precio), para que lo que le
 # queda no gane decimales y las partes sumen exacto lo descontado.
-_PRECISION_DEL_IMPORTE = Decimal(1).scaleb(-(DECIMALES_DE_LA_CANTIDAD + DECIMALES_DEL_PRECIO))
+_DECIMALES_DEL_IMPORTE = DECIMALES_DE_LA_CANTIDAD + DECIMALES_DEL_PRECIO
+_PRECISION_DEL_IMPORTE = Decimal(1).scaleb(-_DECIMALES_DEL_IMPORTE)
 
 
 def importes(obra, al: datetime.date) -> Importes:
@@ -628,15 +629,18 @@ def _descuento(partes: dict[int, Decimal], topes: dict[int, Decimal]) -> dict[in
     tope, las vueltas que hagan falta. Lo que ya no cabe en ninguna se queda en los ajustes netos.
     Da lo mismo se pregunte por la obra que sea: así lo descontado entre todas suma exacto."""
     descuento = {obra: min(parte, topes[obra]) for obra, parte in partes.items()}
-    falta = sum(partes.values()) - sum(descuento.values())
-    while falta > 0 and (con_lugar := {o: p for o, p in partes.items() if descuento[o] < topes[o]}):
-        # En cada vuelta cabe todo o se llena alguna.
-        for obra, mas in reparto.repartir(
-            falta, con_lugar, precision=_PRECISION_DEL_IMPORTE
-        ).items():
-            cabe = min(mas, topes[obra] - descuento[obra])
-            descuento[obra] += cabe
-            falta -= cabe
+    with localcontext(prec=80):  # exacto: con un redondeo, una podría no llegar nunca a su tope
+        falta = sum(partes.values()) - sum(descuento.values())
+        while falta > 0:
+            con_lugar = {o: parte for o, parte in partes.items() if descuento[o] < topes[o]}
+            if not con_lugar:
+                break
+            # En cada vuelta cabe todo o se llena alguna.
+            de_mas = reparto.repartir(falta, con_lugar, decimales=_DECIMALES_DEL_IMPORTE)
+            for obra, mas in de_mas.items():
+                cabe = min(mas, topes[obra] - descuento[obra])
+                descuento[obra] += cabe
+                falta -= cabe
     return descuento
 
 

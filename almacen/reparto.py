@@ -8,7 +8,7 @@
     faltan(obra) -> [Obra]                   # las de su almacén con compras previas que no han
                                              # entrado en ninguno
     sobrantes(obra) -> {clave: Sobrante}     # lo que se descuenta de sus compras previas
-    repartir(total, pesos, *, precision) -> {obra_pk: Decimal}  # en proporción; suma exacto
+    repartir(total, pesos, *, decimales) -> {obra_pk: Decimal}  # en proporción; suma exacto
     registrar_precios_previos(fuente)        # `compras` da lo comprado antes de la app
 
 **Quiénes entran**: las obras que surte el almacén y que no han entrado en otro
@@ -40,13 +40,13 @@ cero no se escribe. El tope del descuento (lo que cada obra compró) no se guard
 import datetime
 from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import ROUND_DOWN, Decimal, localcontext
+from decimal import Decimal, localcontext
 from typing import NamedTuple
 
 from django.db.models import ExpressionWrapper, F
 from django.db.models.functions import TruncDate
 
-from almacen import libro
+from almacen import libro, unidades
 from almacen.models import (
     Conteo,
     Movimiento,
@@ -57,7 +57,7 @@ from almacen.models import (
 from obras.models import Obra
 from presupuesto.models import Insumo
 
-_DE_LA_CANTIDAD = Decimal("1E-10")  # la de `Movimiento.cantidad`
+_DECIMALES_DE_LA_CANTIDAD = Movimiento._meta.get_field("cantidad").decimal_places
 
 
 class Comprado(NamedTuple):
@@ -137,7 +137,7 @@ class Reparto:
             pesos = pesos or dict.fromkeys(netos, Decimal(1))
         else:
             pesos = {}
-        return repartir(movimiento.cantidad, pesos, precision=_DE_LA_CANTIDAD)
+        return repartir(movimiento.cantidad, pesos, decimales=_DECIMALES_DE_LA_CANTIDAD)
 
     def _lo_comprado(self, clave: str) -> dict[int, Decimal]:
         return {
@@ -203,11 +203,9 @@ def sobrantes(obra) -> dict[str, Sobrante]:
     return por_clave
 
 
-def repartir(
-    total: Decimal, pesos: dict[int, Decimal], *, precision: Decimal
-) -> dict[int, Decimal]:
+def repartir(total: Decimal, pesos: dict[int, Decimal], *, decimales: int) -> dict[int, Decimal]:
     """`total` en proporción a `pesos` (todos mayores que cero), en su orden: cada parte, redondeada
-    hacia abajo a `precision`, y la última se lleva el resto, así que suman `total` exacto. Sin
+    hacia abajo a `decimales`, y la última se lleva el resto, así que suman `total` exacto. Sin
     pesos, nada."""
     if not pesos:
         return {}
@@ -215,7 +213,7 @@ def repartir(
     with localcontext(prec=80):  # con los 28 dígitos de siempre, redondear antes podría pasarse
         suma = sum(pesos.values())
         partes = {
-            quien: (total * pesos[quien] / suma).quantize(precision, ROUND_DOWN)
+            quien: unidades.hacia_abajo(total * pesos[quien] / suma, decimales)
             for quien in primeras
         }
         partes[ultima] = total - sum(partes.values())
