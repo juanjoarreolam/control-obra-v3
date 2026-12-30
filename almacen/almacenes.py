@@ -36,8 +36,9 @@ la clave, no la ficha. **La que representa** a una clave ante una obra es la de 
 tiene, la de pk menor entre las obras de su almacén. El libro usa la misma regla al leer.
 
 **La historia de una obra** es lo que la ata a su almacén: un movimiento suyo o de una ficha suya,
-un traspaso con ella o que vaya a entrar por una ficha suya, un conteo, un ajuste. Con ella ya no se
-conecta a otro ni se separa, porque lo suyo se mezcló con lo de las demás (`con_historia`).
+un traspaso con ella o que vaya a entrar por una ficha suya, un conteo, un ajuste, haber entrado en
+un inventario inicial. Con ella ya no se conecta a otro ni se separa, porque lo suyo se mezcló con
+lo de las demás (`con_historia`).
 
 **Candados** (ADR 0010, enmienda del 2026-12-29). `fijar` es el primer paso de la unidad de trabajo
 del almacén (`libro.unidad_de_trabajo`): toma **compartidas** (`FOR SHARE`) la liga de la obra de
@@ -62,6 +63,7 @@ from almacen.models import (
     Conteo,
     Movimiento,
     ObraDelAlmacen,
+    ObraEnInventarioInicial,
     RenglonDeTraspaso,
     Traspaso,
 )
@@ -145,7 +147,9 @@ def con_historia(obras) -> set[int]:
       traspaso): si se fuera, esa existencia podría quedarse sin ficha que la represente;
     - un traspaso que envió o le enviaron, en cualquier estado, o uno que vaya a entrar por una
       ficha suya: al recibirlo entra al almacén que tenga entonces la obra de esa ficha;
-    - un conteo abierto desde ella, también rechazado, y un ajuste de una ficha suya.
+    - un conteo abierto desde ella, también rechazado, y un ajuste de una ficha suya;
+    - haber entrado en un inventario inicial de su almacén, aunque no le tocara nada: ya fijó lo
+      suyo ahí y no entra en otro.
 
     El presupuesto, las requisiciones, los pedidos sin recibir y las compras previas no lo son. Vale
     lo que dure la transacción si las ligas de su almacén ya están tomadas."""
@@ -158,6 +162,7 @@ def con_historia(obras) -> set[int]:
         | Exists(RenglonDeTraspaso.objects.filter(insumo_destino__obra=la_obra))
         | Exists(Conteo.objects.filter(obra=la_obra))
         | Exists(Ajuste.objects.filter(insumo__obra=la_obra))
+        | Exists(ObraEnInventarioInicial.objects.filter(obra=la_obra))
     )
     pks = [obra.pk for obra in obras]
     return set(Obra.objects.filter(con_algo, pk__in=pks).order_by().values_list("pk", flat=True))
