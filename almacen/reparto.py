@@ -9,7 +9,7 @@
                                              # entrado en ninguno
     sobrantes(obra) -> {clave: Sobrante}     # lo que se descuenta de sus compras previas
     repartir(total, pesos, *, decimales) -> {obra_pk: Decimal}  # en proporción; suma exacto
-    registrar_precios_previos(fuente)        # `compras` da lo comprado antes de la app
+    registrar_lo_comprado_antes(fuente)      # `compras` da lo comprado antes de la app
 
 **Quiénes entran**: las obras que surte el almacén y que no han entrado en otro
 (`ObraEnInventarioInicial`, una vez por obra). Con un conteo abierto nadie se conecta ni se separa,
@@ -29,9 +29,9 @@ toda salida se registra.
 
 **Las partes** (`ParteDelInventarioInicial`) se escriben al autorizar y no cambian aunque después se
 capture otra compra previa. Un movimiento sin partes es del almacén. Cada parte se redondea hacia
-abajo, por obra en orden de pk, y la última se lleva el resto, que así nunca es negativo; la que da
-cero no se escribe. El tope del descuento (lo que cada obra compró) no se guarda: lo pone
-`compras.previas.importes` al consultar.
+abajo, por obra en orden de pk, y la última se lleva el resto, que así nunca es negativo
+(`almacen.proporcion`); la que da cero no se escribe. El tope del descuento (lo que cada obra
+compró) no se guarda: lo pone `compras.previas.importes` al consultar.
 
 `compras` está arriba de `almacen`: registra en su `AppConfig.ready` una fuente
 `fuente(obras) -> {(pk de la obra, clave): Comprado}`. Sin fuente, nadie compró nada antes.
@@ -40,7 +40,7 @@ cero no se escribe. El tope del descuento (lo que cada obra compró) no se guard
 import datetime
 from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from typing import NamedTuple
 
 from django.db.models import ExpressionWrapper, F
@@ -54,6 +54,7 @@ from almacen.models import (
     ParteDelInventarioInicial,
     Sentido,
 )
+from almacen.proporcion import en_proporcion
 from obras.models import Obra
 from presupuesto.models import Insumo
 
@@ -73,20 +74,16 @@ class Sobrante(NamedTuple):
     por_obra: dict[int, Decimal]  # pk de la obra -> su parte × costo, sin redondear y sin IVA
     registrado: datetime.date  # la fecha local de su movimiento, con la que el cuadre lo corta
 
-    @property
-    def importe(self) -> Decimal:
-        return sum(self.por_obra.values(), Decimal(0))
+
+FuenteDeLoComprado = Callable[[list[Obra]], dict[tuple[int, str], Comprado]]
+
+_lo_comprado_antes: FuenteDeLoComprado | None = None
 
 
-FuenteDePrecios = Callable[[list[Obra]], dict[tuple[int, str], Comprado]]
-
-_precios_previos: FuenteDePrecios | None = None
-
-
-def registrar_precios_previos(fuente: FuenteDePrecios | None) -> FuenteDePrecios | None:
+def registrar_lo_comprado_antes(fuente: FuenteDeLoComprado | None) -> FuenteDeLoComprado | None:
     """Declara de dónde sale lo comprado antes de la app; devuelve la fuente anterior."""
-    global _precios_previos
-    anterior, _precios_previos = _precios_previos, fuente
+    global _lo_comprado_antes
+    anterior, _lo_comprado_antes = _lo_comprado_antes, fuente
     return anterior
 
 
@@ -204,21 +201,13 @@ def sobrantes(obra) -> dict[str, Sobrante]:
 
 
 def repartir(total: Decimal, pesos: dict[int, Decimal], *, decimales: int) -> dict[int, Decimal]:
-    """`total` en proporción a `pesos` (todos mayores que cero), en su orden: cada parte, redondeada
-    hacia abajo a `decimales`, y la última se lleva el resto, así que suman `total` exacto. Sin
-    pesos, nada."""
-    if not pesos:
-        return {}
-    *primeras, ultima = pesos
-    with localcontext(prec=80):  # con los 28 dígitos de siempre, redondear antes podría pasarse
-        suma = sum(pesos.values())
-        partes = {
-            quien: unidades.hacia_abajo(total * pesos[quien] / suma, decimales)
-            for quien in primeras
-        }
-        partes[ultima] = total - sum(partes.values())
-    return partes
+    """`total` en proporción a `pesos` ({pk de la obra: su peso}), en su orden: cada parte,
+    redondeada hacia abajo a `decimales`, y la última se lleva el resto (`en_proporcion`)."""
+    partes = en_proporcion(
+        total, pesos.values(), lambda parte: unidades.hacia_abajo(parte, decimales)
+    )
+    return dict(zip(pesos, partes, strict=True))
 
 
 def _comprado_por(obras: list[Obra]) -> dict[tuple[int, str], Comprado]:
-    return _precios_previos(obras) if _precios_previos and obras else {}
+    return _lo_comprado_antes(obras) if _lo_comprado_antes and obras else {}

@@ -37,9 +37,9 @@ def direccion_de(obra):
 
 
 @contextlib.contextmanager
-def con_precios_previos(precios: dict[int, Decimal]):
-    """Las compras previas son una unidad de cada insumo de `precios` ({pk: su precio}), que se
-    puede seguir llenando adentro."""
+def con_compras_previas(precios: dict[int, Decimal]):
+    """Las compras previas son una sola unidad de cada insumo de `precios` ({pk: su precio}), que se
+    puede seguir llenando adentro. Con cantidades distintas, en las pruebas de `compras`."""
 
     def fuente(obras):
         comprados = Insumo.objects.filter(pk__in=precios, obra__in=obras)
@@ -47,8 +47,8 @@ def con_precios_previos(precios: dict[int, Decimal]):
             (i.obra_id, i.clave): reparto.Comprado(precios[i.pk], Decimal(1)) for i in comprados
         }
 
-    anterior = reparto.registrar_precios_previos(fuente)
+    anterior = reparto.registrar_lo_comprado_antes(fuente)
     try:
         yield precios
     finally:
-        reparto.registrar_precios_previos(anterior)
+        reparto.registrar_lo_comprado_antes(anterior)

@@ -22,8 +22,8 @@ residente decida.
 La cantidad es exacta: a los decimales de la captura la pasa cada renglón, según el saldo de su
 partida (`compras.propuestas`). El insumo que a `DECIMALES` (los de la captura) queda en cero no
 entra. Lo requisitado que compras aún no pide **no** se resta: el ADR manda esa fórmula y la
-propuesta solo mira lo que ya está en camino (pedido) o en obra. Si el residente ya
-lo requisitó, lo verá en el saldo por requisitar, que sí lo descuenta, y edita o quita el renglón.
+propuesta solo mira lo que ya está en camino (pedido) o en obra. Si el residente ya lo requisitó,
+lo verá en el saldo por requisitar, que sí lo descuenta, y edita o quita el renglón.
 
 **Reparto**: la cantidad de un insumo se reparte entre las partidas de control que lo piden (cada
 una en su lote) en proporción a lo que pide cada una, a la precisión de una cantidad (diez
