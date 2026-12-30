@@ -9,16 +9,25 @@ Etapa 1 recibió 100 bulto de cemento a $200.00 y Etapa 2, 20 a $230.00: hay 120
 tabique (MAT-TAB) solo está en Etapa 1, donde Muros de cada edificio lleva 80 pza."""
 
 import re
+import uuid
 from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
 from almacen import almacenes, conexiones, libro, salidas, unidades
-from almacen.tests.salida_una_vez import a_la_partida, a_varios_conceptos, abierta, errores
+from almacen.tests.salida_una_vez import (
+    YA_ENVIADA,
+    a_la_partida,
+    a_varios_conceptos,
+    abierta,
+    en_la_salida,
+    errores,
+)
 from almacen.tests.test_libro import _insumo
 from almacen.tests.test_salidas import obra_con_almacen
 from almacen.unidades import Cantidad
+from cuentas import doble_envio
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto.models import Insumo
 from presupuesto.tests import opus_sintetico
@@ -273,6 +282,42 @@ def test_quien_solo_esta_en_etapa_2_convierte_el_tabique_y_no_le_da_de_alta_unid
     alta = reverse("almacen:catalogo_de_unidades", args=[m.tabique.pk])
     assert m.abre(alta, rosa).status_code == 403
     assert m.abre(alta, m.tomas).status_code == 200
+
+
+# --- Un formulario registra una sola vez, también con la ficha de la otra obra --------------------
+
+
+def test_la_misma_captura_mandada_dos_veces_saca_el_tabique_una_vez(con_tabiques):
+    m = con_tabiques
+    captura = m.captura(m.dos, m.tabique, m.dos.muros(1), "40")
+
+    m.manda(*captura)
+    segundo = m.manda(*captura)
+
+    (salida,) = salidas.de_la_obra(m.dos.obra)
+    assert en_la_salida(segundo, salida)
+    assert mensajes(segundo.text) == [YA_ENVIADA[0]]
+    assert libro.existencia(m.tabique) == D("460")
+
+
+def test_el_mismo_envio_a_varios_conceptos_con_la_ficha_de_cada_obra_saca_una_vez(con_tabiques):
+    """En el dominio: la pantalla a varios conceptos solo se abre con la ficha de su obra."""
+    m = con_tabiques
+    token = uuid.uuid4()
+    reparto = {m.dos.muros(1): D("40"), m.dos.muros(2): D("30")}
+
+    def envia(tabique):
+        salidas.registrar_envio(
+            m.tomas, tabique, reparto, obra=m.dos.obra, recibe="Don Chuy", token=token
+        )
+
+    envia(m.tabique)
+    for tabique in (m.tabique, m.dos.insumo("MAT-TAB")):  # Etapa 2 ya tiene la suya
+        with pytest.raises(doble_envio.YaSeEnvio):
+            envia(tabique)
+
+    assert [s[2] for s in _registradas(m.dos)] == [D("40"), D("30")]
+    assert libro.existencia(m.tabique) == D("430")
 
 
 # --- El costo es de la obra que usa el material --------------------------------------------------
