@@ -41,7 +41,7 @@ def suministros_de_la_obra(request, obra_pk):
         "filas": coinciden,
         "renglones": list(zip(coinciden, suministros.por_partida(obra, coinciden), strict=True)),
         "insumos": len(filas),
-        "almacen_comun": almacenes.comparte(obra),
+        "comparte": almacenes.comparte(obra),
         "aviso_del_saldo": reglas.aviso_del_saldo(conocido),
         "propuesta": propuestas.de(obra, semana.inicio) if genera else None,
         # Con el saldo inicial abierto no se genera, ni de nuevo (`programa.propuestas`).

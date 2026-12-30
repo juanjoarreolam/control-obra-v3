@@ -1166,9 +1166,10 @@ dirección (`almacen.ajustes`).
 Los ajustes y los conteos **son del almacén** ([ADR 0039](docs/adr/0039-un-almacen-surte-a-una-o-varias-obras.md)):
 si surte a varias obras, son los mismos desde el menú de cualquiera. Basta el permiso en una de esas
 obras para solicitarlos, capturarlos, enviarlos o autorizarlos, y ver costos en una para ver sus
-importes; el autor solo autoriza lo suyo con Dirección en alguna. El aviso y el pendiente salen una
-vez por persona, por una obra donde puede (`avisos.avisar_en`, `acceso.su_obra`), y las pantallas
-dicen por cuál obra se entró con `?obra=`.
+importes (`acceso.puede_en_alguna`); el autor solo autoriza lo suyo con Dirección en alguna. El
+aviso y el pendiente salen una vez por persona, por una obra donde puede (`avisos.avisar_en`,
+`acceso.su_obra`), y las pantallas dicen por cuál obra se entró con `?obra=`. El renglón del
+historial de cambios nombra todas las obras del almacén (`ajustes.en_el_historial`).
 
 - Se ajusta y se cuenta el insumo que se almacena (el que se requisita,
   `presupuesto.models.se_compra`) o el que ya tiene existencia, aunque su tipo de recurso
