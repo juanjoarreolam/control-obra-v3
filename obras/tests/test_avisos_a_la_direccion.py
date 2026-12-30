@@ -221,7 +221,7 @@ def test_cambiar_solo_el_nombre_no_avisa(m):
     _cambiar(m, m.torre_norte, nombre="Torre Norte II")
 
     assert Aviso.objects.count() == 0
-    assert renglones() == antes + 1
+    assert renglones() == antes + 2  # el de la obra y el de su almacén, que la sigue
 
 
 # --- La bandeja de los avisos sin obra ----------------------------------------------------------

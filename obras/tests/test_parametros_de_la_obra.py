@@ -68,7 +68,9 @@ def test_cambiar_el_umbral_queda_en_el_historial_con_sus_cifras_en_el_detalle(
 def test_cambiar_el_nombre_y_la_fecha_de_corte_dice_los_dos_valores(client, admin, arboleda):
     _editar(client, arboleda, nombre="Arboleda II", fecha_de_corte="2026-09-15")
 
-    assert Cambio.objects.get().descripcion == (
+    # El de su almacén, que la sigue, es otro renglón.
+    (de_la_obra,) = Cambio.objects.exclude(descripcion__startswith="Cambió el almacén")
+    assert de_la_obra.descripcion == (
         "Cambió la obra «Bosques Arboleda»: nombre Bosques Arboleda → Arboleda II; "
         "fecha de corte 01/10/2026 → 15/09/2026."
     )
