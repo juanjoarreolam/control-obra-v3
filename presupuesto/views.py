@@ -3,7 +3,7 @@
 El visor puede mostrar cualquier versión (`?version=n`); fuera de esta app nadie lee versiones
 concretas. Los montos (precio unitario e importes) solo llegan a la plantilla de quien puede ver
 costos en la obra; si no puede ver la bolsa, sin lo que va en porcentaje (`(%)mo`). La excepción
-son los costos de los conflictos de clave al publicar (`_conflictos`).
+son los costos de los conflictos de clave al publicar (`_con_sus_costos`).
 """
 
 import datetime
@@ -126,7 +126,8 @@ def revisar(request, pk):
             tipo_de_presupuesto.el_que_falta(lista.agrupados) if revision.es_base else None
         ),
         "form": form,
-        "conflictos": _conflictos(revision),
+        "conflictos": _con_sus_costos(revision.conflictos_de_la_obra),
+        "conflictos_del_almacen": _con_sus_costos(revision.conflictos_del_almacen),
     }
     return render(request, "presupuesto/revisar.html", contexto)
 
@@ -152,18 +153,19 @@ def _como_la_escribio_opus(fecha_respaldo: str) -> datetime.datetime | None:
         return None
 
 
-def _conflictos(revision) -> list[dict]:
-    """Cada conflicto de la revisión con sus costos. No pregunta por `VER_COSTOS` (ADR 0002): elegir
-    entre conservar y tomar una clave es parte de publicar y esos costos son lo que delata un cambio
-    de medida, así que quien publica los ve aquí aunque no tenga rol en la obra. Es solo esta tabla:
-    en el resto de la obra, ver costos sigue siendo de un rol."""
+def _con_sus_costos(conflictos) -> list[dict]:
+    """Cada conflicto de clave de la revisión con sus costos. No pregunta por `VER_COSTOS` (ADR
+    0002): elegir entre conservar y tomar una clave es parte de publicar y esos costos son lo que
+    delata un cambio de medida, así que quien publica los ve aquí aunque no tenga rol en la obra.
+    Son solo esas tablas, la de la obra y la de su almacén (con el costo de la otra obra): en lo
+    demás, ver costos sigue siendo de un rol."""
     return [
         {
             "conflicto": conflicto,
-            "de_la_obra": conflicto.insumo.costo,
+            "de_hoy": conflicto.insumo.costo,
             "del_archivo": conflicto.costo,
         }
-        for conflicto in revision.conflictos
+        for conflicto in conflictos
     ]
 
 

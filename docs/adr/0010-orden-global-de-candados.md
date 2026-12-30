@@ -69,6 +69,10 @@
 >
 > Lo vigilan `almacen/tests/test_conexiones_a_la_vez.py` (conectar contra una entrada, un conteo y un traspaso; dos conexiones cruzadas; renombrar la obra contra la primera entrada de una clave y contra un conteo; el almacén que se borra o deja de ser el de la obra mientras se espera), `compras/tests/test_conectar_una_obra_con_compras.py` (contra recibir un pedido) y `tests/test_candados.py`. Las enmiendas de arriba se conservan.
 
+> **Enmienda del 2026-12-29** (spec #210, ticket #218). **Publicar un presupuesto** toma el almacén de su obra (`almacenes.tomar_el_de`, por el registro `publicacion.registrar_fichas_del_almacen`: `presupuesto` no conoce el almacén), comparta o no, porque pueden estar conectando otra. Va después del presupuesto y antes de escribir nada que lleve llave a la obra, también el presupuesto nuevo: al revés se trabaría con quien cambia los parámetros de la obra, que tiene el almacén y pide la obra. Con el almacén tomado vuelve a leer los insumos de la obra y de las demás que surte y a comparar; un choque que no estaba en la revisión se rechaza como falta de decidir. Así, dos obras del mismo almacén publican una por una, y una clave no queda en dos unidades.
+>
+> Lo vigila `almacen/tests/test_publicar_en_un_almacen_compartido_a_la_vez.py`: dos obras que publican; publicar y conectar, en los dos órdenes y con el almacén borrado mientras se espera; y publicar mientras otro da de alta la clave. Las enmiendas de arriba se conservan.
+
 Toda operación que bloquea filas lo hace en este orden, y cada tipo de fila lo bloquea solo el module que es su dueño:
 
 1. el **documento** de la operación (pedido, recepción, salida, traspaso, conteo, ajuste; el **presupuesto** al relotificar, cambiar sus partidas de control o sus viviendas; el **contrato** en todo lo del cobro al cliente), siempre solo su fila (`of=("self",)`);

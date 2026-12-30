@@ -278,9 +278,51 @@
         <div class="errores" data-errores>{% for error in revision.errores %}<p>{{ error }}</p>{% endfor %}</div>
       {% endif %}
 
-      {% if revision.conflictos %}
+      {% if conflictos_del_almacen %}
+        <section class="seccion" aria-labelledby="conflictos-del-almacen" data-conflictos-del-almacen>
+          <div class="seccion__cab"><h2 id="conflictos-del-almacen">Insumos en otra unidad que en el almacén <span class="seccion__cuenta">{{ conflictos_del_almacen|length }}</span></h2></div>
+          <p class="mensaje mensaje--warning" data-aviso-de-medida-del-almacen>El almacén de esta obra surte también a otras, y ahí la misma clave es una sola existencia, en una sola unidad. Conservar la del almacén solo es correcto si es la misma medida con otro nombre (bulto y saco): las cantidades y el costo de este archivo se leerán en la unidad del almacén. Si es otra medida (toneladas y kilos), corrígelo en Opus (pon la unidad del almacén o usa otra clave) y vuelve a importar.</p>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead><tr><th scope="col">Clave</th><th scope="col">En el almacén</th><th scope="col">En este archivo</th></tr></thead>
+              <tbody>
+                {% for fila in conflictos_del_almacen %}{% with conflicto=fila.conflicto %}
+                  <tr data-conflicto="{{ conflicto.clave }}">
+                    <td class="opus__clave">{{ conflicto.clave }}</td>
+                    <td data-etiqueta="En el almacén">{{ conflicto.insumo.descripcion }} ({{ conflicto.insumo.unidad }})<div class="cantidad" data-costo-del-almacen>${{ fila.de_hoy|floatformat:"2g" }} / {{ conflicto.insumo.unidad }}</div><div class="tenue">{{ conflicto.insumo.obra }}</div>{% if conflicto.descripcion_de_la_obra is not None and conflicto.descripcion_de_la_obra != conflicto.descripcion %}<div class="tenue" data-conserva-su-descripcion>Esta obra se queda con la descripción que ya tiene: {{ conflicto.descripcion_de_la_obra }}.</div>{% endif %}</td>
+                    <td data-etiqueta="En este archivo">{{ conflicto.descripcion }} ({{ conflicto.unidad }})<div class="cantidad" data-costo-del-archivo>${{ fila.del_archivo|floatformat:"2g" }} / {{ conflicto.unidad }}</div></td>
+                  </tr>
+                {% endwith %}{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      {% if revision.otras_descripciones %}
+        <section class="seccion" aria-labelledby="otras-descripciones" data-otras-descripciones>
+          <div class="seccion__cab"><h2 id="otras-descripciones">Insumos con otra descripción en el almacén <span class="seccion__cuenta">{{ revision.otras_descripciones|length }}</span></h2></div>
+          <p class="tenue">No impide publicar, y las otras obras conservan su descripción. En el almacén que comparten, la misma clave es el mismo material: si son materiales distintos, usa otra clave en Opus y vuelve a importar.</p>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead><tr><th scope="col">Clave</th><th scope="col">En el almacén</th><th scope="col">En este archivo</th></tr></thead>
+              <tbody>
+                {% for aviso in revision.otras_descripciones %}
+                  <tr data-otra-descripcion="{{ aviso.clave }}">
+                    <td class="opus__clave">{{ aviso.clave }}</td>
+                    <td data-etiqueta="En el almacén" data-en-el-almacen>{% for descripcion, obras in aviso.en_el_almacen.items %}<div>{{ descripcion }}<div class="tenue">{{ obras|join:", " }}</div></div>{% endfor %}</td>
+                    <td data-etiqueta="En este archivo" data-en-el-archivo>{{ aviso.descripcion }}<div class="tenue">{{ obra }}</div></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      {% if conflictos %}
         <section class="seccion" aria-labelledby="conflictos" data-conflictos>
-          <div class="seccion__cab"><h2 id="conflictos">Insumos con la misma clave y distinta unidad o descripción <span class="seccion__cuenta">{{ revision.conflictos|length }}</span></h2></div>
+          <div class="seccion__cab"><h2 id="conflictos">Insumos con la misma clave y distinta unidad o descripción <span class="seccion__cuenta">{{ conflictos|length }}</span></h2></div>
           {% if revision.cambia_alguna_unidad %}
             <p class="mensaje mensaje--warning" data-aviso-de-medida>Conservar y Tomar solo son correctos si es la misma medida con otro nombre (bulto y saco). Si cambió la medida (de toneladas a kilos), la app no convierte: con Tomar, lo capturado se leería en la unidad nueva y se mezclaría con lo que entre después; con Conservar, las cantidades y el costo de este archivo se leerían en la unidad de la obra. En ese caso, corrígelo en Opus (regresa la unidad o usa otra clave) y vuelve a importar.</p>
           {% endif %}
@@ -292,7 +334,7 @@
                 {% for fila in conflictos %}{% with conflicto=fila.conflicto %}
                   <tr data-conflicto="{{ conflicto.clave }}">
                     <td class="opus__clave">{{ conflicto.clave }}</td>
-                    <td data-etiqueta="En la obra">{{ conflicto.insumo.descripcion }} ({{ conflicto.insumo.unidad }})<div class="cantidad" data-costo-de-la-obra>${{ fila.de_la_obra|floatformat:"2g" }} / {{ conflicto.insumo.unidad }}</div>{% if conflicto.presupuestos %}<div class="tenue">{{ conflicto.presupuestos|join:", " }}</div>{% endif %}{% if conflicto.usos %}<div class="tenue">Con historia en {{ conflicto.usos|join:", " }}</div>{% endif %}{% if conflicto.unidades_de_compra %}<div class="tenue" data-dejan-de-aplicar="{{ conflicto.clave }}">Si tomas la del archivo, en la obra dejan de aplicar estas unidades de compra: {{ conflicto.unidades_de_compra|join:", " }}.</div>{% endif %}</td>
+                    <td data-etiqueta="En la obra">{{ conflicto.insumo.descripcion }} ({{ conflicto.insumo.unidad }})<div class="cantidad" data-costo-de-la-obra>${{ fila.de_hoy|floatformat:"2g" }} / {{ conflicto.insumo.unidad }}</div>{% if conflicto.presupuestos %}<div class="tenue">{{ conflicto.presupuestos|join:", " }}</div>{% endif %}{% if conflicto.usos %}<div class="tenue">Con historia en {{ conflicto.usos|join:", " }}</div>{% endif %}{% if conflicto.unidades_de_compra %}<div class="tenue" data-dejan-de-aplicar="{{ conflicto.clave }}">Si tomas la del archivo, en la obra dejan de aplicar estas unidades de compra: {{ conflicto.unidades_de_compra|join:", " }}.</div>{% endif %}</td>
                     <td data-etiqueta="En este archivo">{{ conflicto.descripcion }} ({{ conflicto.unidad }})<div class="cantidad" data-costo-del-archivo>${{ fila.del_archivo|floatformat:"2g" }} / {{ conflicto.unidad }}</div></td>
                   </tr>
                 {% endwith %}{% endfor %}

@@ -7,6 +7,7 @@
                                           # hace nada
     nombre_libre(nombre) -> str           # él, o «X (2)», «X (3)»… si otro almacén ya lo tiene
     representa(obra, insumo) -> Insumo | None  # la ficha de su clave ante la obra; solo lee
+    fichas_de_las_demas(obra, claves) -> [Insumo]  # las de esas claves en las otras obras que surte
     con_historia(obras) -> {obra_pk}      # las que ya no pueden cambiar de almacén
     nuevo(nombre) -> Almacen              # con ese nombre o el siguiente libre; aún sin obras
     mover(obra, almacen)                  # le cambia la liga; borra el que se quedó sin obras
@@ -61,7 +62,7 @@ from almacen.models import (
     Traspaso,
 )
 from obras.models import Obra
-from presupuesto.models import Insumo
+from presupuesto.models import Insumo, que_se_compran
 
 _INTENTOS = 10  # de repetir lo que otro cambió mientras tanto: el nombre libre, la liga de la obra
 
@@ -188,6 +189,14 @@ def la_que_representa(obra) -> tuple:
     """El orden en que las fichas de una clave la representan ante la obra: la suya y luego por
     pk. Para `order_by`; lo comparten `representa` y las lecturas del libro."""
     return Case(When(obra=obra, then=0), default=1), "pk"
+
+
+def fichas_de_las_demas(obra, claves) -> list[Insumo]:
+    """Las fichas de esas claves que se almacenan en las demás obras del almacén de la obra, cada
+    una con su obra y por pk. Ninguna si no comparte. La usa la publicación de un presupuesto."""
+    las_demas = Insumo.objects.filter(obra__en_su_almacen__almacen__surte__obra=obra)
+    fichas = que_se_compran(las_demas.exclude(obra=obra).filter(clave__in=claves))
+    return list(fichas.select_related("obra").order_by("pk"))
 
 
 def fijar(insumos) -> dict[int, tuple[int, str]]:
