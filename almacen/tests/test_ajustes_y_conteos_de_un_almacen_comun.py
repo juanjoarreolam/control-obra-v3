@@ -17,7 +17,7 @@ from almacen.tests.cumbres import Cumbres
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, avisos_de, crear_usuario
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -87,10 +87,10 @@ def test_el_conteo_resuelto_sale_en_los_anteriores_de_las_dos_y_no_en_los_de_otr
     conteos.autorizar(m.raul, conteo)
     m.le_dan(m.raul, m.fresnos, Accion.VER_AJUSTES)
 
-    for g in (m.uno, m.dos):
-        assert reverse("almacen:conteo", args=[conteo.pk]) in elemento(
-            _bandeja(m, m.raul, g), f'[data-conteo="{conteo.pk}"]'
-        )
+    for g, por in ((m.uno, ""), (m.dos, f"?obra={m.dos.obra.pk}")):
+        liga = reverse("almacen:conteo", args=[conteo.pk]) + por
+        fila = elemento(_bandeja(m, m.raul, g), f'[data-conteo="{conteo.pk}"]')
+        assert f'href="{liga}"' in fila
     assert "data-conteo=" not in _bandeja(m, m.raul, m.fresnos)
 
 
@@ -133,9 +133,10 @@ def test_quien_solicita_en_la_otra_obra_sigue_el_conteo_que_abrio_ana(m):
     assert f'data-insumo="{arena.pk}"' in ofrece
     assert f'data-insumo="{m.dos.insumo("MAT-ARE").pk}"' not in ofrece
     # También con la ficha de su obra: es la misma clave.
-    assert m.manda(beto, "agregar_al_conteo", conteo.pk, insumo=m.dos.insumo("MAT-ARE").pk)
-    m.manda(beto, "agregar_al_conteo", conteo.pk, insumo=arena.pk)
-    assert [r.insumo for r in conteo.renglones.all()] == [arena]
+    for ficha in (m.dos.insumo("MAT-ARE"), arena):
+        agregada = m.manda(beto, "agregar_al_conteo", conteo.pk, insumo=ficha.pk)
+        assert agregada.status_code == 302
+        assert [r.insumo for r in conteo.renglones.all()] == [arena]
 
     m.cuenta(beto, conteo, accion="guardar", MAT_ARE="15")
     assert conteo.renglones.get().contado == 15
@@ -272,13 +273,39 @@ def test_el_aviso_del_ajuste_suelto_y_el_regreso_van_por_una_obra_de_cada_quien(
     assert m.sigue(m.ana, liga).status_code == 200
 
 
+@pytest.mark.parametrize("como, extra", [("autoriz", {}), ("rechaz", {"motivo": "Recuenta"})])
+@pytest.mark.parametrize("que", ["ajuste", "conteo"])
+def test_lo_resuelto_se_le_avisa_a_quien_lo_pidio_desde_la_otra_obra(m, tabique, que, como, extra):
+    """Beto solo tiene Etapa 2; la ficha del tabique y el conteo son de Etapa 1. Ana, que solo tiene
+    Etapa 1, no lo pidió ni lo envió: a ella no se le avisa."""
+    beto = m.quien("beto", m.dos, Accion.SOLICITAR_AJUSTES)
+    if que == "ajuste":
+        m.solicita(beto, tabique, m.dos)
+        suyo = Ajuste.objects.get()
+        assert suyo.insumo.obra == m.uno.obra
+    else:
+        suyo = m.abre_conteo(m.ana, m.uno)
+        m.cuenta(beto, suyo, MAT_CEM="118", MAT_ARE="16", MAT_TAB="500")
+        assert (suyo.obra, suyo.enviado_por) == (m.uno.obra, beto)
+    assert avisos_de(beto) == []
+
+    m.manda(m.raul, f"{como}ar_{que}", suyo.pk, **extra)
+
+    ((dice, liga),) = avisos_de(beto)
+    assert dice.startswith(f"raul {como}ó {'tu' if que == 'ajuste' else 'el'} {suyo}")
+    pagina = m.sigue(beto, liga)
+    assert (pagina.status_code, pagina.context["obra"]) == (200, m.dos.obra)
+    assert avisos_de(m.ana) == []
+
+
 def test_se_regresa_a_la_bandeja_desde_la_que_se_resolvio(m):
     m.solicita(m.ana, m.uno.insumo("MAT-CEM"), m.uno)
     ajuste = Ajuste.objects.get()
     por = f"?obra={m.dos.obra.pk}"
     renglon = elemento(_bandeja(m, m.raul, m.dos), f"#ajuste-{ajuste.pk}")
 
-    assert reverse("almacen:rechazar_ajuste", args=[ajuste.pk]) + por in renglon
+    for accion in ("autorizar_ajuste", "rechazar_ajuste"):
+        assert f'action="{reverse(f"almacen:{accion}", args=[ajuste.pk])}{por}"' in renglon
     respuesta = m.manda(m.raul, "rechazar_ajuste", ajuste.pk, por=por, motivo="Recuenta")
 
     assert respuesta.url.startswith(reverse("almacen:ajustes", args=[m.dos.obra.pk]))
@@ -305,6 +332,37 @@ def test_el_conteo_se_queda_en_la_obra_desde_la_que_se_abrio_la_pantalla(m):
     # Sin decir cuál, por la primera suya: Rosa solo tiene Etapa 2.
     de_rosa = _lo_contado(m, m.rosa, conteo)
     assert reverse("almacen:ajustes", args=[m.dos.obra.pk]) in elemento(de_rosa, "[data-volver]")
+
+
+def test_al_agregar_un_insumo_al_conteo_se_sigue_en_la_obra_de_la_que_se_viene(m):
+    """Beto captura en las dos: sin decir cuál, entraría por Etapa 1, la que abrió el conteo."""
+    beto = m.quien("beto", None, Accion.SOLICITAR_AJUSTES, en=[m.uno, m.dos])
+    conteo = m.abre_conteo(m.ana, m.uno, algunos="1")
+    de_dos = f"?obra={m.dos.obra.pk}"
+    agregar = reverse("almacen:agregar_al_conteo", args=[conteo.pk])
+
+    assert m.manda(beto, "conteo", conteo.pk, por=de_dos, accion="agregar").url == agregar + de_dos
+    buscador = elemento(m.sigue(beto, agregar + de_dos).text, "[data-buscador]")
+    assert f'name="obra" value="{m.dos.obra.pk}"' in buscador
+    # Control: por la que lo abrió, la dirección no la dice.
+    de_uno = f"?obra={m.uno.obra.pk}"
+    assert m.manda(beto, "conteo", conteo.pk, por=de_uno, accion="agregar").url == agregar
+
+
+@pytest.mark.parametrize("con_insumos", [True, False], ids=["pregunta-antes", "vacio"])
+def test_al_descartar_el_conteo_se_regresa_a_la_obra_de_la_que_se_viene(m, con_insumos):
+    """Con insumos, el botón pregunta antes; sin ninguno, descarta: son dos formularios."""
+    beto = m.quien("beto", None, Accion.SOLICITAR_AJUSTES, en=[m.uno, m.dos])
+    conteo = m.abre_conteo(m.ana, m.uno, **({} if con_insumos else {"algunos": "1"}))
+    assert conteo.renglones.exists() == con_insumos
+    por = f"?obra={m.dos.obra.pk}"
+
+    pagina = m.abre(beto, "conteo", conteo.pk, obra=m.dos.obra.pk).text
+
+    descartar = reverse("almacen:descartar_conteo", args=[conteo.pk]) + por
+    assert f'action="{descartar}"' in elemento(pagina, "[data-descartar]")
+    respuesta = m.manda(beto, "descartar_conteo", conteo.pk, por=por)
+    assert respuesta.url == reverse("almacen:ajustes", args=[m.dos.obra.pk])
 
 
 # --- No es costo de ninguna obra -----------------------------------------------------------------
@@ -338,11 +396,16 @@ def test_el_ajuste_autorizado_no_cambia_el_consumo_de_ninguna_obra(m):
 def test_un_insumo_no_tiene_dos_ajustes_por_autorizar_aunque_se_pidan_desde_dos_obras(m):
     beto = m.quien("beto", m.dos, Accion.SOLICITAR_AJUSTES)
     m.solicita(m.ana, m.uno.insumo("MAT-CEM"), m.uno)
+    cemento = m.dos.insumo("MAT-CEM")
+    cemento.descripcion = "Cemento CPC 30R"
+    cemento.save()
 
-    rechazado = m.solicita(beto, m.dos.insumo("MAT-CEM"), m.dos, cantidad="1")
+    rechazado = m.solicita(beto, cemento, m.dos, cantidad="1")
 
     assert rechazado.status_code == 200
-    assert "ya tiene un ajuste por autorizar" in rechazado.text
+    # Lo nombra como la obra desde la que se pide, no como la del que espera («Cemento gris»).
+    dice = "Cemento CPC 30R ya tiene un ajuste por autorizar"
+    assert dice in texto(elemento(rechazado.text, "[data-captura]"))
     assert Ajuste.objects.count() == 1
     assert m.solicita(beto, m.dos.insumo("MAT-ARE"), m.dos).status_code == 302
     assert Ajuste.objects.count() == 2
@@ -359,7 +422,7 @@ def test_lo_que_esta_en_el_conteo_abierto_no_se_ajusta_suelto_desde_la_otra_obra
 
     motivo = "está en el conteo físico abierto: corrígelo en el conteo"
     assert motivo in elemento(avisa, "[data-en-un-conteo]")
-    assert motivo in rechazado.text
+    assert motivo in texto(elemento(rechazado.text, "[data-captura]"))
     assert not Ajuste.objects.exists()
     # Controles: lo que no está en él, y la misma clave en otro almacén.
     assert m.solicita(beto, m.dos.insumo("MAT-ARE"), m.dos).status_code == 302
@@ -488,7 +551,8 @@ def test_quien_quita_un_insumo_ajeno_a_la_obra_del_conteo_no_lo_pierde_de_vista(
     respuesta = m.manda(beto, "conteo", conteo.pk, accion="guardar", **campos)
 
     assert respuesta.status_code == 200
-    assert "Tabique rojo ya no está en el conteo." in respuesta.text
+    (dice,) = mensajes(respuesta.text)
+    assert dice.startswith("Tabique rojo ya no está en el conteo.")
 
 
 # --- Los importes ---
@@ -505,7 +569,8 @@ def test_los_importes_los_ve_quien_ve_costos_en_alguna_de_las_obras(m):
         pagina = m.abre(ve, "conteo", conteo.pk, obra=g.obra.pk).text
         assert f"{MENOS}$410.00" in elemento(pagina, "[data-importe-neto]")
     sin_costos = m.abre(no_ve, "conteo", conteo.pk)
-    assert "En menos 2 bulto" in texto(sin_costos.text)
+    cemento = elemento(sin_costos.text, f"#insumo-{m.uno.insumo('MAT-CEM').pk}")
+    assert "En menos 2 bulto" in texto(cemento)
     assert "data-importe-neto" not in sin_costos.text
     assert not muestra_monto(sin_costos, D("410"))
 

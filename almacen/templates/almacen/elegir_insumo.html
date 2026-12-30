@@ -17,7 +17,7 @@
     <h1>{% if conteo %}Agregar al conteo{% else %}¿Qué insumo se ajusta?{% endif %}</h1>
     <p class="tenue">{% if buscado %}Insumos {% if comparte %}del almacén{% else %}de la obra{% endif %} que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
   </div>
-  <form method="get" class="buscador">
+  <form method="get" class="buscador" data-buscador>
     {% if conteo and conteo.obra_id != obra.pk %}<input type="hidden" name="obra" value="{{ obra.pk }}">{% endif %}
     <input type="search" name="q" id="q" value="{{ buscado }}" placeholder="Descripción o clave" aria-label="Buscar en los insumos {% if comparte %}del almacén{% else %}de la obra{% endif %}">
     <button type="submit" class="boton boton--secundario">Buscar</button>
