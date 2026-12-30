@@ -37,9 +37,11 @@ Si la obra comparte almacén, la misma clave es ahí una sola existencia (ADR 00
 archivo también se compara con las demás obras que surte, aunque la clave sea nueva en esta. Solo
 cuenta lo que se almacena (`se_compra`). Otra unidad es un conflicto que solo se resuelve
 conservando la del almacén (`ConflictoDeInsumo.del_almacen`), y manda sobre el que haya dentro de la
-obra; otra descripción solo se avisa (`OtraDescripcion`). El almacén registra qué fichas son las de
-esas obras y cómo se toma el suyo (`registrar_fichas_del_almacen`): `publicar` vuelve a comparar
-con él tomado.
+obra; otra descripción solo se avisa (`OtraDescripcion`). Si el archivo trae la unidad del almacén y
+la clave choca solo dentro de la obra, donde no se almacenaba (mano de obra, por ejemplo), solo se
+puede tomar la del archivo (`ConflictoDeInsumo.solo_la_del_archivo`): conservar dejaría un material
+en otra unidad que la del almacén. El almacén registra qué fichas son las de esas obras y cómo se
+toma el suyo (`registrar_fichas_del_almacen`): `publicar` vuelve a comparar con él tomado.
 
 La app no convierte cantidades en la unidad de Opus: publicar solo reescribe la unidad y el costo
 del insumo, y lo capturado en la unidad anterior, sin unidad de compra, se lee en la nueva.
@@ -188,14 +190,18 @@ class ConflictoDeInsumo:
     del_almacen: bool = False
     # Del almacén, si además choca dentro de la obra: la que tiene en ella, que se conserva.
     descripcion_de_la_obra: str | None = None
+    # De la obra, si conservar la suya dejaría la clave en otra unidad que la de su almacén.
+    solo_la_del_archivo: bool = False
 
     @property
     def resoluciones(self) -> dict[str, str]:
         """Lo que se le ofrece al administrador: {lo que se manda: cómo se lee}."""
-        if not self.del_almacen:
-            return RESOLUCIONES
-        unidad = self.insumo.unidad
-        return {f"{CONSERVAR_LA_DEL_ALMACEN}:{unidad}": f"Conservar la del almacén ({unidad})"}
+        if self.del_almacen:
+            unidad = self.insumo.unidad
+            return {f"{CONSERVAR_LA_DEL_ALMACEN}:{unidad}": f"Conservar la del almacén ({unidad})"}
+        if self.solo_la_del_archivo:
+            return {TOMAR_LA_DEL_ARCHIVO: RESOLUCIONES[TOMAR_LA_DEL_ARCHIVO]}
+        return RESOLUCIONES
 
     def se_queda_con(self, resolucion: str) -> dict[str, str]:
         """Los campos del insumo que, con esa resolución, no salen del archivo."""
@@ -638,7 +644,8 @@ def publicar(
 ) -> Publicacion:
     """Publica el archivo como versión vigente; `PublicacionRechazada` si la revisión no lo
     permite. `resoluciones` da, por clave en conflicto, una de las que ofrece
-    (`ConflictoDeInsumo.resoluciones`): `"obra"` o `"archivo"` o, si es del almacén, solo
+    (`ConflictoDeInsumo.resoluciones`): `"obra"` o `"archivo"` (solo esta, si conservar la de la
+    obra la dejaría en otra unidad que la de su almacén) o, si es del almacén, solo
     `"almacen:<unidad>"`. Devuelve la versión con lo que la réplica en los lotes nuevos no pudo
     hacer.
 
@@ -893,7 +900,9 @@ def _conflictos(
 ) -> list[ConflictoDeInsumo]:
     """Claves del archivo con otra unidad en las demás obras del almacén (`fichas`), con otra unidad
     o descripción en otro presupuesto vigente de la obra, o con otra unidad que un insumo de la
-    obra con historia. Si chocan en los dos lados, manda el almacén.
+    obra con historia. Si chocan en los dos lados, manda el almacén; si solo choca dentro de la obra
+    y conservar la suya la dejaría almacenada en otra unidad que la del almacén, solo se puede tomar
+    la del archivo.
 
     Dentro del mismo presupuesto, un cambio de unidad o descripción es una modificación en Opus,
     salvo el de unidad de un insumo con historia.
@@ -957,6 +966,12 @@ def _conflictos(
                     presupuestos=sorted(usos.get(insumo.pk, ())),
                     usos=historia.get(insumo, []),
                     unidades_de_compra=dejan_de_aplicar.get(insumo.pk, []),
+                    # Aquí el archivo ya trae la unidad del almacén: la distinta es la de la obra.
+                    solo_la_del_archivo=(
+                        recurso.clave in fichas
+                        and insumo in otra_unidad
+                        and se_compraria(recurso.tipo, insumo.unidad)
+                    ),
                 )
             )
     return conflictos

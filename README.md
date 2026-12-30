@@ -497,7 +497,9 @@ una obra y el que toma el nombre nuevo de la suya.
 Al publicar un presupuesto en una obra que comparte almacén, la revisión compara las claves de lo
 que se almacena con las de las demás obras que surte (`presupuesto.publicacion`): otra unidad de
 Opus es un conflicto que solo se resuelve conservando la del almacén (bulto y saco) o corrigiendo
-el archivo en Opus, y otra descripción se avisa sin impedir publicar.
+el archivo en Opus, y otra descripción se avisa sin impedir publicar. Si la clave no se almacenaba
+en la obra (mano de obra, por ejemplo) y el archivo la trae como material en la unidad del almacén,
+un choque con lo que la obra ya tenía solo se resuelve tomando la del archivo.
 
 La requisición propuesta de una obra que comparte almacén no resta la existencia
 (`programa/propuestas.py`): cada insumo dice cuánto hay en el almacén común y que no se restó, y el
