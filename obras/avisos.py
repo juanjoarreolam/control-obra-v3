@@ -126,7 +126,7 @@ def avisar_en(
     `avisar` no lo verá mientras no tenga rol en ella.
 
     Un `enlace` sin `abre` es `ValueError`, como en `avisar`."""
-    exigir_la_pregunta("con enlace" if enlace else "", abre)
+    exigir_la_pregunta(enlace, abre)
     obras, a_quienes_puedan = list(obras), list(a_quienes_puedan)
     with permisos.ambito():
         quienes, suyas = {}, {}  # por su pk: la persona y las obras por las que le puede llegar
@@ -136,12 +136,12 @@ def avisar_en(
                 suyas[usuario.pk] = [
                     o for o in obras if permisos.tiene(usuario, Accion.VER_OBRA, o)
                 ]
-        concretos = set(quienes)
+        # Quien además está en `a` ve la obra donde puede algo: ya la tenía, y repetirla no cambia
+        # cuál es la primera.
         for obra in obras if a_quienes_puedan else ():
             for usuario in permisos.quienes_tienen(a_quienes_puedan, obra, excepto=de):
-                if usuario.pk not in concretos:
-                    quienes[usuario.pk] = usuario
-                    suyas.setdefault(usuario.pk, []).append(obra)
+                quienes[usuario.pk] = usuario
+                suyas.setdefault(usuario.pk, []).append(obra)
         por_obra = {obra.pk: [] for obra in obras}
         for pk, usuario in quienes.items():
             donde = suyas[pk] or obras[:1]
@@ -153,10 +153,13 @@ def avisar_en(
                 avisar(obra, texto, a=por_obra[obra.pk], enlace=liga, de=de, abre=abre)
 
 
-def exigir_la_pregunta(enlace: str, abre: Callable[[object, Obra], bool] | None) -> None:
-    """`ValueError` si hay `enlace` y no `abre`: la liga de un aviso solo le llega a quien abre
-    la pantalla a la que lleva (#277). Para el emisor que avisa después de cambiar algo, y debe
-    fallar antes, también si al final no avisa a nadie."""
+def exigir_la_pregunta(
+    enlace: str | Callable[[Obra], str] | None, abre: Callable[[object, Obra], bool] | None
+) -> None:
+    """`ValueError` si hay `enlace` (la liga, o la función que la da para cada obra) y no `abre`:
+    la liga de un aviso solo le llega a quien abre la pantalla a la que lleva (#277). Para el
+    emisor que avisa después de cambiar algo, y debe fallar antes, también si al final no avisa a
+    nadie."""
     if enlace and abre is None:
         raise ValueError(
             "Un aviso con enlace necesita la pregunta de su pantalla (`abre`): la liga solo le "

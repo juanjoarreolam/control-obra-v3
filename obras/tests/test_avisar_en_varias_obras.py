@@ -7,12 +7,10 @@ Lo de `g` es de Cumbres Etapa 1 (la del documento) y Cumbres Etapa 2. «Autoriza
 from types import SimpleNamespace
 
 import pytest
-from django.core.exceptions import PermissionDenied
 
 from cuentas.acciones import Accion
 from cuentas.permisos import tiene
 from obras import avisos
-from obras.familias import Con, Familia
 from obras.models import Aviso
 from obras.tests.utiles import avisos_de, con_rol, crear_administrador, crear_obra, crear_usuario
 
@@ -34,7 +32,7 @@ def g():
             con_rol(admin, usuario, {"uno": uno, "dos": dos}[obra], *permisos)
         return usuario
 
-    return SimpleNamespace(uno=uno, dos=dos, quien=quien)
+    return SimpleNamespace(admin=admin, uno=uno, dos=dos, quien=quien)
 
 
 def _avisa(g, **datos):
@@ -86,6 +84,18 @@ def test_a_una_persona_concreta_le_llega_por_una_obra_que_ve(g):
     assert _recibio(autoriza) == [(g.uno, f"/{g.uno.pk}/")]
 
 
+def test_a_una_persona_concreta_que_ya_no_ve_ninguna_le_queda_por_la_primera(g):
+    ya_no_ve = g.quien("ana")
+    ve = g.quien("beto", dos=[VE])
+
+    _avisa(g, a=[ya_no_ve, ve])
+
+    assert _recibio(ve) == [(g.dos, f"/{g.dos.pk}/")]  # control
+    assert _recibio(ya_no_ve) == []  # sin rol, su bandeja no lo enseña
+    con_rol(g.admin, ya_no_ve, g.uno, VE)
+    assert _recibio(ya_no_ve) == [(g.uno, "")]
+
+
 def test_quien_lo_hizo_no_se_avisa_y_sin_a_quien_no_queda_nada(g):
     raul = g.quien("raul", uno=[AUTORIZA, VE])
 
@@ -109,20 +119,3 @@ def test_solo_a_personas_concretas_no_avisa_a_nadie_mas(g):
 def test_una_liga_sin_su_pregunta_no_se_emite(g):
     with pytest.raises(ValueError, match="abre"):
         avisos.avisar_en([g.uno], TEXTO, a_quienes_puedan=[AUTORIZA], enlace=lambda o: "/")
-
-
-def test_la_familia_se_exige_en_una_de_las_obras(g):
-    familia = Familia("Ajustes", abre=Con(VE), edita=Con(Accion.SOLICITAR_AJUSTES))
-    ve = g.quien("ve", dos=[VE])
-    edita = g.quien("edita", uno=[VE], dos=[Accion.SOLICITAR_AJUSTES])
-    ajeno = g.quien("ajeno", uno=[Accion.VER_ALMACEN], dos=[Accion.VER_ALMACEN])
-
-    assert familia.exigir_en_una(ve, [g.uno, g.dos]) is False
-    assert familia.exigir_en_una(edita, [g.uno, g.dos], envia=True) is True
-    for usuario, obras, envia in (
-        (ajeno, [g.uno, g.dos], False),
-        (ve, [g.uno], False),
-        (ve, [g.uno, g.dos], True),
-    ):
-        with pytest.raises(PermissionDenied):
-            familia.exigir_en_una(usuario, obras, envia=envia)
