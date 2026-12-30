@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load rotulos %}
 
 {% block titulo %}Traspasos · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -20,13 +19,7 @@
 
   <div class="titulo">
     <h1>Traspasos</h1>
-    {% if almacen_comun %}
-      {% comment %}Son de todas sus obras: el rótulo «De toda la obra…» se quedaría corto.{% endcomment %}
-      <p class="titulo__meta" data-de-que-almacen><span>{{ almacen_comun }}</span></p>
-    {% else %}
-      {% de_toda_la_obra obra %}
-      <p class="titulo__meta" data-de-que-almacen><span>Almacén de {{ obra.nombre }}</span></p>
-    {% endif %}
+    {% include "almacen/_de_que_almacen.html" with con_rotulo=True %}
   </div>
 
   <section class="seccion" aria-labelledby="en-transito">

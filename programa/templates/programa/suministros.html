@@ -85,7 +85,7 @@
                   </ul>
                 </div></td>
                 <td class="numero suministros__necesidad"><p class="cantidad" data-necesidad>{{ fila.cantidad|cifra }} {{ fila.insumo.unidad }}</p></td>
-                <td class="numero suministros__dato" data-existencia><dl><dt>Existencia</dt><dd>{{ fila.existencia|cifra }} {{ fila.insumo.unidad }}</dd></dl>{% if almacen_comun %}<p class="tenue suministros__comun" data-del-almacen-comun>del almacén común</p>{% endif %}</td>
+                <td class="numero suministros__dato" data-existencia><dl><dt>Existencia</dt><dd>{{ fila.existencia|cifra }} {{ fila.insumo.unidad }}</dd></dl>{% if comparte %}<p class="tenue suministros__comun" data-del-almacen-comun>del almacén común</p>{% endif %}</td>
                 <td class="numero suministros__dato"><dl><dt>Pedido sin recibir</dt><dd>{{ fila.sin_recibir|cifra }} {{ fila.insumo.unidad }}</dd></dl></td>
                 <td class="numero suministros__dato suministros__saldo" data-saldo-por-requisitar><dl><dt>Saldo por requisitar</dt><dd>{{ fila.por_requisitar|cifra }} {{ fila.insumo.unidad }}</dd></dl></td>
               </tr>

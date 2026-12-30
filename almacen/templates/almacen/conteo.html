@@ -21,7 +21,7 @@
       <h1>{{ conteo|capfirst }}</h1>
       <span class="etiqueta etiqueta--{{ conteo.estado }}">{{ conteo.get_estado_display }}</span>
     </div>
-    <p class="titulo__meta" data-de-que-almacen><span>{% if almacen_comun %}{{ almacen_comun }}{% else %}Almacén de {{ obra.nombre }}{% endif %}</span></p>
+    {% include "almacen/_de_que_almacen.html" %}
   </div>
 
   {% if autoriza %}
@@ -54,7 +54,7 @@
           <div class="seccion__cab conteo__cab">
             {% if reparte and not reparte.es_el_primero %}
               <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. El almacén ya hizo un inventario inicial: este es por {{ por_quienes }}. Al autorizarse, las existencias quedan como las cuentes: lo que sobre de un insumo de sus compras previas entra a su precio y era de ellas; el reporte de costo se lo descuenta y lo cuenta cuando salga. Lo demás que falte o sobre es un ajuste del almacén y no es costo de ninguna obra.</p>
-            {% elif conteo.inicial and almacen_comun %}
+            {% elif conteo.inicial and a_quien_surte %}
               <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al autorizarse, las existencias quedan como las cuentes y las diferencias se reparten entre {{ por_quienes }}: lo que falte contra lo registrado es consumo previo al conteo, según lo que recibió cada una, y lo que sobre entra al precio de las compras previas, según lo que compró cada una. Lo que sobre era de esas compras: el reporte de costo se lo descuenta y lo cuenta cuando salga. Se hace una sola vez: desde entonces toda salida se registra.</p>
             {% elif conteo.inicial %}
               <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al autorizarse, las existencias quedan como las cuentes: lo que falte contra lo registrado se toma como consumo previo al conteo y lo que sobre entra al precio de las compras previas. Si el insumo tiene compras previas, lo que sobre era de ellas: el reporte de costo se lo descuenta y lo cuenta cuando salga. Se hace una sola vez: desde entonces toda salida se registra.</p>
