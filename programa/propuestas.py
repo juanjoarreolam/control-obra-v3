@@ -2,7 +2,7 @@
 requisitar de una semana de la obra y si el programa cambió desde entonces. La requisición la
 guarda, edita y envía `compras` (`compras.propuestas`, `compras.requisiciones`).
 
-    propuestos(obra, semana, *, hoy=None) -> ([Propuesto], {(insumo, partida): necesidad})
+    propuestos(obra, semana, *, hoy=None) -> Calculo  # los renglones y lo que pide el programa
     generar(obra, semana, *, reemplazar=False, hoy=None) -> Requisicion
     revisar(propuesta, *, hoy=None) -> compras.propuestas.Revision
 
@@ -10,11 +10,20 @@ guarda, edita y envía `compras` (`compras.propuestas`, `compras.requisiciones`)
 
     necesidad de la semana - existencia en el almacén - pedido sin recibir, nunca negativa
 
-exacta: a los decimales de la captura la pasa cada renglón, según el saldo de su partida
-(`compras.propuestas`). El insumo que a `DECIMALES` (los de la captura) queda en cero no entra. Lo
-requisitado que compras aún no pide **no** se resta: el ADR manda esa fórmula y la propuesta solo
-mira lo que ya está en camino (pedido) o en obra. Si el residente ya lo requisitó, lo verá en el
-saldo por requisitar, que sí lo descuenta, y edita o quita el renglón.
+En una obra que comparte almacén (`almacenes.comparte`) la existencia **no** se resta, porque las
+demás obras cuentan con los mismos bultos y todas pedirían de menos (spec #210, enmienda al
+ADR 0013):
+
+    necesidad de la semana - pedido sin recibir de la obra, nunca negativa
+
+La propuesta lo guarda (`Calculo.sin_restar_existencia`) y su pantalla dice cuánto hay, para que el
+residente decida.
+
+La cantidad es exacta: a los decimales de la captura la pasa cada renglón, según el saldo de su
+partida (`compras.propuestas`). El insumo que a `DECIMALES` (los de la captura) queda en cero no
+entra. Lo requisitado que compras aún no pide **no** se resta: el ADR manda esa fórmula y la
+propuesta solo mira lo que ya está en camino (pedido) o en obra. Si el residente ya
+lo requisitó, lo verá en el saldo por requisitar, que sí lo descuenta, y edita o quita el renglón.
 
 **Reparto**: la cantidad de un insumo se reparte entre las partidas de control que lo piden (cada
 una en su lote) en proporción a lo que pide cada una, a la precisión de una cantidad (diez
@@ -54,10 +63,12 @@ después.
 
 import datetime
 from collections import defaultdict
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.urls import reverse
 
+from almacen import almacenes
 from almacen.unidades import a_diez_decimales, hacia_abajo
 from avance import capturas, saldo_inicial
 from compras import propuestas
@@ -71,22 +82,33 @@ _PASO = Decimal(1).scaleb(-DECIMALES)
 CERO = Decimal(0)
 
 
-def propuestos(
-    obra, semana: Semana, *, hoy: datetime.date | None = None
-) -> tuple[list[Propuesto], dict[tuple[int, int], Decimal]]:
-    """Los renglones que propone el programa de la `semana` y lo que pide, por (pk del insumo,
-    pk de la partida de control)."""
+@dataclass(frozen=True)
+class Calculo:
+    """Los `renglones` que propone el programa de una semana, lo que pide (`necesidades`, por pk del
+    insumo y pk de la partida de control) y si no se restó la existencia, por ser de un almacén
+    común."""
+
+    renglones: list[Propuesto]
+    necesidades: dict[tuple[int, int], Decimal]
+    sin_restar_existencia: bool
+
+
+def propuestos(obra, semana: Semana, *, hoy: datetime.date | None = None) -> Calculo:
+    """Lo que propone el programa de la `semana`, sin guardarlo."""
     filas = suministros.de_la_semana(obra, semana, hoy=hoy)
+    # Después de leer la existencia: si otra obra se conecta entre las dos lecturas, no se resta.
+    comun = almacenes.comparte(obra)
     renglones = []
     for fila in filas:
-        cantidad = max(fila.cantidad - fila.existencia - fila.sin_recibir, CERO)
+        en_el_almacen = CERO if comun else fila.existencia
+        cantidad = max(fila.cantidad - en_el_almacen - fila.sin_recibir, CERO)
         partes = [_parte(cantidad, cargo.cantidad, fila.cantidad) for cargo in fila.cargos]
         renglones += [
             Propuesto(fila.insumo, cargo.partida, parte)
             for cargo, parte in zip(fila.cargos, partes, strict=True)
             if _se_captura(parte)
         ]
-    return renglones, _por_par(filas)
+    return Calculo(renglones, _por_par(filas), sin_restar_existencia=comun)
 
 
 def _se_captura(cantidad: Decimal) -> bool:
@@ -109,14 +131,15 @@ def generar(
     con sus ediciones); si no queda nada que proponer, `compras.propuestas.PropuestaRechazada`."""
     if not reglas.avance_conocido(obra):
         raise PropuestaRechazada(reglas.SALDO_ABIERTO)
-    renglones, necesidades = propuestos(obra, semana, hoy=hoy)
+    calculo = propuestos(obra, semana, hoy=hoy)
     return propuestas.crear(
         obra,
         semana.inicio,
-        renglones,
-        necesidades=necesidades,
+        calculo.renglones,
+        necesidades=calculo.necesidades,
         avance=suministros.avance_de_la_semana(obra, semana, hoy=hoy),
         reemplazar=reemplazar,
+        sin_restar_existencia=calculo.sin_restar_existencia,
     )
 
 

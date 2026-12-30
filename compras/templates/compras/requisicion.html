@@ -78,6 +78,7 @@
                     <span class="por-insumo__total" data-total>{{ d.total|cifra }} {{ d.unidad }}</span>
                     <span class="tenue por-insumo__cuenta" data-cuenta>{{ d.lotes|length }} lote{{ d.lotes|length|pluralize }} · {{ d.partidas|length }} partida{{ d.partidas|length|pluralize }}</span>
                     {% if d.propuesto is not None %}<span class="tenue por-insumo__propuesto" data-propuesto>Propuesto: {{ d.propuesto|cifra }}</span>{% endif %}
+                    {% include "compras/_existencia_comun.html" with de=d %}
                     {% if not requisicion.sin_enviar %}<span class="por-insumo__de-estado" data-por-pedir>{{ d.renglones_por_pedir }} de {{ d.renglones|length }} por pedir</span>{% endif %}
                     {% include "compras/_marcas_del_insumo.html" with marcas=d.marcas %}
                   </a></li>
@@ -109,6 +110,7 @@
                     <button type="button" class="boton boton--secundario" popovertarget="quitar-insumo" data-quitar-insumo>Quitar el insumo</button>
                   {% endif %}
                 </div>
+                {% include "compras/_existencia_comun.html" with de=insumo %}
                 {% elif insumo.por_tomar %}{% if rechaza or cancela %}
                 {% comment %}Enviada, lo por pedir del insumo de una vez, si tiene algo que tomar: «Rechazar…» a quien rechaza y «Cancelar…» a quien pidió (la ventana dice cuántos renglones).{% endcomment %}
                 <div class="acciones">
