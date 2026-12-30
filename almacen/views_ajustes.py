@@ -33,7 +33,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from almacen import acceso, ajustes, almacenes, conteos, libro, otra_unidad, unidades
+from almacen import acceso, ajustes, almacenes, conteos, libro, otra_unidad, reparto, unidades
 from almacen.acceso import AJUSTES, ALMACEN, INVENTARIO_INICIAL
 from almacen.cifras import cifra, con_sus_decimales, exacta, sin_coma_de_miles
 from almacen.forms import elegibles_al_reabrir
@@ -49,6 +49,7 @@ from almacen.models import (
 )
 from cuentas import enviados
 from cuentas.acciones import Accion
+from cuentas.listas import en_lista
 from cuentas.lo_mostrado import NO_SE_SABE, Juicio, aviso_de_cambios
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -244,6 +245,7 @@ class _Renglon:
     tenia: str | None  # lo que muestra, para el campo oculto (`_lo_que_tenia`); None: no se sabe
     cambio: str = ""  # qué dice ahora, si otra persona lo cambió mientras se capturaba
     ajuste: Ajuste | None = None
+    es_comun: bool = False  # del inventario inicial, pero no de sus obras (`Reparto.es_comun`)
     importe: Decimal | None = None
 
 
@@ -357,6 +359,7 @@ def _pantalla(
     enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
     ve_costos = _ve_costos(request.user, almacenes.las_de_su_almacen(obra))
     hechos = {a.insumo_id: a for a in conteo.ajustes.select_related("insumo")}
+    reparte = reparto.de(conteo) if conteo.inicial else None
     importes = conteos.importes(conteo) if ve_costos and hechos else None
     filas = []
     for r in renglones:
@@ -371,6 +374,8 @@ def _pantalla(
             cambio=_lo_de_ahora(r) if r.pk == sin_quitar or (escrito and escrito.cambio) else "",
             ajuste=hechos.get(r.insumo_id),
         )
+        if fila.ajuste and reparte:
+            fila.es_comun = reparte.es_comun(r.insumo, fila.ajuste.en_mas)
         if fila.ajuste and importes is not None:
             fila.importe = importes.por_ajuste[fila.ajuste.pk]
         filas.append(fila)
@@ -381,6 +386,8 @@ def _pantalla(
         "obra": obra,
         "almacen_comun": almacenes.a_quien_surte(obra),
         "conteo": conteo,
+        "reparte": reparte,
+        "por_quienes": en_lista([str(o) for o in reparte.entran]) if reparte else "",
         # Para que lo que se oprime aquí regrese por la misma obra.
         "por_la_obra": f"?obra={obra.pk}" if obra.pk != conteo.obra_id else "",
         "volver": volver,

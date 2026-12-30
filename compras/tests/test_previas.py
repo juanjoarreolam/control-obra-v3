@@ -315,7 +315,7 @@ def test_una_unidad_nueva_se_da_de_alta_con_su_factor_y_las_filas_siguientes_la_
     ]
     assert saldo.de_la_obra(g.obra)[cemento.pk].descuentos["compras previas"] == D(10)
     # (1,000 + 480 + 630) / 10 bultos
-    assert previas.precio_por_insumo(g.obra) == {cemento.pk: D(211)}
+    assert previas.comprado([g.obra]) == {(g.obra.pk, "MAT-CEM"): (D(2110), D(10))}
 
 
 def test_una_unidad_de_compra_que_ya_existe_no_pide_factor_y_no_se_puede_contradecir(g):

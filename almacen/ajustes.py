@@ -243,10 +243,10 @@ def rechazar(quien, ajuste: Ajuste, motivo: str) -> None:
 def aplicar(quien, ajuste: Ajuste, *, costo_de_sobrante=None) -> Movimiento:
     """Lleva el ajuste al libro sin revisar permisos ni estado (para `almacen.conteos`, que lo
     llama dentro de su unidad de trabajo). En menos sale al costo promedio; en más entra a
-    `costo_de_sobrante(insumo)` si se da y, si no, al costo promedio o, si el insumo nunca ha
-    entrado, al costo de Opus. Abre la unidad antes de leer el costo: un movimiento que corre a
-    la vez termina antes y el ajuste se valúa al promedio que ese movimiento deja. Si el libro
-    lo rechaza: `libro.MovimientoRechazado`."""
+    `costo_de_sobrante(insumo)` si se da y no es None y, si no, al costo promedio o, si el insumo
+    nunca ha entrado, al costo de Opus. Abre la unidad antes de leer el costo: un movimiento que
+    corre a la vez termina antes y el ajuste se valúa al promedio que ese movimiento deja. Si el
+    libro lo rechaza: `libro.MovimientoRechazado`."""
     # Al libro va lo que el ajuste dice en unidad de Opus, no `cantidad × factor` de nuevo: el
     # de un conteo físico es la diferencia exacta y su `cantidad` es esa diferencia ya
     # redondeada en la unidad del renglón (volver a convertirla dejaría un residuo).
@@ -254,9 +254,8 @@ def aplicar(quien, ajuste: Ajuste, *, costo_de_sobrante=None) -> Movimiento:
     with libro.unidad_de_trabajo([insumo]) as trabajo:
         if not ajuste.en_mas:
             return trabajo.salida(insumo, en_opus, origen=ajuste, quien=quien)
-        if costo_de_sobrante:
-            costo = costo_de_sobrante(insumo)
-        else:  # el costo promedio o, si nunca ha entrado, el de Opus
+        costo = costo_de_sobrante(insumo) if costo_de_sobrante else None
+        if costo is None:  # el costo promedio o, si nunca ha entrado, el de Opus
             promedio = trabajo.costo_promedio(insumo)
             costo = insumo.costo if promedio is None else promedio
         return trabajo.entrada(insumo, en_opus, costo_unitario=costo, origen=ajuste, quien=quien)
@@ -280,7 +279,7 @@ def importes(lista: list[Ajuste], *, costo_de_sobrante=None) -> dict[int, Decima
     """`valuar` de cada ajuste (con su insumo), en dos consultas para todos: una bandeja o un
     conteo no valúa renglón por renglón. `costo_de_sobrante(insumo)`, si se da, es el precio al
     que entraría un ajuste en más que aún no se mueve (el del inventario inicial, como en
-    `aplicar`)."""
+    `aplicar`; None, el de cualquier ajuste)."""
     movidos = {m.origen_id: m for m in libro.de_los_origenes(lista)}
     costos = libro.costos_promedio_de({ajuste.insumo_id for ajuste in lista})
     valuados = {}
@@ -289,12 +288,9 @@ def importes(lista: list[Ajuste], *, costo_de_sobrante=None) -> dict[int, Decima
         if movimiento:
             valuados[ajuste.pk] = _importe(movimiento.cantidad, movimiento.costo_unitario)
             continue
-        if ajuste.en_mas and costo_de_sobrante:
-            valuados[ajuste.pk] = _importe(
-                ajuste.cantidad_en_opus, costo_de_sobrante(ajuste.insumo)
-            )
-            continue
-        costo = costos.get(ajuste.insumo_id)
+        costo = costo_de_sobrante(ajuste.insumo) if ajuste.en_mas and costo_de_sobrante else None
+        if costo is None:
+            costo = costos.get(ajuste.insumo_id)
         if costo is None:  # nunca ha entrado: el sobrante entraría al costo de Opus
             costo = ajuste.insumo.costo if ajuste.en_mas else Decimal(0)
         valuados[ajuste.pk] = _importe(ajuste.cantidad_en_opus, costo)

@@ -7,6 +7,8 @@
 - `Movimiento`: el libro de movimientos. Se escribe y se lee con `almacen.libro`.
 - `Ajuste` (ajuste de inventario), `Conteo` y `RenglonDeConteo` (conteo físico): se solicitan,
   capturan y resuelven con `almacen.ajustes` y `almacen.conteos`.
+- `ObraEnInventarioInicial` y `ParteDelInventarioInicial`: qué obras entraron en un inventario
+  inicial y qué le tocó a cada una de sus diferencias; con `almacen.reparto`.
 - `NombreDeUnidad` (el catálogo de unidades), `UnidadDeCompra` y su historial
   `CambioDeUnidadDeCompra`: en qué se requisita, cotiza, pide, recibe y cuenta un insumo, con su
   factor a la unidad de Opus; la comparten las obras cuyo insumo tiene su clave y su unidad de
@@ -684,7 +686,7 @@ class Conteo(models.Model):
     cada diferencia contra la existencia que se alcanza a ver en pantalla se vuelve un ajuste de
     inventario (`ajustes`) y el conteo se autoriza completo; sin diferencias, se cierra solo. Hay a
     lo más uno abierto por almacén. Se maneja con `almacen.conteos`. El `inicial` (inventario
-    inicial) se envía y se autoriza igual; hay uno por almacén, sin contar los rechazados."""
+    inicial) se envía y se autoriza igual; cada obra entra en uno (`ObraEnInventarioInicial`)."""
 
     almacen = models.ForeignKey(Almacen, on_delete=models.PROTECT, related_name="+")
     obra = models.ForeignKey(
@@ -695,7 +697,7 @@ class Conteo(models.Model):
     )
     inicial = models.BooleanField(
         default=False,
-        help_text="Inventario inicial: fija las existencias de la obra al autorizarse, una vez.",
+        help_text="Inventario inicial: fija las existencias del almacén al autorizarse.",
     )
     estado = models.CharField(
         max_length=20, choices=EstadoDeConteo.choices, default=EstadoDeConteo.CAPTURANDO
@@ -739,16 +741,56 @@ class Conteo(models.Model):
                 condition=models.Q(estado__in=CONTEOS_ABIERTOS),
                 name="un_conteo_abierto_por_almacen",
             ),
-            models.UniqueConstraint(
-                fields=["almacen"],
-                condition=models.Q(inicial=True) & ~models.Q(estado="rechazado"),
-                name="un_inventario_inicial_por_almacen",
-            ),
         ]
 
     def __str__(self) -> str:
         nombre = "inventario inicial" if self.inicial else "conteo físico"
         return f"{nombre} del {fecha(self.creado_en)}"
+
+
+class ObraEnInventarioInicial(models.Model):
+    """Una obra que ya entró en un inventario inicial, y en cuál: el de su almacén, al autorizarse o
+    cerrarse. Entra una sola vez; la que llega después al almacén puede entrar en otro. Se escribe
+    con `almacen.reparto`."""
+
+    conteo = models.ForeignKey(Conteo, on_delete=models.PROTECT, related_name="+")
+    obra = models.OneToOneField(Obra, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["conteo", "obra"]
+        verbose_name = "obra en un inventario inicial"
+        verbose_name_plural = "obras en un inventario inicial"
+
+    def __str__(self) -> str:
+        return f"{self.obra} en el {self.conteo}"
+
+
+class ParteDelInventarioInicial(models.Model):
+    """Lo que le toca a una obra de una diferencia del inventario inicial de su almacén: del
+    sobrante, lo que era de sus compras previas; del faltante, su consumo previo. Las partes de un
+    movimiento suman su cantidad y no cambian después; su importe es `cantidad` por el costo del
+    movimiento. Sin partes, la diferencia es del almacén y de ninguna obra. Se escribe con
+    `almacen.reparto`."""
+
+    movimiento = models.ForeignKey(Movimiento, on_delete=models.PROTECT, related_name="partes")
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    cantidad = _cantidad(help_text="En unidad de Opus; siempre positiva.")
+
+    class Meta:
+        ordering = ["movimiento", "obra"]
+        verbose_name = "parte del inventario inicial"
+        verbose_name_plural = "partes del inventario inicial"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["movimiento", "obra"], name="una_parte_por_movimiento_y_obra"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="parte_con_cantidad_positiva"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.cantidad.normalize():f} {self.movimiento.insumo.unidad} de {self.obra}"
 
 
 class RenglonDeConteo(models.Model):

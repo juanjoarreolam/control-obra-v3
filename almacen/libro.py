@@ -34,6 +34,8 @@
                                                    # del inventario inicial, aparte
     cuadre(obra, al) -> Cuadre                     # comprado, traspasos, ajustes y en almacén,
                                                    # del almacén de la obra
+    recibido(obras, claves) -> {(obra_pk, clave): Decimal}  # lo que cada obra metió al almacén
+                                                   # menos lo que devolvió a proveedor
     IMPORTE                                        # el campo de cantidad × costo sin redondear,
                                                    # para sumar importes en una consulta
 
@@ -66,8 +68,9 @@ se carga a ella; una entrada con partida (la devolución al almacén) le resta. 
 movimiento no se carga a ninguna (recepciones, traspasos, ajustes, el consumo previo del
 inventario inicial). `consumo` es el importe (cantidad × costo del movimiento) de las salidas con
 partida menos las entradas con partida, por (partida, lote), más, en `(None, None)`, el faltante
-del inventario inicial (las salidas sin partida cuyo origen es un ajuste de un conteo `inicial`);
-los traspasos enviados y los ajustes en menos no son consumo. `al` corta por fecha local de
+del inventario inicial: la parte que le tocó a la obra (`ParteDelInventarioInicial`, que escribe
+`almacen.reparto`) de las salidas de sus ajustes. El faltante sin partes, los traspasos enviados y
+los ajustes en menos no son consumo de nadie. `al` corta por fecha local de
 `registrado_en`, inclusiva.
 
 **La salida en otra unidad** (`trabajo.lo_que_sale`, con la regla de `unidades.lo_que_sale`):
@@ -146,6 +149,7 @@ from django.db.models import (
     Case,
     DecimalField,
     F,
+    FilteredRelation,
     OuterRef,
     Q,
     QuerySet,
@@ -153,7 +157,7 @@ from django.db.models import (
     Sum,
     When,
 )
-from django.db.models.functions import TruncDate
+from django.db.models.functions import Coalesce, TruncDate
 
 from almacen import almacenes, unidades
 from almacen.cifras import exacta
@@ -162,6 +166,7 @@ from almacen.models import (
     DevolucionAlAlmacen,
     Existencia,
     Movimiento,
+    ParteDelInventarioInicial,
     Salida,
     Sentido,
     Traspaso,
@@ -555,8 +560,8 @@ def consumo(obra, *, al=None) -> dict[tuple[int | None, int | None], Decimal]:
     """La parte del consumo de la obra que pasa por el libro, por imputación (partida, lote):
     el importe (cantidad × costo con que salió: el promedio, o el del pedido en una entrega
     directa; sin IVA) de las salidas con partida menos el de las entradas con partida
-    (devoluciones al almacén); en `(None, None)`, el faltante del inventario inicial (las
-    salidas sin partida de un ajuste de un conteo `inicial`). Los traspasos enviados y los
+    (devoluciones al almacén); en `(None, None)`, su parte del faltante del inventario
+    inicial de su almacén. Los traspasos enviados y los
     ajustes en menos no son consumo; las compras previas no pasan por el libro y las suma quien
     reporta. `al` es una fecha local inclusiva sobre `registrado_en`. Solo las imputaciones con
     movimientos, aunque sumen cero. Una consulta."""
@@ -603,10 +608,27 @@ def consumo_por_dia(obra, *, al: datetime.date) -> ConsumoPorDia:
     return ConsumoPorDia(dict(sorted(por_dia.items())), faltante_inicial)
 
 
+def recibido(obras, claves) -> dict[tuple[int, str], Decimal]:
+    """Lo que cada una de `obras` metió de esas claves al almacén, menos lo que devolvió a
+    proveedor, en unidad de Opus: sus entradas menos sus salidas, sin las de sus partidas (salidas y
+    devoluciones al almacén). Lo que llegó directo al frente se cancela, porque entra y sale por lo
+    mismo; lo de traspasos y ajustes no es de ninguna obra. Solo los pares con movimientos. Una
+    consulta."""
+    tipo = ContentType.objects.get_for_model
+    filas = (
+        Movimiento.objects.filter(obra__in=obras, existencia__clave__in=claves)
+        .exclude(origen_tipo__in=[tipo(Salida), tipo(DevolucionAlAlmacen)])
+        .order_by()
+        .values_list("obra", "existencia__clave")
+        .annotate(neto=Sum(_con_signo(F("cantidad"))))
+    )
+    return {(obra, clave): neto for obra, clave, neto in filas}
+
+
 def _consumido():
-    """El importe de un movimiento en el consumo: la salida suma y la entrada (la devolución al
-    almacén) resta."""
-    importe = F("cantidad") * F("costo_unitario")
+    """El importe de un movimiento de `_del_consumo`: la salida suma y la entrada (la devolución al
+    almacén) resta; del faltante del inventario inicial, solo la parte de la obra."""
+    importe = Coalesce(F("su_parte__cantidad"), F("cantidad")) * F("costo_unitario")
     return Case(When(sentido=Sentido.ENTRADA, then=-importe), default=importe, output_field=IMPORTE)
 
 
@@ -646,9 +668,13 @@ def cuadre(obra, al: datetime.date) -> Cuadre:
 
 
 def _del_consumo(obra) -> QuerySet[Movimiento]:
-    """Los movimientos que son consumo de la obra: los suyos con partida y el faltante de su
-    inventario inicial."""
-    return Movimiento.objects.filter(Q(obra=obra, partida__isnull=False) | _faltante_inicial(obra))
+    """Los movimientos que son consumo de la obra: los suyos con partida y el faltante del
+    inventario inicial en que tiene parte, con ella en `su_parte` (a lo más una por movimiento)."""
+    su_parte = FilteredRelation("partes", condition=Q(partes__obra=obra))
+    del_faltante = Q(su_parte__isnull=False, sentido=Sentido.SALIDA)
+    return Movimiento.objects.annotate(su_parte=su_parte).filter(
+        Q(obra=obra, partida__isnull=False) | del_faltante
+    )
 
 
 def _hasta(al, movimientos) -> QuerySet[Movimiento]:
@@ -656,18 +682,11 @@ def _hasta(al, movimientos) -> QuerySet[Movimiento]:
     return movimientos if al is None else movimientos.filter(registrado_en__date__lte=al)
 
 
-def _faltante_inicial(obra=None) -> Q:
-    """El faltante del inventario inicial (el de la obra, si se dice cuál): las salidas sin partida
-    de los ajustes de un conteo `inicial`. Es consumo, no ajuste."""
-    iniciales = Ajuste.objects.filter(conteo__inicial=True)
-    if obra is not None:
-        iniciales = iniciales.filter(conteo__obra=obra)
-    return Q(
-        partida__isnull=True,
-        sentido=Sentido.SALIDA,
-        origen_tipo=ContentType.objects.get_for_model(Ajuste),
-        origen_id__in=iniciales.values("pk"),
-    )
+def _faltante_inicial() -> Q:
+    """El faltante del inventario inicial que es de alguna obra: las salidas con partes. Es consumo,
+    no ajuste."""
+    con_partes = ParteDelInventarioInicial.objects.values("movimiento")
+    return Q(sentido=Sentido.SALIDA, pk__in=con_partes)
 
 
 def _del_almacen_de(obra) -> QuerySet[Existencia]:

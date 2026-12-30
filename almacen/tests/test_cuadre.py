@@ -14,7 +14,7 @@ import pytest
 
 from almacen import ajustes, conteos, libro, salidas, traspasos
 from almacen.models import MotivoDeAjuste
-from almacen.tests.inventario_inicial import hacer_inventario_inicial
+from almacen.tests.inventario_inicial import con_precios_previos, hacer_inventario_inicial
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
 
@@ -63,9 +63,8 @@ def direccion(g):
 @pytest.fixture
 def arena_previa_a_120(g):
     """El precio de las compras previas de la arena es 120 (lo da `compras`, que está arriba)."""
-    anterior = conteos.registrar_precios_previos(lambda obra: {g.insumo("MAT-ARE").pk: D("120")})
-    yield
-    conteos.registrar_precios_previos(anterior)
+    with con_precios_previos({g.insumo("MAT-ARE").pk: D("120")}):
+        yield
 
 
 def test_lo_que_sale_a_las_partidas_no_es_comprado_ni_queda_en_almacen(g, cabo):

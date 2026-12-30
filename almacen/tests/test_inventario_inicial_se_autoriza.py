@@ -14,7 +14,7 @@ from django.template.defaultfilters import date
 from django.urls import reverse
 from django.utils import timezone
 
-from almacen import ajustes, conteos, libro
+from almacen import ajustes, conteos, libro, reparto
 from almacen.models import (
     Ajuste,
     EstadoDeAjuste,
@@ -22,6 +22,7 @@ from almacen.models import (
     MotivoDeAjuste,
     Movimiento,
 )
+from almacen.tests.inventario_inicial import con_precios_previos
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -57,10 +58,8 @@ def direccion(arboleda):
 @pytest.fixture
 def precios_previos():
     """Doble del precio de las compras previas por insumo ({pk del insumo: precio})."""
-    precios = {}
-    anterior = conteos.registrar_precios_previos(lambda obra: precios)
-    yield precios
-    conteos.registrar_precios_previos(anterior)
+    with con_precios_previos({}) as precios:
+        yield precios
 
 
 def _existencias(client, usuario, obra) -> str:
@@ -150,12 +149,15 @@ def _cerrado_antes_del_cambio(almacenista, obra, cantidades: dict):
             conteos.agregar(conteo.creado_por, conteo, insumo)
         conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=insumo), D(cantidad))
     renglones = conteos._con_diferencia(conteo)
-    costo = conteos._precio_de_sobrante(obra)
+    reparte, movimientos = reparto.de(conteo), []
     with libro.unidad_de_trabajo([r.insumo for r in renglones]) as trabajo:
         for ajuste in conteos._armar_ajustes(trabajo, almacenista, conteo, renglones):
-            ajustes.aplicar(almacenista, ajuste, costo_de_sobrante=costo)
+            movimientos.append(
+                ajustes.aplicar(almacenista, ajuste, costo_de_sobrante=reparte.costo_de_sobrante)
+            )
             ajustes.resolver(almacenista, ajuste, EstadoDeAjuste.APLICADO)
     conteos._cerrar(almacenista, conteo)
+    reparte.registrar(movimientos)  # como lo dejó la migración 0025
     return conteo
 
 
@@ -173,7 +175,7 @@ def test_uno_cerrado_antes_del_cambio_sigue_siendo_el_de_la_obra(
         f"Inventario inicial del {date(timezone.localtime(conteo.resuelto_en), 'j M Y')}" in hecho
     )
     assert "Hacer el inventario inicial" not in pantalla
-    (sobrante,) = conteos.sobrante_del_inventario_inicial(arboleda).values()
+    (sobrante,) = reparto.sobrantes(arboleda).values()
     assert sobrante.importe == D("1200")
     with pytest.raises(conteos.ConteoRechazado, match="ya tiene su inventario inicial"):
         conteos.crear_inventario_inicial(almacenista, arboleda)

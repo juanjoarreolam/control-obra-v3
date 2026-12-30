@@ -36,18 +36,21 @@
 
   {% if inicial.estado == "por_autorizar" %}
     <p class="tenue" data-inventario-inicial><a href="{{ enlace_del_inicial }}">El inventario inicial espera autorización.</a></p>
-  {% elif not inicial_hecho %}
+  {% elif not inicial_hecho or por_quienes_otro %}
     {% if abre_inventario %}
       <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
         {% csrf_token %}
-        {% if inicial %}
+        {% if por_quienes_otro %}
+          <span>{{ por_quienes_otro }} {% if son_varias %}llegaron{% else %}llegó{% endif %} al almacén con compras previas después del inventario inicial. Cuenta una vez más lo que hay para fijar las existencias.</span>
+          <button type="submit" class="boton boton--secundario">Hacer otro inventario inicial</button>
+        {% elif inicial %}
           <button type="submit" class="boton boton--secundario">Seguir el inventario inicial</button>
         {% else %}
           <span>¿La obra ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
           <button type="submit" class="boton boton--secundario">Hacer el inventario inicial</button>
         {% endif %}
       </form>
-    {% elif inicial %}
+    {% elif inicial and not inicial_hecho %}
       <p class="tenue"><a href="{{ enlace_del_inicial }}">El inventario inicial se está capturando.</a></p>
     {% endif %}
   {% endif %}
