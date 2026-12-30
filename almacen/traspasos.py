@@ -132,15 +132,7 @@ def enviar(
         fichas = {i.pk: i for i in Insumo.objects.filter(pk__in=del_envio).select_related("obra")}
         renglones = [replace(r, insumo=fichas[r.insumo.pk]) for r in renglones]
         _exigir_que_apliquen(renglones)
-        en_destino = {}
-        for ficha in sorted(
-            (fichas[i.pk] for i in ya_estan), key=lambda ficha: preferidas.index(ficha.obra_id)
-        ):
-            en_destino.setdefault(ficha.clave, []).append(ficha)
-        for renglon in renglones:
-            for ficha in en_destino.get(renglon.insumo.clave, ()):
-                _exigir_misma_unidad(renglon.insumo, ficha)
-        entra_por = {clave: suyas[0] for clave, suyas in en_destino.items()}
+        entra_por = _por_que_ficha_entra(renglones, [fichas[i.pk] for i in ya_estan], preferidas)
         traspaso = Traspaso.objects.create(
             origen=origen, destino=destino, nota=nota, enviado_por=quien
         )
@@ -391,6 +383,22 @@ def _exigir_que_apliquen(renglones: list[PorEnviar]) -> None:
     for renglon in renglones:
         if renglon.unidad is not None and not unidades.aplica(renglon.unidad, renglon.insumo):
             raise TraspasoRechazado(f"{renglon.unidad} no es de {renglon.insumo.descripcion}.")
+
+
+def _por_que_ficha_entra(
+    renglones: list[PorEnviar], ya_estan: list[Insumo], preferidas: list[int]
+) -> dict[str, Insumo]:
+    """Por cuál de las fichas que `ya_estan` en el destino entra cada clave: la de la primera de sus
+    obras `preferidas` (`_la_que_se_guarda`) que la tenga. No están las claves que ninguna tiene: el
+    envío las da de alta. Compara la unidad de Opus con la de todas: basta una en otra para
+    rechazar."""
+    en_destino: dict[str, list[Insumo]] = {}
+    for ficha in sorted(ya_estan, key=lambda ficha: preferidas.index(ficha.obra_id)):
+        en_destino.setdefault(ficha.clave, []).append(ficha)
+    for renglon in renglones:
+        for ficha in en_destino.get(renglon.insumo.clave, ()):
+            _exigir_misma_unidad(renglon.insumo, ficha)
+    return {clave: suyas[0] for clave, suyas in en_destino.items()}
 
 
 def _alta_en(obra, insumo: Insumo) -> Insumo:
