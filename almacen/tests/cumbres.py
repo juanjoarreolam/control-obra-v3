@@ -19,9 +19,10 @@ from tests.almacen_compartido import comparten
 
 
 class Cumbres:
-    def __init__(self, client):
+    def __init__(self, client, de_etapa_1: bytes | None = None):
+        """`de_etapa_1`: su presupuesto, si no es el sintético."""
         self.client = client
-        self.uno = obra_con_almacen("Cumbres Etapa 1")
+        self.uno = obra_con_almacen("Cumbres Etapa 1", de_etapa_1)
         self.dos = obra_con_almacen("Cumbres Etapa 2")
         self.fresnos = obra_con_almacen("Los Fresnos")
         self.admin = crear_administrador("ines")

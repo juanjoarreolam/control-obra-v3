@@ -8,6 +8,7 @@
     dar_a(obras)                          # uno propio a cada una que no tiene; repetirlo no
                                           # hace nada
     nombre_libre(nombre) -> str           # él, o «X (2)», «X (3)»… si otro almacén ya lo tiene
+    los_demas(obra) -> QuerySet[Almacen]  # a dónde se le puede enviar un traspaso, con sus obras
     las_que_comparten(obra) -> QuerySet[Obra]  # las que surte el almacén de la obra, con ella
     todas_las_fichas(obra) -> QuerySet[Insumo]  # las de la obra y las de esas obras, todas
     representa(obra, insumo) -> Insumo | None  # la ficha de su clave ante la obra; solo lee
@@ -61,7 +62,7 @@ import re
 from collections.abc import Callable
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, Exists, OuterRef, Q, QuerySet, When
+from django.db.models import Case, Exists, OuterRef, Prefetch, Q, QuerySet, When
 
 from almacen.models import (
     Ajuste,
@@ -117,6 +118,16 @@ def a_quien_surte(obra) -> str:
         return ""
     almacen = de(obra)
     return f"Almacén {almacen}: surte a {en_lista([str(o) for o in obras(almacen)])}"
+
+
+def los_demas(obra) -> QuerySet[Almacen]:
+    """Los almacenes que no surten a `obra`, por nombre, cada uno con `sus_ligas` (con su obra, por
+    nombre): los destinos de un traspaso que sale de ella. A la obra que aún no tiene almacén se lo
+    da, para que todas tengan a dónde recibir."""
+    dar_a(Obra.objects.filter(en_su_almacen=None))
+    ligas = ObraDelAlmacen.objects.select_related("obra").order_by("obra__nombre")
+    otros = Almacen.objects.exclude(surte__obra=obra)
+    return otros.prefetch_related(Prefetch("surte", ligas, to_attr="sus_ligas"))
 
 
 def dar_a(obras) -> None:

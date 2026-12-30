@@ -49,7 +49,7 @@ def _salida_a_varios_conceptos(request):
 
 
 def _envio_de_traspaso(request):
-    """«Enviar a otra obra» de Arboleda, con 3 bultos de cemento, abierta por el almacenista."""
+    """«Enviar a otro almacén» de Arboleda, con 3 bultos de cemento, abierta por el almacenista."""
     client = request.getfixturevalue("client")
     g = obra_con_almacen()
     g.entra("MAT-CEM", "3")

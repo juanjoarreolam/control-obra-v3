@@ -1,4 +1,4 @@
-"""La salida a una partida, «Enviar a otra obra» y «Solicitar ajuste» no se envían mientras
+"""La salida a una partida, «Enviar a otro almacén» y «Solicitar ajuste» no se envían mientras
 convierten la unidad, en Chromium (fixture `navegador`): junto al selector se lee «Convirtiendo
 las cantidades…» hasta que llega o falla la conversión del último cambio (static/js/capturas.js);
 después se envían al primer clic. Una respuesta vieja no termina la espera; si la conversión falla,
@@ -14,7 +14,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from almacen import salidas, traspasos, unidades
+from almacen import almacenes, salidas, traspasos, unidades
 from almacen.models import Ajuste
 from almacen.tests.test_salidas import obra_con_almacen
 from tests.conversion_detenida import (
@@ -246,7 +246,7 @@ def test_la_unidad_dada_de_alta_con_el_campo_vacio_tambien_espera_sus_cifras(sal
     _salio(salida, "3 bolsa = 1.5 bulto")
 
 
-# ───── «Enviar a otra obra» y «Solicitar ajuste» ─────
+# ───── «Enviar a otro almacén» y «Solicitar ajuste» ─────
 
 
 def test_enviar_a_otra_obra_no_envia_mientras_convierte_y_envia_lo_convertido(
@@ -259,7 +259,7 @@ def test_enviar_a_otra_obra_no_envia_mientras_convierte_y_envia_lo_convertido(
     renglon = pagina.locator("tr[data-captura]").filter(
         has=pagina.locator(f"[data-selector-de-unidad='{cemento.pk}']")
     )
-    pagina.locator("select[name=destino]").select_option(str(alameda.obra.pk))
+    pagina.locator("select[name=almacen]").select_option(str(almacenes.de(alameda.obra).pk))
     renglon.locator("select").select_option(str(caja.pk))
     renglon.locator("input[name^=cantidad]").fill("2")
     detenidas = detener(pagina)

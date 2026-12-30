@@ -1,6 +1,6 @@
 """En las capturas por renglón del almacén, el nombre de cada campo dice de qué insumo es
 (`aria-label`): se oye con el lector de pantalla y se pide por voz. Empieza con el texto que se
-ve, que no cambia. Existencias («Ver en»), «Enviar a otra obra» y recibir un traspaso."""
+ve, que no cambia. Existencias («Ver en»), «Enviar a otro almacén» y recibir un traspaso."""
 
 import re
 from decimal import Decimal as D

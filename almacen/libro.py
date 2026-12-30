@@ -20,6 +20,7 @@
     existencias(obra) -> {insumo_pk: Decimal}      # lo de su almacén, solo lo que tiene existencia
                                                    # distinta de 0 (un residuo de redondeo se lee
                                                    # 0: no cuenta), por la ficha que lo representa
+    existencias_de(insumos) -> {insumo_pk: Decimal}  # la de cada uno, por su propio pk; 0 si no hay
     costo_promedio(insumo) -> Decimal | None       # por unidad de Opus; None si nunca entró nada
     costos_promedio(obra) -> {insumo_pk: Decimal}  # de lo que alguna vez tuvo existencia
     costos_promedio_de(insumos) -> {insumo_pk: Decimal}
@@ -483,6 +484,20 @@ def existencias(obra) -> dict[int, Decimal]:
     return {
         ficha: saldo for ficha, saldo in saldos.values_list("ficha", "saldo") if _sin_residuo(saldo)
     }
+
+
+def existencias_de(insumos) -> dict[int, Decimal]:
+    """La existencia (`existencia`) de cada uno de `insumos`, por su propio pk aunque a su clave la
+    represente otra ficha; 0 si no hay nada. Una consulta."""
+    su_existencia = Existencia.objects.filter(
+        almacen__surte__obra=OuterRef("obra"), clave=OuterRef("clave")
+    ).annotate(
+        saldo=Sum(_con_signo(F("movimientos__cantidad"), sentido="movimientos__sentido")),
+    )
+    saldos = Insumo.objects.filter(pk__in={insumo.pk for insumo in insumos}).annotate(
+        saldo=Subquery(su_existencia.values("saldo")[:1])
+    )
+    return {pk: _sin_residuo(saldo or CERO) for pk, saldo in saldos.values_list("pk", "saldo")}
 
 
 def costo_promedio(insumo) -> Decimal | None:

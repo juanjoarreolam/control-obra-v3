@@ -8,6 +8,7 @@ from almacen.salidas import QUIEN_RECIBE
 from almacen.traspasos import POR_QUE_LLEGO_MENOS, PorEnviar, llego_menos
 from almacen.unidades import arranca_en
 from cuentas import doble_envio
+from cuentas.listas import en_lista
 
 
 def opcion_de_opus(insumo) -> tuple[str, str]:
@@ -140,14 +141,25 @@ class FormularioDeNombre(forms.Form):
     nombre = forms.CharField(max_length=40, label="Nombre", help_text="Por ejemplo, saco.")
 
 
+class _CampoDeAlmacen(forms.ModelChoiceField):
+    """Un almacén de `almacenes.los_demas`: su nombre y a qué obras surte, salvo si es solo a una y
+    se llama como ella."""
+
+    def label_from_instance(self, almacen) -> str:
+        obras = [liga.obra.nombre for liga in almacen.sus_ligas]
+        if obras == [almacen.nombre]:
+            return almacen.nombre
+        return f"{almacen} (surte a {en_lista(obras)})"
+
+
 class FormularioDeEnvio(doble_envio.ConToken):
-    """Traspaso a otra obra: el destino, cuánto se envía de cada insumo mostrado
-    (`cantidad-<pk>`, vacío = nada) en qué unidad (`unidad-<pk>`, vacía = de Opus; arranca en la
-    de `por_omision`) y una nota. Lleva el token del registro común
+    """Traspaso a otro almacén: a cuál (`almacen`, con las obras que surte), cuánto se envía de cada
+    insumo mostrado (`cantidad-<pk>`, vacío = nada) en qué unidad (`unidad-<pk>`, vacía = de Opus;
+    arranca en la de `por_omision`) y una nota. Lleva el token del registro común
     (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
     envía otro traspaso (`traspasos.enviar`)."""
 
-    destino = forms.ModelChoiceField(queryset=None, label="Almacén de destino")
+    almacen = _CampoDeAlmacen(queryset=None, label="Almacén de destino")
     nota = forms.CharField(
         required=False,
         label="Nota (opcional)",
@@ -156,10 +168,11 @@ class FormularioDeEnvio(doble_envio.ConToken):
     )
 
     def __init__(self, *args, destinos, insumos, unidades, por_omision=None, **kwargs):
-        """`insumos`: los que el formulario muestra; `unidades`: {insumo_pk: [UnidadDeCompra]};
-        `por_omision`: {insumo_pk: la unidad con que arranca} (sin él, en la de Opus)."""
+        """`destinos`: los de `almacenes.los_demas`; `insumos`: los que el formulario muestra;
+        `unidades`: {insumo_pk: [UnidadDeCompra]}; `por_omision`: {insumo_pk: la unidad con que
+        arranca} (sin él, en la de Opus)."""
         super().__init__(*args, **kwargs)
-        self.fields["destino"].queryset = destinos
+        self.fields["almacen"].queryset = destinos
         self._insumos = insumos
         self._unidades = {
             insumo.pk: {str(u.pk): u for u in unidades.get(insumo.pk, [])} for insumo in insumos
@@ -224,8 +237,8 @@ class FormularioDeRecepcionDeTraspaso(forms.Form):
         required=False,
         label="¿Por qué llegó menos?",
         help_text=(
-            "Obligatorio si algo llegó incompleto; lo verán las dos obras y quien autoriza ajustes "
-            "en la que envió."
+            "Obligatorio si algo llegó incompleto; lo verán los dos almacenes y quien autoriza "
+            "ajustes en el que envió."
         ),
         widget=forms.Textarea(attrs={"rows": 2}),
     )

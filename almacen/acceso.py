@@ -25,7 +25,6 @@ ADMINISTRAN_UNIDADES  # la facultad del administrador (fuera de los roles): auto
 CATALOGO_DE_UNIDADES  # su página (General): la abre quien da de alta unidades en alguna obra y
                       # el administrador; agrega un nombre quien da de alta unidades
 
-ve_almacen(usuario, obra) -> bool          # ALMACEN.abre
 da_de_alta_unidades(usuario, obra) -> bool # DAN_DE_ALTA_UNIDADES en la obra del insumo
 donde_agrega_nombres(usuario) -> Obra | None  # desde qué obra agrega un nombre al catálogo: la
                                               # primera, por nombre, donde da de alta unidades
@@ -95,10 +94,6 @@ AUTORIZAN_AJUSTES = Con(Accion.AUTORIZAR_AJUSTES)
 
 # La familia de cada clase de conteo (`Conteo.inicial`), escrita una sola vez.
 _DE_LA_CLASE = {True: INVENTARIO_INICIAL, False: AJUSTES}
-
-
-def ve_almacen(usuario, obra) -> bool:
-    return ALMACEN.abre(usuario, obra)
 
 
 def da_de_alta_unidades(usuario, obra) -> bool:
