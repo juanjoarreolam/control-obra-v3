@@ -423,13 +423,14 @@ def test_lo_que_se_devuelve_al_proveedor_no_entro(base):
 
 def test_todo_corta_en_la_fecha_del_reporte(base):
     m = base
+    m.recibe(m.dos, 5, 205)  # el martes 20, como las salidas
 
     assert m.material(m.dos, al=LUNES_19) == {
         (CEMENTO, ETAPA_1): (100, 0, 0, 0),
         (CEMENTO, ETAPA_2): (20, 0, 0, 0),
     }
     assert m.cuadre(m.dos, al=LUNES_19) == [24600, 0, 0, 0, 24600, 0]
-    assert m.material(m.dos, al=MARTES_20)[CEMENTO, ETAPA_2] == (20, 50, 30, 6150)
+    assert m.material(m.dos, al=MARTES_20)[CEMENTO, ETAPA_2] == (25, 50, 25, 5125)
 
 
 def test_las_partes_del_inventario_inicial_cortan_en_la_fecha_de_su_autorizacion(m):
